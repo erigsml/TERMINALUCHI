@@ -5,7 +5,6 @@ use crate::terminal::ahora_ms;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 struct Uso { t: u64, carpeta: String, bien: bool, previo: String, cmd: String }
 #[derive(Default)]
@@ -124,7 +123,7 @@ impl Memoria {
                 }
                 ("git", _) if matches!(sub, "add" | "restore" | "stage" | "rm") => {
                     // Primero lo que de verdad cambió.
-                    candidatos = salida(carpeta, &["-c", "status.relativePaths=true", "status", "--short", "--untracked-files=normal"]).into_iter().filter_map(|l| { let e = l.get(..2)?.trim().to_string(); let r = l.get(3..)?.rsplit(" -> ").next()?.trim_matches('"').to_string(); Some((Icono::Archivo, r, match e.as_str() { "??" => "nuevo", "M" | "MM" => "modificado", "D" => "borrado", _ => "cambiado" }.into())) }).collect();
+                    candidatos = salida(carpeta, &["-c", "status.relativePaths=true", "status", "--ignore-submodules=dirty", "--short", "--untracked-files=normal"]).into_iter().filter_map(|l| { let e = l.get(..2)?.trim().to_string(); let r = l.get(3..)?.rsplit(" -> ").next()?.trim_matches('"').to_string(); Some((Icono::Archivo, r, match e.as_str() { "??" => "nuevo", "M" | "MM" => "modificado", "D" => "borrado", _ => "cambiado" }.into())) }).collect();
                     rutas = Some(false);
                 }
                 ("npm" | "pnpm" | "yarn" | "bun", 1) => { candidatos = lista(NPM); if antes[0] != "npm" { candidatos.extend(guiones(carpeta)); } }
@@ -220,8 +219,7 @@ fn lista(t: &str) -> Vec<(Icono, String, String)> {
     t.lines().filter_map(|l| { let (a, b) = l.trim().split_once(' ')?; Some((Icono::Derecha, a.into(), b.trim().into())) }).collect()
 }
 fn salida(dir: &Path, args: &[&str]) -> Vec<String> {
-    let o = Command::new("git").arg("-C").arg(dir).args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=false"]).args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output();
-    o.map(|o| String::from_utf8_lossy(&o.stdout).lines().map(String::from).collect()).unwrap_or_default()
+    crate::visor::git_crudo(dir, args).map(|o| String::from_utf8_lossy(&o.stdout).lines().map(String::from).collect()).unwrap_or_default()
 }
 fn guiones(carpeta: &Path) -> Vec<(Icono, String, String)> {
     let Some(t) = carpeta.ancestors().find_map(|d| std::fs::read(d.join("package.json")).ok()) else { return vec![] };

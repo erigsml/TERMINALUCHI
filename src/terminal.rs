@@ -1,7 +1,7 @@
 //! Una terminal viva: la shell, su hilo de lectura y los bloques por comando.
 //!
 //! Los bloques se marcan dentro de la propia rejilla: las celdas del prompt llevan un
-//! hipervínculo interno `tl:p:N` y las del comando `tl:c:N`. Así las marcas sobreviven al
+//! hipervínculo interno `tl-…:p:N` y las del comando `tl-…:c:N`. Así las marcas sobreviven al
 //! desplazamiento y al cambio de tamaño sin llevar cuentas aparte.
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
@@ -162,9 +162,7 @@ impl Terminal {
         }
         cmd.env("TERM", "xterm-256color").env("COLORTERM", "truecolor").env("TERM_PROGRAM", "terminaluchi")
             .env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
-        let mut azar = [0u8; 16];
-        std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut azar)?;
-        let clave = format!("{:032x}", u128::from_ne_bytes(azar));
+        let clave = azar()?;
         cmd.env("TLU_CLAVE", &clave);
         let cwd = if a.cwd.is_dir() { a.cwd.to_path_buf() } else { crate::config::home() };
         cmd.current_dir(&cwd).env("PWD", &cwd);
@@ -350,7 +348,7 @@ fn marca(t: &mut T, c: &Comun, osc: &[u8]) {
                 if e.fase != Fase::Prompt { e.actual += 1; }
                 e.fase = Fase::Prompt;
                 let n = e.actual;
-                t.set_hyperlink(Some(Hyperlink { id: Some(n.to_string()), uri: format!("tl:p:{n}") }));
+                t.set_hyperlink(Some(Hyperlink { id: Some(n.to_string()), uri: format!("{}p:{n}", interno()) }));
             }
             Some(b'B') => {
                 t.set_hyperlink(None);
@@ -363,7 +361,7 @@ fn marca(t: &mut T, c: &Comun, osc: &[u8]) {
                     let fin = Point::new(t.grid().cursor.point.line - 1i32, t.last_column());
                     if ini <= fin {
                         cmd = t.bounds_to_string(ini, fin).trim_end().to_string();
-                        let enlace = EnlaceCelda::new(Some(n), format!("tl:c:{n}"));
+                        let enlace = EnlaceCelda::new(Some(n), format!("{}c:{n}", interno()));
                         let mut p = ini;
                         while p <= fin {
                             let cel = &mut t.grid_mut()[p];
@@ -396,13 +394,24 @@ pub fn siguiente(t: &T, p: Point) -> Point {
     if p.column >= t.last_column() { Point::new(p.line + 1i32, Column(0)) } else { Point::new(p.line, p.column + 1) }
 }
 
+fn azar() -> std::io::Result<String> {
+    let mut b = [0u8; 16];
+    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut b)?;
+    Ok(format!("{:032x}", u128::from_ne_bytes(b)))
+}
+/// Comienzo de los hipervínculos internos. Cambia en cada arranque, para que ningún programa pueda imitarlos.
+pub fn interno() -> &'static str {
+    static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    P.get_or_init(|| format!("tl-{}:", azar().expect("sin /dev/urandom")))
+}
+
 /// Marca de la fila: ('p' o 'c', bloque).
 pub fn marca_fila(t: &T, l: Line) -> Option<(u8, u32)> {
     let c = &t.grid()[l][Column(0)];
     c.extra.as_ref()?;
     let h = c.hyperlink()?;
-    let r = h.uri().strip_prefix("tl:")?;
-    Some((r.as_bytes()[0], r[2..].parse().ok()?))
+    let (k, n) = h.uri().strip_prefix(interno())?.split_once(':')?;
+    Some((*k.as_bytes().first()?, n.parse().ok()?))
 }
 
 /// Primera celda después del prompt, donde empieza lo que se escribe.
@@ -414,7 +423,7 @@ pub fn inicio_entrada(t: &T, id: u32) -> Option<Point> {
             let f = &t.grid()[l];
             let mut col = 0;
             for i in 0..t.columns() {
-                if f[Column(i)].hyperlink().is_some_and(|h| h.uri().starts_with("tl:p:")) { col = i } else if i > col + 1 { break }
+                if f[Column(i)].hyperlink().is_some_and(|h| h.uri().strip_prefix(interno()).is_some_and(|r| r.starts_with("p:"))) { col = i } else if i > col + 1 { break }
             }
             return Some(siguiente(t, Point::new(l, Column(col))));
         }

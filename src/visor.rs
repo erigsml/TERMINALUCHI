@@ -69,9 +69,37 @@ static TURNO: AtomicU32 = AtomicU32::new(1);
 fn ext(p: &Path) -> String { p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() }
 pub fn ancho(c: char, col: usize) -> usize { if c == '\t' { 4 - col % 4 } else { c.width().unwrap_or(0) } }
 
+/// Git listo para mirar un repositorio que puede ser de cualquiera: nada de su configuración debe ejecutarse.
+fn orden_git(dir: &Path) -> Command {
+    let mut c = Command::new("git");
+    c.arg("-C").arg(dir).args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "safe.bareRepository=explicit"])
+        // Si al repositorio le faltan objetos, no se los pide a nadie.
+        .env("GIT_NO_LAZY_FETCH", "1").env("GIT_ALLOW_PROTOCOL", "ninguno")
+        .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    c
+}
+pub fn git_crudo(dir: &Path, args: &[&str]) -> Option<std::process::Output> {
+    let mut c = orden_git(dir);
+    // Al comparar con los archivos, git pasa cada uno por los «filter» del repositorio, que son programas: se apagan.
+    // Los que configuraste tú para todo el equipo (git-lfs, por ejemplo) siguen valiendo.
+    if args.iter().any(|a| matches!(*a, "status" | "diff" | "blame")) {
+        let o = orden_git(dir).args(["config", "--show-scope", "--null", "--name-only", "--get-regexp", r"^filter\."]).output().ok()?;
+        let t = String::from_utf8(o.stdout).ok()?;
+        let v: Vec<&str> = t.split_terminator('\0').collect();
+        let mut n = 0;
+        for x in v.chunks_exact(2).filter(|x| matches!(x[0], "local" | "worktree")) {
+            let Some((f, _)) = x[1].rsplit_once('.') else { continue };
+            for (k, val) in [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")] {
+                c.env(format!("GIT_CONFIG_KEY_{n}"), format!("{f}.{k}")).env(format!("GIT_CONFIG_VALUE_{n}"), val);
+                n += 1;
+            }
+        }
+        if n > 0 { c.env("GIT_CONFIG_COUNT", n.to_string()); }
+    }
+    c.args(args).output().ok()
+}
 pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    // Sin fsmonitor ni filtros externos: mirar un repositorio no debe ejecutar nada suyo.
-    let o = Command::new("git").arg("-C").arg(dir).args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=false"]).args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    let o = git_crudo(dir, args)?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
@@ -138,6 +166,33 @@ mod pruebas_abrir {
         for s in ["/a/b.png", "/a/b.svg", "/a/b.rs", "/a/b.csv", "/a/pdf", "/a/x.desktop", "/a/x.sh", "/a/x.AppImage"] { assert!(!es_externo(Path::new(s)), "{s}"); }
     }
     #[test]
+    fn git_ajeno_no_ejecuta() {
+        let d = std::env::temp_dir().join(format!("tlu-git-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let g = |a: &[&str]| assert!(Command::new("git").arg("-C").arg(&d).args(["-c", "user.name=x", "-c", "user.email=x@x"]).args(a).output().unwrap().status.success(), "{a:?}");
+        let marca = d.join("ejecutado");
+        g(&["init", "-q"]);
+        std::fs::write(d.join("a.txt"), "uno\n").unwrap();
+        g(&["add", "a.txt"]);
+        g(&["commit", "-qm", "a"]);
+        std::fs::write(d.join(".gitattributes"), "*.txt filter=x=y.z\n").unwrap();
+        for k in ["clean", "process"] { g(&["config", &format!("filter.x=y.z.{k}"), &format!("touch '{}'; cat", marca.display())]); }
+        g(&["config", "filter.x=y.z.required", "true"]);
+        std::fs::write(d.join("a.txt"), "dos\n").unwrap();
+        // Así, a secas, git sí lo ejecuta…
+        let _ = Command::new("git").arg("-C").arg(&d).args(["diff", "HEAD"]).output();
+        assert!(marca.exists(), "la prueba no prueba nada");
+        std::fs::remove_file(&marca).unwrap();
+        // …y desde aquí no, pero los cambios se ven igual.
+        let r = leer_repo(&d).unwrap();
+        assert_eq!((r.mas, r.menos), (1, 1));
+        leer_git(&d.join("a.txt"));
+        parche::leer(&d, CAMBIOS);
+        assert!(!marca.exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+    #[test]
     fn clic_sin_texto() {
         // Un PDF o un binario no tiene filas: hacer clic encima cerraba la ventana.
         let mut v = Vista::nueva("/a/b.bin".into(), None, false);
@@ -198,14 +253,14 @@ pub const CAMBIOS: &str = "cambios";
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Repo { pub rama: String, pub mas: u32, pub menos: u32, pub nuevos: u32, pub subir: u32, pub bajar: u32 }
 pub fn leer_repo(dir: &Path) -> Option<Repo> {
-    let s = git(dir, &["--no-optional-locks", "status", "--porcelain=v1", "-b"])?;
+    let s = git(dir, &["--no-optional-locks", "status", "--porcelain=v1", "-b", "--ignore-submodules=dirty"])?;
     let c = s.lines().next()?.strip_prefix("## ")?;
     let num = |t: &str, k: &str| t.split(k).nth(1).and_then(|x| x.trim_start().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).unwrap_or(0);
     let rama = c.strip_prefix("No commits yet on ").unwrap_or(c).split("...").next()?.to_string();
     let estado = c.split_once(" [").map(|x| x.1).unwrap_or("");
     let mut r = Repo { subir: num(estado, "ahead"), bajar: num(estado, "behind"), nuevos: s.lines().filter(|l| l.starts_with("??")).count() as u32, rama: if rama.starts_with("HEAD ") { "sin rama".into() } else { rama }, ..Default::default() };
     // « 3 files changed, 12 insertions(+), 4 deletions(-)»
-    let d = git(dir, &["--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "--shortstat", "HEAD", "--"]).unwrap_or_default();
+    let d = git(dir, &["--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--shortstat", "HEAD", "--"]).unwrap_or_default();
     for p in d.split(',') { let n = p.trim().split(' ').next().and_then(|x| x.parse().ok()).unwrap_or(0); if p.contains("insertion") { r.mas = n } else if p.contains("deletion") { r.menos = n } }
     Some(r)
 }

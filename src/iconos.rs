@@ -77,3 +77,21 @@ impl Iconos {
         l.mascara((cx - n as f32 / 2.0).round() as i32, (cy - n as f32 / 2.0).round() as i32, n, n, m, color);
     }
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn marcas_completas() {
+        // Si el trazo no se entiende, el dibujo se corta sin avisar: se nota en que casi no hay tinta.
+        for i in [Claude, Antigravity, Copilot, Codex, Gemini, Cursor, OpenCode] {
+            let (n, mut b) = (48u32, vec![0u8; 48 * 48]);
+            let mut k = Mask::new(trazo(i).0.trim());
+            k.size(n, n).transform(Some(Transform::scale(2.0, 2.0)));
+            k.render_into(&mut b, None);
+            let lleno = |f: &dyn Fn(usize) -> bool| b.iter().enumerate().filter(|(q, v)| **v > 128 && f(*q)).count();
+            assert!(lleno(&|_| true) > 330, "{i:?}: {}", lleno(&|_| true));
+            assert!(lleno(&|q| q % 48 < 24) > 100 && lleno(&|q| q % 48 >= 24) > 100, "{i:?} salió a medias");
+        }
+    }
+}

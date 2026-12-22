@@ -92,7 +92,7 @@ fn partir(t: &str, p: &mut Parche, v: &mut Vec<Linea>) {
         i += m + k;
     }
 }
-const DIF: [&str; 6] = ["--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
+const DIF: [&str; 7] = ["--ignore-submodules=dirty", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
 /// Un commit, o lo que aún no está en ninguno.
 pub fn leer(dir: &Path, sha: &str) -> Contenido {
     let raiz = git(dir, &["rev-parse", "--show-toplevel"]).map(|r| PathBuf::from(r.trim_end())).unwrap_or_else(|| dir.into());

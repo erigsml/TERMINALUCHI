@@ -739,7 +739,8 @@ impl App {
         if let Some(v) = self.paneles.get_mut(&f).and_then(|p| p.vista.as_mut()) { v.insertar(t); v.tintar(f, &self.proxy); self.repintar(); return; }
         if let Some(p) = self.panel().and_then(|p| p.viva.as_ref()) {
             let corchetes = p.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
-            let t = t.replace("\r\n", "\n").replace('\x1b', "");
+            // Ni escapes ni controles: un Ctrl+C escondido cortaría el pegado y el resto se ejecutaría.
+            let t: String = t.replace("\r\n", "\n").replace('\r', "\n").chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
             let t = if corchetes { format!("\x1b[200~{t}\x1b[201~") } else { t.replace('\n', "\r") };
             self.teclear(t.as_bytes());
         }
@@ -1560,7 +1561,7 @@ impl App {
             for _ in 0..2000 { match despues(b) { Some(q) if vale(q) => b = q, _ => break } }
             (a, b)
         };
-        if let Some(h) = t.grid()[p].hyperlink().filter(|h| !h.uri().starts_with("tl:")) {
+        if let Some(h) = t.grid()[p].hyperlink().filter(|h| !h.uri().starts_with(terminal::interno())) {
             // Solo lo que tiene sentido abrir desde aquí: páginas, correo y archivos.
             if !["http://", "https://", "mailto:", "file://"].iter().any(|e| h.uri().starts_with(e)) { return None; }
             let (a, b) = ampliar(&|q| t.grid()[q].hyperlink().is_some_and(|k| k == h));
