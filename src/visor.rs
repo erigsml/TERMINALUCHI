@@ -77,19 +77,27 @@ fn git_de_red(dir: &Path) -> bool {
     dir.ancestors().map(|d| (d, d.join(".git"))).filter(|(_, g)| g.exists()).any(|(d, mut g)| {
         if g.is_file() {
             let t = leer(g);
-            let r = t.trim().strip_prefix("gitdir:").unwrap_or("").trim().to_string();
-            if de_red(&r) { return true; }
+            // Solo la forma exacta que escribe git: si él la leyera distinto, no serviría de nada revisarla.
+            let Some(r) = t.strip_prefix("gitdir: ").and_then(limpia) else { return true };
+            if de_red(r) { return true; }
             g = d.join(r);
+            if !g.join("HEAD").is_file() { return true; }
         }
         let comun = leer(g.join("commondir"));
-        if de_red(&comun) { return true; }
-        let base = g.join(comun.trim());
+        let Some(comun) = limpia(&comun) else { return true };
+        if de_red(comun) { return true; }
+        let base = g.join(comun);
         // Un almacén prestado puede a su vez apuntar a otro: no se siguen.
         base.join("objects/info/alternates").exists() || [g.join("config"), g.join("config.worktree"), base.join("config")].into_iter().any(|p| config_de_red(&leer(p)))
     })
 }
 /// Una ruta relativa, sin disco ni equipo.
 fn enlace_junto(h: &str) -> bool { !h.starts_with(['/', '\\']) && !h.contains(':') }
+/// La ruta que trae un archivo de git, sin su salto de línea. `None` si trae algo raro.
+fn limpia(s: &str) -> Option<&str> {
+    let s = s.trim_end_matches(['\r', '\n']);
+    (s == s.trim() && !s.contains(|c: char| c.is_control() || c == char::REPLACEMENT_CHARACTER)).then_some(s)
+}
 fn de_red(s: &str) -> bool { let mut c = s.trim_start().chars(); matches!((c.next(), c.next()), (Some('/' | '\\'), Some('/' | '\\' | '?'))) }
 fn config_de_red(t: &str) -> bool {
     t.lines().any(|l| {
@@ -100,7 +108,11 @@ fn config_de_red(t: &str) -> bool {
         if l.to_lowercase().contains("[include") || l.ends_with('\\') { return true; }
         // La dirección de un remoto sí puede ser de red: mirar el repositorio no la usa.
         if l.split_once('=').is_some_and(|(k, _)| matches!(k.trim().to_lowercase().as_str(), "url" | "pushurl")) { return false; }
-        l.match_indices('=').any(|(i, _)| de_red(&l[i + 1..]))
+        // Git amplía «%(prefix)» y «:(optional)», así que la ruta de red puede no estar al principio.
+        l.match_indices('=').any(|(i, _)| {
+            let v = l[i + 1..].trim();
+            de_red(v) || v.starts_with(['%', ':']) || v.replace("\\\\", "\\").as_bytes().windows(2).any(|w| w.iter().all(|c| matches!(c, b'/' | b'\\')))
+        })
     })
 }
 /// Git listo para mirar un repositorio que puede ser de cualquiera: nada de su configuración debe ejecutarse.
@@ -216,6 +228,8 @@ mod pruebas_abrir {
             std::fs::write(d.join("a/.git"), format!("gitdir: {m}\n")).unwrap();
             assert!(git_de_red(&d.join("a/b")), "{m}");
         }
+        std::fs::write(d.join("r/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        for m in ["gitdir:../r/.git\n", "gitdir: ../r/.git\0//h\n", "gitdir: \u{a0}//h/x\n", "otra cosa", "gitdir: ../no-existe\n"] { std::fs::write(d.join("a/.git"), m).unwrap(); assert!(git_de_red(&d.join("a")), "{m:?}"); }
         std::fs::write(d.join("a/.git"), "gitdir: ../r/.git\n").unwrap();
         let c = |t: &str| std::fs::write(d.join("r/.git/config"), t).unwrap();
         c("[remote \"o\"]\n\turl = //nas/repo\n\turl = https://x/y\n");
@@ -224,7 +238,8 @@ mod pruebas_abrir {
         assert!(git_de_red(&d.join("a/b")) && git_de_red(&d.join("r")));
         c("");
         for t in ["[IncludeIf \"gitdir:x\"]\npath = y", "[core]\nworktree = /\"/\"h/x", "[a \"b=c\"] worktree = //h/x", "[core]\nworktree = \\\n//h/x", "[core]\nworktree = \"\\\\\\\\h\\\\x\""] { c(t); assert!(git_de_red(&d.join("r")), "{t}"); }
-        c("[core]\n\tbare = false\n\tworktree = ../../otra\n");
+        for t in ["[core]\nexcludesfile = %(prefix)///h/x", "[core]\nexcludesfile = :(optional)//h/x", "[core]\nattributesfile = x//h"] { c(t); assert!(git_de_red(&d.join("r")), "{t}"); }
+        c("[core]\n\tbare = false\n\tworktree = ../../otra\n\thookspath = C:\\\\Users\\\\x\n[branch \"main\"]\n\tmerge = refs/heads/main\n");
         assert!(!git_de_red(&d.join("r")));
         // Un .git que no sirve no tapa al de más arriba.
         std::fs::create_dir_all(d.join("a/b/.git")).unwrap();
