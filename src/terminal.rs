@@ -72,6 +72,8 @@ pub struct Comun {
     salida: Mutex<Vec<u8>>,
     pub sucio: AtomicBool,
     pub ultima_salida: AtomicU64,
+    /// Hasta cuándo repasar las marcas de la pantalla (ver `remarcar`).
+    repaso: AtomicU64,
     /// Va en cada marca de bloque: así un archivo cualquiera no puede inventarlas al mostrarse.
     clave: String,
     tam: Mutex<WindowSize>,
@@ -140,7 +142,7 @@ impl Terminal {
         let comun = Arc::new(Comun {
             id: AtomicU32::new(a.id),
             estado: Mutex::new(Estado { titulo: String::new(), cwd, bloques: VecDeque::new(), fase: if a.programa.is_some() { Fase::Corriendo } else { Fase::Arrancando }, actual: 0, pendiente: a.pendiente }),
-            salida: Mutex::new(Vec::new()), sucio: AtomicBool::new(false), ultima_salida: AtomicU64::new(0), clave: format!("k={clave};"),
+            salida: Mutex::new(Vec::new()), sucio: AtomicBool::new(false), ultima_salida: AtomicU64::new(0), repaso: AtomicU64::new(0), clave: format!("k={clave};"),
             tam: Mutex::new(WindowSize { num_lines: a.medida.filas as u16, num_cols: a.medida.cols as u16, cell_width: a.celda.0 as u16, cell_height: a.celda.1 as u16 }),
             proxy,
         });
@@ -172,6 +174,7 @@ impl Terminal {
         self.medida = m;
         self.term.lock().resize(m);
         *self.comun.tam.lock() = WindowSize { num_lines: m.filas as u16, num_cols: m.cols as u16, cell_width: celda.0 as u16, cell_height: celda.1 as u16 };
+        self.comun.repaso.store(ahora_ms() + 2000, Relaxed);
         self.pty.redimensionar(m, celda);
     }
 
@@ -217,6 +220,7 @@ fn hilo(term: &Mutex<T>, c: &Comun, lazo: pty::Lazo) {
                 }
             });
             proc.advance(&mut *t, &b[desde..]);
+            if cfg!(windows) { let e = c.estado.lock(); if c.repaso.load(Relaxed) > ahora_ms() || sin_marca(&t, &e) { remarcar(&mut t, &e); } }
             MutexGuard::unlock_fair(t);
             c.ultima_salida.store(ahora_ms(), Relaxed);
         } else { proc.stop_sync(&mut *term.lock()); }
@@ -257,13 +261,7 @@ fn marca(t: &mut T, c: &Comun, osc: &[u8]) {
                     let fin = Point::new(t.grid().cursor.point.line - 1i32, t.last_column());
                     if ini <= fin {
                         cmd = t.bounds_to_string(ini, fin).trim_end().to_string();
-                        let enlace = EnlaceCelda::new(Some(n), format!("{}c:{n}", interno()));
-                        let mut p = ini;
-                        while p <= fin {
-                            let cel = &mut t.grid_mut()[p];
-                            if p.column == Column(0) || cel.c != ' ' { cel.set_hyperlink(Some(enlace.clone())); cel.flags.insert(Flags::BOLD); }
-                            p = siguiente(t, p);
-                        }
+                        marcar_comando(t, n, ini, fin);
                     }
                 }
                 // PowerShell manda además el comando: ConPTY a veces redibuja la línea y se pierde dónde empezaba.
@@ -288,7 +286,60 @@ fn marca(t: &mut T, c: &Comun, osc: &[u8]) {
     }
 }
 
-pub fn siguiente(t: &T, p: Point) -> Point {
+fn marcar_comando<L>(t: &mut Term<L>, n: u32, ini: Point, fin: Point) {
+    let enlace = EnlaceCelda::new(Some(n), format!("{}c:{n}", interno()));
+    let mut p = ini;
+    while p <= fin {
+        let cel = &mut t.grid_mut()[p];
+        if p.column == Column(0) || cel.c != ' ' { cel.set_hyperlink(Some(enlace.clone())); cel.flags.insert(Flags::BOLD); }
+        p = siguiente(t, p);
+    }
+}
+
+/// Con el prompt ya dibujado, ¿le falta su marca?
+fn sin_marca<L>(t: &Term<L>, e: &Estado) -> bool {
+    if e.fase != Fase::Prompt || t.grid().cursor.template.hyperlink().is_some() { return false; }
+    let l = t.grid().cursor.point.line.0;
+    !(0..=l).rev().any(|i| marca_fila(t, Line(i)) == Some((b'p', e.actual)))
+}
+/// La consola de Windows redibuja la pantalla entera al cambiar de tamaño, y las marcas se pierden con lo que había.
+/// Se vuelven a poner donde está nuestra flecha, de abajo hacia arriba, comparando con los comandos que se usaron.
+fn remarcar<L>(t: &mut Term<L>, e: &Estado) {
+    // Entre las marcas A y B el prompt se está escribiendo: se marca solo.
+    if t.grid().cursor.template.hyperlink().is_some() { return; }
+    let prompt = e.fase == Fase::Prompt;
+    let mut faltan: Vec<(u32, Option<&str>)> = e.bloques.iter().rev().map(|b| (b.id, Some(b.cmd.lines().next().unwrap_or("")))).collect();
+    if prompt { faltan.insert(0, (e.actual, None)); }
+    let mut i = 0;
+    for l in (0..=t.grid().cursor.point.line.0).rev().map(Line) {
+        if let Some((_, n)) = marca_fila(t, l) { while faltan.get(i).is_some_and(|f| f.0 >= n) { i += 1; } continue; }
+        let fila = &t.grid()[l];
+        if t.columns() < 3 || fila[Column(0)].c != '❯' || fila[Column(1)].c != ' ' { continue; }
+        let txt: String = (2..t.columns()).map(|c| &fila[Column(c)]).filter(|c| !c.flags.contains(Flags::WIDE_CHAR_SPACER)).map(|c| c.c).collect();
+        let llena = !txt.ends_with(' ');
+        let txt = txt.trim_end();
+        let va = |f: &(u32, Option<&str>)| match f.1 { None => true, Some(c) => !txt.is_empty() && (c.trim_end() == txt || llena && c.starts_with(txt)) };
+        // El prompt de ahora es siempre el primero que aparece.
+        let Some(k) = (if faltan.get(i).is_some_and(|f| f.1.is_none()) { Some(i) } else { (i..faltan.len()).find(|k| va(&faltan[*k])) }) else { continue };
+        let (n, cmd) = faltan[k];
+        i = k + 1;
+        let enlace = EnlaceCelda::new(Some(n), format!("{}p:{n}", interno()));
+        for c in 0..2 { t.grid_mut()[l][Column(c)].set_hyperlink(Some(enlace.clone())); }
+        // La fila de arriba es la de la carpeta.
+        if l > Line(0) && marca_fila(t, l - 1i32).is_none() {
+            for c in 0..t.columns() { let cel = &mut t.grid_mut()[l - 1i32][Column(c)]; if cel.c == ' ' { break; } cel.set_hyperlink(Some(enlace.clone())); }
+        }
+        if let Some(cmd) = cmd {
+            let ini = Point::new(l, Column(2));
+            let mut fin = ini;
+            let ancho = unicode_width::UnicodeWidthStr::width(cmd.trim_end());
+            for _ in 1..ancho { let q = siguiente(t, fin); if q.line > t.bottommost_line() { break; } fin = q; }
+            marcar_comando(t, n, ini, fin);
+        }
+    }
+}
+
+pub fn siguiente<L>(t: &Term<L>, p: Point) -> Point {
     if p.column >= t.last_column() { Point::new(p.line + 1i32, Column(0)) } else { Point::new(p.line, p.column + 1) }
 }
 
@@ -299,7 +350,7 @@ pub fn interno() -> &'static str {
 }
 
 /// Marca de la fila: ('p' o 'c', bloque).
-pub fn marca_fila(t: &T, l: Line) -> Option<(u8, u32)> {
+pub fn marca_fila<L>(t: &Term<L>, l: Line) -> Option<(u8, u32)> {
     let c = &t.grid()[l][Column(0)];
     c.extra.as_ref()?;
     let h = c.hyperlink()?;
@@ -363,6 +414,29 @@ pub fn salida_de(t: &T, id: u32) -> String {
     }
 }
 
+#[cfg(test)]
+mod pruebas_marcas {
+    use super::*;
+    use alacritty_terminal::event::VoidListener;
+    #[test]
+    fn se_reponen_al_redibujar() {
+        let b = |id, cmd: &str| Bloque { id, cmd: cmd.into(), cwd: PathBuf::new(), inicio: Instant::now(), dur: None, salida: 0 };
+        let e = Estado { titulo: String::new(), cwd: PathBuf::new(), bloques: [b(1, "viejo"), b(2, "echo hola"), b(3, "echo un-comando-largo")].into(), fase: Fase::Prompt, actual: 4, pendiente: None };
+        let mut t = Term::new(CfgTerm::default(), &Medida { cols: 18, filas: 14 }, VoidListener);
+        // Lo que llega tras cambiar de tamaño: solo texto. La «❯ otra» es salida de un programa.
+        let mut p: Processor = Processor::new();
+        p.advance(&mut t, "\r\n~/a  main\r\n❯ echo hola\r\nhola\r\n❯ otra\r\n\r\n~/a\r\n❯ echo un-comando-largo\r\nfin\r\n\r\n~/a\r\n❯ ec".as_bytes());
+        assert!(sin_marca(&t, &e));
+        remarcar(&mut t, &e);
+        assert!(!sin_marca(&t, &e));
+        let v: Vec<_> = (0..14).filter_map(|l| marca_fila(&t, Line(l)).map(|(k, n)| (l, k as char, n))).collect();
+        assert_eq!(v, [(1, 'p', 2), (2, 'p', 2), (6, 'p', 3), (7, 'p', 3), (8, 'c', 3), (11, 'p', 4), (12, 'p', 4)]);
+        // Repetirlo no cambia nada.
+        remarcar(&mut t, &e);
+        assert_eq!((0..14).filter(|l| marca_fila(&t, Line(*l)).is_some()).count(), 7);
+    }
+}
+
 /// Abre las shells de verdad. Solo en Windows: ahí es donde la consola se mete en medio y redibuja.
 #[cfg(all(test, windows))]
 mod pruebas {
@@ -385,13 +459,18 @@ mod pruebas {
     fn shells_de_windows() {
         for (n, b) in [("integracion.ps1", &include_bytes!("../shell/integracion.ps1")[..]), ("integracion.bash", &include_bytes!("../shell/integracion.bash")[..])] { std::fs::write(crate::config::dir_datos().join(n), b).unwrap(); }
         let el = winit::event_loop::EventLoop::<Aviso>::with_user_event().with_any_thread(true).build().unwrap();
+        // A la vez y sin que el fallo de una tape el de la otra.
+        let v: Vec<_> = [Shell::PowerShell, Shell::GitBash].into_iter().filter(|s| crate::shell::programa(*s).is_some())
+            .map(|s| { let p = el.create_proxy(); std::thread::Builder::new().name(s.nombre().into()).spawn(move || recorrido(s, p)).unwrap() }).collect();
+        assert!(!v.is_empty(), "no hay ninguna shell");
+        let mal = v.into_iter().map(|h| h.join()).filter(|r| r.is_err()).count();
+        assert_eq!(mal, 0, "shells que fallaron; el detalle está arriba");
+    }
+    fn recorrido(s: Shell, proxy: Proxy) {
         let escrito = |s: &'static str| move |g: &T, e: &Estado| crate::app::App::entrada(g, e).as_deref() == Some(s);
-        let mut abiertas = 0;
-        for s in [Shell::PowerShell, Shell::GitBash] {
-            if crate::shell::programa(s).is_none() { continue; }
-            abiertas += 1;
+        {
             let dir = std::env::temp_dir();
-            let mut t = Terminal::abrir(Arranque { id: 1, shell: s, cwd: &dir, medida: Medida { cols: 100, filas: 30 }, celda: (8, 17), historial: 500, programa: None, pendiente: None, reserva: false, cursor: CursorShape::Beam }, el.create_proxy()).unwrap();
+            let mut t = Terminal::abrir(Arranque { id: 1, shell: s, cwd: &dir, medida: Medida { cols: 100, filas: 30 }, celda: (8, 17), historial: 500, programa: None, pendiente: None, reserva: false, cursor: CursorShape::Beam }, proxy).unwrap();
             let n = s.nombre();
             espera(&format!("{n}: prompt vacío"), &t, escrito(""));
             t.escribir(b"echo hola");
@@ -412,7 +491,8 @@ mod pruebas {
             espera(&format!("{n}: tras cambiar de tamaño"), &t, escrito("echo otra"));
             t.escribir(b"\r");
             espera(&format!("{n}: bloque tras cambiar de tamaño"), &t, |_, e| e.fase == Fase::Prompt && e.bloques.back().is_some_and(|b| b.cmd == "echo otra" && b.salida == 0));
+            // Los bloques de antes también se conservan.
+            espera(&format!("{n}: bloques de antes"), &t, |g, e| e.bloques.iter().find(|b| b.cmd == "no-existe-abc").is_some_and(|b| limites(g, b.id).is_some()));
         }
-        assert!(abiertas > 0, "no hay ninguna shell");
     }
 }
