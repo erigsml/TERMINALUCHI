@@ -469,7 +469,7 @@ mod pruebas {
         let g = t.term.lock();
         let e = t.comun.estado.lock();
         let v: Vec<_> = e.bloques.iter().map(|b| (&b.cmd, b.salida, b.dur)).collect();
-        panic!("{que}: fase {:?}, entrada {:?}, bloques {v:?}, pantalla:\n{}", e.fase, crate::app::App::entrada(&g, &e), g.bounds_to_string(Point::new(g.topmost_line(), Column(0)), Point::new(g.bottommost_line(), g.last_column())));
+        panic!("{que}: fase {:?}, carpeta {:?}, entrada {:?}, bloques {v:?}, pantalla:\n{}", e.fase, e.cwd, crate::app::App::entrada(&g, &e), g.bounds_to_string(Point::new(g.topmost_line(), Column(0)), Point::new(g.bottommost_line(), g.last_column())));
     }
 
     #[test]
@@ -486,7 +486,9 @@ mod pruebas {
     fn recorrido(s: Shell, proxy: Proxy) {
         let escrito = |s: &'static str| move |g: &T, e: &Estado| crate::app::App::entrada(g, e).as_deref() == Some(s);
         {
-            let dir = std::env::temp_dir();
+            // Una subcarpeta: Git Bash llama /tmp a la temporal, y encima de /tmp está su propia raíz.
+            let dir = std::env::temp_dir().join(format!("terminaluchi-shell-{}", s as usize));
+            std::fs::create_dir_all(&dir).unwrap();
             let mut t = Terminal::abrir(Arranque { id: 1, shell: s, cwd: &dir, medida: Medida { cols: 100, filas: 30 }, celda: (8, 17), historial: 500, programa: None, pendiente: None, reserva: false, cursor: CursorShape::Beam }, proxy).unwrap();
             let n = s.nombre();
             espera(&format!("{n}: prompt vacío"), &t, escrito(""));
