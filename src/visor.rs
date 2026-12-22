@@ -71,8 +71,11 @@ pub fn ancho(c: char, col: usize) -> usize { if c == '\t' { 4 - col % 4 } else {
 
 /// ¿Este repositorio manda a git a una ruta de red? En Windows, abrirla enviaría tus credenciales a ese equipo.
 /// Ante la duda dice que sí: solo se pierde ver los cambios de ese repositorio.
+/// No busca repositorios metidos en subcarpetas: habría que recorrer el proyecto entero cada vez. Clonar no los trae; un .zip, sí.
 fn git_de_red(dir: &Path) -> bool {
     let leer = |p: PathBuf| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    // Git también prueba si cada carpeta es ella misma un repositorio, y entonces sigue su «commondir».
+    if dir.ancestors().any(|d| d.join("commondir").exists() && d.join("HEAD").exists()) { return true; }
     // Todos los que haya hacia arriba: si el más cercano no vale, git sigue con el siguiente.
     dir.ancestors().map(|d| (d, d.join(".git"))).filter(|(_, g)| g.exists()).any(|(d, mut g)| {
         if g.is_file() {
@@ -241,6 +244,9 @@ mod pruebas_abrir {
         for t in ["[core]\nexcludesfile = %(prefix)///h/x", "[core]\nexcludesfile = :(optional)//h/x", "[core]\nattributesfile = x//h"] { c(t); assert!(git_de_red(&d.join("r")), "{t}"); }
         c("[core]\n\tbare = false\n\tworktree = ../../otra\n\thookspath = C:\\\\Users\\\\x\n[branch \"main\"]\n\tmerge = refs/heads/main\n");
         assert!(!git_de_red(&d.join("r")));
+        std::fs::create_dir_all(d.join("s/x")).unwrap();
+        for f in ["HEAD", "commondir"] { assert!(!git_de_red(&d.join("s/x"))); std::fs::write(d.join("s").join(f), "//h/x\n").unwrap(); }
+        assert!(git_de_red(&d.join("s/x")));
         // Un .git que no sirve no tapa al de más arriba.
         std::fs::create_dir_all(d.join("a/b/.git")).unwrap();
         std::fs::write(d.join("a/.git"), "gitdir: //h/x\n").unwrap();
