@@ -41,7 +41,8 @@ __tlu_rama() {
             if [[ -f $g ]]; then 
                 IFS= read -r h <"$g"; g=${h#gitdir: }
                 # En Windows, abrir una ruta de red manda tus credenciales a ese servidor.
-                [[ -n $__tlu_win && ( $g == [/\\][/\\]* || $g == [/\\]\?\?* ) ]] && return
+                # En Git Bash también se llega a la red por /proc/sys.
+                [[ -n $__tlu_win && ( $g == [/\\][/\\]* || $g == [/\\]\?\?* || $g/ == *[/\\][Pp][Rr][Oo][Cc][/\\]* ) ]] && return
                 [[ $g == /* || -n $__tlu_win && $g == [a-zA-Z]:* ]] || g=$d/$g
             fi
             if [[ -r $g/HEAD ]] && IFS= read -r h <"$g/HEAD"; then
