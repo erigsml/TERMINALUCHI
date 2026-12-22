@@ -52,9 +52,14 @@ fn hay_linux() -> bool {
     crate::sistema::orden(&p.to_string_lossy()).args(["-l", "-q"]).env("WSL_UTF8", "1").output().is_ok_and(|o| o.status.success() && o.stdout.iter().any(|c| c.is_ascii_alphanumeric()))
 }
 
+/// Busca un programa por su nombre, solo en las carpetas del PATH con ruta completa.
+#[cfg(windows)]
+pub fn en_path(n: &str) -> Option<PathBuf> {
+    if n.contains(['/', '\\', ':']) { return None; }
+    std::env::split_paths(&std::env::var_os("PATH")?).filter(|d| d.is_absolute()).map(|d| d.join(n)).find(|p| p.is_file())
+}
 #[cfg(windows)]
 pub fn programa(s: Shell) -> Option<PathBuf> {
-    let en_path = |n: &str| std::env::split_paths(&std::env::var_os("PATH")?).filter(|d| d.is_absolute()).map(|d| d.join(n)).find(|p| p.exists());
     let var = |v: &str, r: &str| std::env::var_os(v).map(|d| PathBuf::from(d).join(r)).filter(|p| p.exists());
     match s {
         Shell::Bash => None,

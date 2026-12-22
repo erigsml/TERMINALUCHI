@@ -47,9 +47,13 @@ pub fn orden(programa: &str) -> Command {
     c
 }
 pub fn abrir_fuera(que: &str) {
-    let q = ancho(que);
+    // A «C:\x» Windows le busca antes un «C:\x.exe»: con la barra o el punto al final solo puede ser lo que se pidió.
+    let p = std::path::Path::new(que);
+    let (verbo, que) = if p.is_dir() { ("explore", format!("{}\\", que.trim_end_matches(['\\', '/']))) }
+        else if p.is_file() && p.extension().is_none() { ("open", format!("{que}.")) } else { ("open", que.to_string()) };
+    let q = ancho(&que);
     std::thread::spawn(move || unsafe {
-        windows_sys::Win32::UI::Shell::ShellExecuteW(std::ptr::null_mut(), ancho("open").as_ptr(), q.as_ptr(), std::ptr::null(), std::ptr::null(), windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+        windows_sys::Win32::UI::Shell::ShellExecuteW(std::ptr::null_mut(), ancho(verbo).as_ptr(), q.as_ptr(), std::ptr::null(), std::ptr::null(), windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
     });
 }
 /// Lo que hay en tu perfil ya es solo tuyo por los permisos de la carpeta.

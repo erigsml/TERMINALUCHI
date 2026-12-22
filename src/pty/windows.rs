@@ -25,7 +25,12 @@ pub fn abrir(a: &Pedido) -> std::io::Result<(Pty, Lazo)> {
     let texto = |p: &Path| p.to_string_lossy().into_owned();
     let mut env: std::collections::HashMap<String, String> = ENTORNO.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     let (prog, args): (String, Vec<String>) = match a.programa {
-        Some(p) => (p[0].clone(), p[1..].to_vec()),
+        Some(p) => {
+            // Con el nombre a secas, Windows miraría primero en la carpeta actual, que puede ser la de un repositorio ajeno.
+            let ruta = if Path::new(&p[0]).is_absolute() { Some(p[0].clone().into()) } else { shell::en_path(&p[0]).or_else(|| shell::en_path(&format!("{}.exe", p[0]))) };
+            let ruta = ruta.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("no se encontró {}", p[0])))?;
+            (texto(&ruta), p[1..].to_vec())
+        }
         None => {
             env.insert("TLU_CLAVE".into(), a.clave.into());
             let prog = shell::programa(a.shell).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("{} no está instalado", a.shell.nombre())))?;

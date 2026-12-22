@@ -70,24 +70,38 @@ fn ext(p: &Path) -> String { p.extension().map(|e| e.to_string_lossy().to_lowerc
 pub fn ancho(c: char, col: usize) -> usize { if c == '\t' { 4 - col % 4 } else { c.width().unwrap_or(0) } }
 
 /// ¿Este repositorio manda a git a una ruta de red? En Windows, abrirla enviaría tus credenciales a ese equipo.
+/// Ante la duda dice que sí: solo se pierde ver los cambios de ese repositorio.
 fn git_de_red(dir: &Path) -> bool {
-    let red = |s: &str| { let s = s.trim().trim_matches('"'); let mut c = s.chars(); matches!((c.next(), c.next()), (Some('/' | '\\'), Some('/' | '\\' | '?'))) };
     let leer = |p: PathBuf| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let Some(raiz) = dir.ancestors().find(|d| d.join(".git").exists()) else { return false };
-    let mut g = raiz.join(".git");
-    if g.is_file() {
-        let t = leer(g);
-        let r = t.trim().strip_prefix("gitdir:").unwrap_or("").trim().to_string();
-        if red(&r) { return true; }
-        g = raiz.join(r);
-    }
-    let comun = leer(g.join("commondir"));
-    if red(&comun) { return true; }
-    let base = g.join(comun.trim());
-    [g.join("config"), g.join("config.worktree"), base.join("config")].into_iter().any(|p| leer(p).lines().any(|l| {
+    // Todos los que haya hacia arriba: si el más cercano no vale, git sigue con el siguiente.
+    dir.ancestors().map(|d| (d, d.join(".git"))).filter(|(_, g)| g.exists()).any(|(d, mut g)| {
+        if g.is_file() {
+            let t = leer(g);
+            let r = t.trim().strip_prefix("gitdir:").unwrap_or("").trim().to_string();
+            if de_red(&r) { return true; }
+            g = d.join(r);
+        }
+        let comun = leer(g.join("commondir"));
+        if de_red(&comun) { return true; }
+        let base = g.join(comun.trim());
+        // Un almacén prestado puede a su vez apuntar a otro: no se siguen.
+        base.join("objects/info/alternates").exists() || [g.join("config"), g.join("config.worktree"), base.join("config")].into_iter().any(|p| config_de_red(&leer(p)))
+    })
+}
+/// Una ruta relativa, sin disco ni equipo.
+fn enlace_junto(h: &str) -> bool { !h.starts_with(['/', '\\']) && !h.contains(':') }
+fn de_red(s: &str) -> bool { let mut c = s.trim_start().chars(); matches!((c.next(), c.next()), (Some('/' | '\\'), Some('/' | '\\' | '?'))) }
+fn config_de_red(t: &str) -> bool {
+    t.lines().any(|l| {
+        // Las comillas pueden ir en cualquier parte del valor.
+        let l = l.replace('"', "");
+        let l = l.trim();
+        // Lo incluido y las líneas partidas no se siguen.
+        if l.to_lowercase().contains("[include") || l.ends_with('\\') { return true; }
         // La dirección de un remoto sí puede ser de red: mirar el repositorio no la usa.
-        l.split_once('=').is_some_and(|(k, v)| red(v) && !matches!(k.trim().to_lowercase().as_str(), "url" | "pushurl"))
-    })) || leer(base.join("objects/info/alternates")).lines().any(red)
+        if l.split_once('=').is_some_and(|(k, _)| matches!(k.trim().to_lowercase().as_str(), "url" | "pushurl")) { return false; }
+        l.match_indices('=').any(|(i, _)| de_red(&l[i + 1..]))
+    })
 }
 /// Git listo para mirar un repositorio que puede ser de cualquiera: nada de su configuración debe ejecutarse.
 fn orden_git(dir: &Path) -> Command {
@@ -188,6 +202,11 @@ mod pruebas_abrir {
         for s in ["/a/b.png", "/a/b.svg", "/a/b.rs", "/a/b.csv", "/a/pdf", "/a/x.desktop", "/a/x.sh", "/a/x.AppImage"] { assert!(!es_externo(Path::new(s)), "{s}"); }
     }
     #[test]
+    fn imagenes_de_un_svg() {
+        for h in ["foto.png", "img/a.png", "../a.png"] { assert!(enlace_junto(h), "{h}"); }
+        for h in ["//h/x.png", r"\\h\x.png", "/a.png", "C:/a.png", "file://h/x.png"] { assert!(!enlace_junto(h), "{h}"); }
+    }
+    #[test]
     fn git_de_red_no_se_mira() {
         let d = std::env::temp_dir().join(format!("tlu-red-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -204,6 +223,13 @@ mod pruebas_abrir {
         c("[include]\n\tpath = \"//h/x\"\n");
         assert!(git_de_red(&d.join("a/b")) && git_de_red(&d.join("r")));
         c("");
+        for t in ["[IncludeIf \"gitdir:x\"]\npath = y", "[core]\nworktree = /\"/\"h/x", "[a \"b=c\"] worktree = //h/x", "[core]\nworktree = \\\n//h/x", "[core]\nworktree = \"\\\\\\\\h\\\\x\""] { c(t); assert!(git_de_red(&d.join("r")), "{t}"); }
+        c("[core]\n\tbare = false\n\tworktree = ../../otra\n");
+        assert!(!git_de_red(&d.join("r")));
+        // Un .git que no sirve no tapa al de más arriba.
+        std::fs::create_dir_all(d.join("a/b/.git")).unwrap();
+        std::fs::write(d.join("a/.git"), "gitdir: //h/x\n").unwrap();
+        assert!(git_de_red(&d.join("a/b")));
         std::fs::write(d.join("r/.git/objects/info/alternates"), "//h/x\n").unwrap();
         assert!(git_de_red(&d.join("r")));
         std::fs::remove_dir_all(d).unwrap();
@@ -281,7 +307,13 @@ fn leer(p: &Path, codigo: bool) -> Contenido {
                 }
                 db
             });
-            let res = resvg::usvg::Resolvers { font: &fuentes, ..Default::default() };
+            // En Windows, una imagen enlazada con ruta de red mandaría tus credenciales: solo las que van junto al dibujo.
+            let de_fabrica = resvg::usvg::ImageHrefResolver::default_string_resolver();
+            let imagenes = resvg::usvg::ImageHrefResolver {
+                resolve_data: resvg::usvg::ImageHrefResolver::default_data_resolver(),
+                resolve_string: Box::new(move |h, o, r| if cfg!(windows) && !enlace_junto(h) { None } else { de_fabrica(h, o, r) }),
+            };
+            let res = resvg::usvg::Resolvers { font: &fuentes, image_href: imagenes };
             match resvg::usvg::Tree::from_data(&b, &o, &res) { Ok(t) => Contenido::Imagen(Imagen::Svg(Box::new(t))), Err(e) => Contenido::Nada(format!("El SVG tiene un error: {e}")) }
         }
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico" => {
