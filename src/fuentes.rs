@@ -1,61 +1,16 @@
-//! Fuentes: se buscan con fontconfig, se leen con mmap y los glifos ya dibujados quedan en caché.
+//! Fuentes: se buscan en el sistema, se leen con mmap y los glifos ya dibujados quedan en caché.
 use crate::lienzo::Lienzo;
 use memmap2::Mmap;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::hash::{BuildHasherDefault, Hasher};
 use swash::scale::{Render, ScaleContext, Source, StrikeWith, image::Content};
 use swash::zeno::{Format, Vector};
 use swash::{CacheKey, FontRef};
 
-#[link(name = "fontconfig")]
-unsafe extern "C" {
-    fn FcInit() -> c_int;
-    fn FcPatternCreate() -> *mut c_void;
-    fn FcPatternDestroy(p: *mut c_void);
-    fn FcPatternAddString(p: *mut c_void, o: *const c_char, s: *const u8) -> c_int;
-    fn FcPatternAddInteger(p: *mut c_void, o: *const c_char, i: c_int) -> c_int;
-    fn FcPatternAddCharSet(p: *mut c_void, o: *const c_char, c: *const c_void) -> c_int;
-    fn FcCharSetCreate() -> *mut c_void;
-    fn FcCharSetAddChar(c: *mut c_void, u: u32) -> c_int;
-    fn FcCharSetDestroy(c: *mut c_void);
-    fn FcConfigSubstitute(c: *mut c_void, p: *mut c_void, k: c_int) -> c_int;
-    fn FcDefaultSubstitute(p: *mut c_void);
-    fn FcFontMatch(c: *mut c_void, p: *mut c_void, r: *mut c_int) -> *mut c_void;
-    fn FcPatternGetString(p: *mut c_void, o: *const c_char, n: c_int, s: *mut *mut u8) -> c_int;
-    fn FcPatternGetInteger(p: *mut c_void, o: *const c_char, n: c_int, i: *mut c_int) -> c_int;
-}
-
-/// Pregunta a fontconfig por una fuente; devuelve (ruta, índice).
-fn buscar(familia: &str, peso: i32, cursiva: bool, ch: Option<char>) -> Option<(String, usize)> {
-    unsafe {
-        FcInit();
-        let fam = CString::new(familia).ok()?;
-        let p = FcPatternCreate();
-        FcPatternAddString(p, c"family".as_ptr(), fam.as_ptr() as _);
-        FcPatternAddInteger(p, c"weight".as_ptr(), peso);
-        FcPatternAddInteger(p, c"slant".as_ptr(), if cursiva { 100 } else { 0 });
-        if let Some(ch) = ch {
-            let cs = FcCharSetCreate();
-            FcCharSetAddChar(cs, ch as u32);
-            FcPatternAddCharSet(p, c"charset".as_ptr(), cs);
-            FcCharSetDestroy(cs);
-        }
-        FcConfigSubstitute(std::ptr::null_mut(), p, 0);
-        FcDefaultSubstitute(p);
-        let mut r = 0;
-        let m = FcFontMatch(std::ptr::null_mut(), p, &mut r);
-        FcPatternDestroy(p);
-        if m.is_null() { return None; }
-        let (mut s, mut i) = (std::ptr::null_mut(), 0);
-        let res = if FcPatternGetString(m, c"file".as_ptr(), 0, &mut s) == 0 {
-            FcPatternGetInteger(m, c"index".as_ptr(), 0, &mut i);
-            Some((CStr::from_ptr(s as _).to_string_lossy().into_owned(), (i & 0xffff) as usize))
-        } else { None };
-        FcPatternDestroy(m);
-        res
-    }
-}
+#[cfg_attr(unix, path = "fuentes/linux.rs")]
+#[cfg_attr(windows, path = "fuentes/windows.rs")]
+mod buscador;
+use buscador::buscar;
 
 struct Cara { datos: Mmap, offset: u32, key: CacheKey, peso: f32 }
 impl Cara {
@@ -159,8 +114,10 @@ impl Fuentes {
         if emoji {
             if self.emoji.is_none() {
                 // Si pones tu propia fuente de emojis en «Emoji.ttf», se usa en lugar de Noto.
-                let abrir = |n: &str| Cara::abrir(&crate::config::dir_datos().join(n).to_string_lossy(), 0, 400.0);
-                self.emoji = Some(abrir("Emoji.ttf").or_else(|| abrir("NotoColorEmoji.ttf")).map(|k| { self.caras.push(k); (self.caras.len() - 1) as u8 }));
+                let abrir = |n: &str| Cara::abrir(&crate::config::dir_datos().join(n).to_string_lossy(), 0, 400.0)
+                    // En Windows no hay instalador: también vale al lado del programa.
+                    .or_else(|| Cara::abrir(&std::env::current_exe().ok().filter(|_| cfg!(windows))?.with_file_name(n).to_string_lossy(), 0, 400.0));
+                self.emoji = Some(abrir("Emoji.ttf").or_else(|| abrir("NotoColorEmoji.ttf")).or_else(|| Cara::abrir(&buscar("Segoe UI Emoji", 80, false, None).filter(|_| cfg!(windows))?.0, 0, 400.0)).map(|k| { self.caras.push(k); (self.caras.len() - 1) as u8 }));
             }
             let base = letras(c).and_then(|l| l.chars().next()).unwrap_or(c);
             r = self.emoji.flatten().filter(|&e| self.caras[e as usize].fr().charmap().map(base) != 0);

@@ -28,8 +28,8 @@ impl Espacio {
 
 pub fn dir() -> PathBuf { crate::config::dir_config().join("espacios") }
 /// `--add-dir` para cada carpeta que no sea la actual: así Claude Code conoce el proyecto entero.
-pub fn add_dir(carpetas: &[PathBuf], actual: &Path) -> String {
-    carpetas.iter().filter(|c| *c != actual).map(|c| format!(" --add-dir {}", crate::app::entre_comillas(&c.to_string_lossy()))).collect()
+pub fn add_dir(carpetas: &[PathBuf], actual: &Path, shell: crate::shell::Shell) -> String {
+    carpetas.iter().filter(|c| *c != actual).map(|c| format!(" --add-dir {}", shell.citar(&c.to_string_lossy()))).collect()
 }
 fn ruta(s: &str) -> PathBuf {
     match s.strip_prefix('~') { Some(r) => home().join(r.trim_start_matches('/')), None => s.into() }
@@ -82,7 +82,7 @@ pub fn leer(t: &str) -> Option<Espacio> {
     }
     let raiz = sitios[0].carpeta.clone();
     let todas: Vec<PathBuf> = sitios.iter().map(|s| s.carpeta.clone()).collect();
-    let orden = agente.map(|a| if a == "claude" { a + &add_dir(&todas, &raiz) } else { a });
+    let orden = agente.map(|a| if a == "claude" { a + &add_dir(&todas, &raiz, crate::shell::preferida()) } else { a });
     Some(Espacio { nombre, color: col, tono, archivo: None, principal: Sitio { carpeta: raiz, orden }, abajo: sitios })
 }
 

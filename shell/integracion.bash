@@ -4,7 +4,7 @@
 
 # Clave de esta terminal: solo valen las marcas que la llevan. No pasa a los programas que abras.
 __tlu_k=${TLU_CLAVE:+k=$TLU_CLAVE;}
-unset TLU_CLAVE
+unset TLU_CLAVE TLU_RC
 
 # `ng completion script` tarda más de un segundo en cada shell nueva: se guarda en caché
 # y se renueva en segundo plano una vez por semana.
@@ -35,7 +35,12 @@ __tlu_rama() {
     while [[ -n $d ]]; do
         if [[ -e $d/.git ]]; then
             g=$d/.git
-            if [[ -f $g ]]; then IFS= read -r h <"$g"; g=${h#gitdir: }; [[ $g == /* ]] || g=$d/$g; fi
+            if [[ -f $g ]]; then 
+                IFS= read -r h <"$g"; g=${h#gitdir: }
+                # En Windows, abrir una ruta de red manda tus credenciales a ese servidor.
+                [[ $OSTYPE == msys* && ( $g == [/\\][/\\]* || $g == [/\\]\?\?* ) ]] && return
+                [[ $g == /* || $OSTYPE == msys* && $g == [a-zA-Z]:* ]] || g=$d/$g
+            fi
             if [[ -r $g/HEAD ]] && IFS= read -r h <"$g/HEAD"; then
                 if [[ $h == ref:* ]]; then __tlu_git="  ${h#ref: refs/heads/}"; else __tlu_git="  ${h:0:7}"; fi
             fi
@@ -45,12 +50,20 @@ __tlu_rama() {
     done
     [[ -n $VIRTUAL_ENV ]] && __tlu_git+="  (${VIRTUAL_ENV##*/})"
 }
+# La carpeta, como la entiende la terminal. En Windows, WSL dice en qué distribución está
+# y Git Bash da la ruta de Windows cuando la suya es inventada (/tmp, /home).
+__tlu_lugar() {
+    __tlu_pwd=$PWD
+    if [[ $OSTYPE == msys* ]]; then [[ $PWD == /[a-zA-Z] || $PWD == /[a-zA-Z]/* ]] || __tlu_pwd=$(pwd -W)
+    elif [[ -n $WSL_DISTRO_NAME ]]; then __tlu_pwd="wsl://$WSL_DISTRO_NAME$PWD"; fi
+}
 __tlu_antes() { local s=$?; printf '\e]133;%sD;%s\a' "$__tlu_k" "$s"; return "$s"; }
 __tlu_despues() {
     local s=$?
     history -a
     __tlu_rama
-    printf '\e]7;%s\a' "$PWD"
+    __tlu_lugar
+    printf '\e]7;%s\a' "$__tlu_pwd"
     PS1='\[\e]133;${__tlu_k}A\a\]\n\[\e[0;38;5;245m\]\w\[\e[38;5;240m\]${__tlu_git}\[\e[0m\]\n\[\e]133;${__tlu_k}A\a\e[38;5;75m\]❯\[\e[0m\] \[\e]133;${__tlu_k}B\a\]'
     PS2='\[\e[38;5;240m\]·\[\e[0m\] '
     return "$s"

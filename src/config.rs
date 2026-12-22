@@ -14,13 +14,22 @@ pub struct Config {
     pub respira: bool,
     pub confirmar: bool,
     pub restaurar: bool,
+    /// Shell de las terminales nuevas. Solo se elige en Windows.
+    pub shell: String,
     pub atajos: crate::atajos::Atajos,
 }
 
 pub fn home() -> PathBuf {
+    if cfg!(windows) { return PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_else(|| "C:\\".into())); }
     PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()))
 }
 fn xdg(var: &str, def: &str) -> PathBuf {
+    // En Windows todo va en %LOCALAPPDATA%\Terminaluchi, menos la configuración, que está donde en Linux.
+    if let Some(d) = std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows) && def != ".config") {
+        let p = PathBuf::from(d).join("Terminaluchi").join(if def == ".cache" { "cache" } else { "datos" });
+        let _ = std::fs::create_dir_all(&p);
+        return p;
+    }
     let p = std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(def)).join("terminaluchi");
     let _ = std::fs::create_dir_all(&p);
     p
@@ -46,10 +55,10 @@ restaurar = true         # volver a abrir las pestañas de la última vez
 
 impl Config {
     pub fn cargar() -> Self {
-        let mut c = Config { fuente: "JetBrains Mono".into(), fuente_ui: "Inter".into(), tamano: 13.0, historial: 5000, ancho_barra: 236.0, avisos: true, tema: "Medianoche".into(), cursor: "barra".into(), atenuar: true, respira: true, confirmar: true, restaurar: true, atajos: Default::default() };
+        let mut c = Config { fuente: "JetBrains Mono".into(), fuente_ui: "Inter".into(), tamano: 13.0, historial: 5000, ancho_barra: 236.0, avisos: true, tema: "Medianoche".into(), cursor: "barra".into(), atenuar: true, respira: true, confirmar: true, restaurar: true, shell: "powershell".into(), atajos: Default::default() };
         let ruta = dir_config().join("config.toml");
         let _ = std::fs::create_dir_all(crate::tema::dir_temas());
-        let txt = match std::fs::read_to_string(&ruta) { Ok(t) => t, Err(_) => { let _ = std::fs::write(&ruta, DEFECTO); return c; } };
+        let txt = match std::fs::read_to_string(&ruta) { Ok(t) => t, Err(_) => { let _ = std::fs::write(&ruta, format!("{DEFECTO}{}", if cfg!(windows) { "shell = \"powershell\"     # powershell, gitbash o wsl\n" } else { "" })); return c; } };
         for l in txt.lines() {
             let Some((k, v)) = l.split_once('=') else { continue };
             let v = v.trim();
@@ -68,6 +77,7 @@ impl Config {
                 "atenuar" => c.atenuar = v == "true",
                 "avisos" => c.avisos = v == "true",
                 "restaurar" => c.restaurar = v == "true",
+                "shell" => c.shell = v.into(),
                 k => if let Some(a) = k.strip_prefix("atajo.") { c.atajos.poner(a, v) },
             }
         }

@@ -1,4 +1,6 @@
 //! Terminaluchi: una terminal ligera para trabajar con agentes.
+// En Windows, que no abra además una ventana de consola.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod agentes;
 mod app;
 mod archivos;
@@ -13,6 +15,9 @@ mod lienzo;
 mod avisos;
 mod procesos;
 mod proyectos;
+mod pty;
+mod shell;
+mod sistema;
 mod editar;
 mod parche;
 mod sugerir;
@@ -24,15 +29,14 @@ mod visor;
 
 /// Archivos que la terminal necesita en disco; se escriben solo si cambiaron.
 fn preparar() {
-    let p = config::dir_datos().join("integracion.bash");
-    let b = include_bytes!("../shell/integracion.bash");
-    if std::fs::read(&p).ok().as_deref() != Some(b) { let _ = std::fs::write(p, b); }
+    let pon = |n: &str, b: &[u8]| { let p = config::dir_datos().join(n); if std::fs::read(&p).ok().as_deref() != Some(b) { let _ = std::fs::write(p, b); } };
+    pon("integracion.bash", include_bytes!("../shell/integracion.bash"));
+    if cfg!(windows) { pon("integracion.ps1", include_bytes!("../shell/integracion.ps1")); }
 }
 
 fn main() {
     let inicio = std::time::Instant::now();
-    // Pocas arenas de malloc: con tantos hilos pequeños se desperdicia memoria.
-    unsafe { libc::mallopt(libc::M_ARENA_MAX, 2); }
+    sistema::preparar();
     let arg = std::env::args().nth(1);
     match arg.as_deref() {
         Some("--version" | "-V") => { println!("terminaluchi {}", env!("CARGO_PKG_VERSION")); return; }

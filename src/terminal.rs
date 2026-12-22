@@ -9,12 +9,12 @@ use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::{Flags, Hyperlink as EnlaceCelda};
 use alacritty_terminal::term::{Config as CfgTerm, Term};
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, Handler, Hyperlink, Processor, Rgb};
+use crate::pty;
+use crate::shell::Shell;
+use crate::sistema::azar;
 use parking_lot::{Mutex, MutexGuard};
 use std::collections::VecDeque;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -30,10 +30,14 @@ pub enum Aviso {
     Indice(Box<crate::uso::Indice>),
     Resumen(Box<crate::uso::Resumen>),
     /// Clic en un aviso del escritorio: panel y permiso para traer la ventana al frente.
+    #[cfg_attr(windows, allow(dead_code))]
     IrDesdeAviso(u32, Option<String>),
     /// Color de marca de cada proyecto; con nombre vacío, el del diálogo abierto.
     Marcas(Vec<(String, u32)>),
     Puertos(Vec<crate::procesos::Puerto>),
+    /// Historial de una shell que hay que pedir aparte (el de WSL).
+    #[cfg_attr(unix, allow(dead_code))]
+    Historia(Shell, Vec<u8>),
     Git(std::path::PathBuf, Option<crate::visor::Repo>),
     Vista(u32, u32, Box<crate::visor::Parte>),
 }
@@ -66,7 +70,6 @@ pub struct Comun {
     pub id: AtomicU32,
     pub estado: Mutex<Estado>,
     salida: Mutex<Vec<u8>>,
-    despertar: OwnedFd,
     pub sucio: AtomicBool,
     pub ultima_salida: AtomicU64,
     /// Va en cada marca de bloque: así un archivo cualquiera no puede inventarlas al mostrarse.
@@ -104,24 +107,18 @@ pub type T = Term<Oyente>;
 pub struct Terminal {
     pub term: Arc<Mutex<T>>,
     pub comun: Arc<Comun>,
-    maestro: Arc<OwnedFd>,
+    pty: pty::Pty,
     pub pid: i32,
     medida: Medida,
-    reserva: Option<OwnedFd>,
 }
 
 pub fn ahora_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn tuberia() -> std::io::Result<(OwnedFd, OwnedFd)> {
-    let mut f = [0; 2];
-    if unsafe { libc::pipe2(f.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 { return Err(std::io::Error::last_os_error()); }
-    unsafe { Ok((OwnedFd::from_raw_fd(f[0]), OwnedFd::from_raw_fd(f[1]))) }
-}
-
 pub struct Arranque<'a> {
     pub id: u32,
+    pub shell: Shell,
     pub cwd: &'a Path,
     pub medida: Medida,
     pub celda: (i32, i32),
@@ -136,99 +133,38 @@ pub struct Arranque<'a> {
 
 impl Terminal {
     pub fn abrir(a: Arranque, proxy: Proxy) -> std::io::Result<Terminal> {
-        let ws = libc::winsize { ws_row: a.medida.filas as u16, ws_col: a.medida.cols as u16, ws_xpixel: 0, ws_ypixel: 0 };
-        let (mut m, mut s) = (0, 0);
-        if unsafe { libc::openpty(&mut m, &mut s, std::ptr::null_mut(), std::ptr::null_mut(), &ws as *const _ as *mut _) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let (maestro, esclavo) = unsafe { (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(s)) };
-        unsafe {
-            libc::fcntl(m, libc::F_SETFD, libc::FD_CLOEXEC);
-            libc::fcntl(s, libc::F_SETFD, libc::FD_CLOEXEC);
-            libc::fcntl(m, libc::F_SETFL, libc::O_NONBLOCK);
-            // Con IUTF8, borrar una tilde borra la letra entera.
-            let mut t = std::mem::zeroed::<libc::termios>();
-            if libc::tcgetattr(m, &mut t) == 0 { t.c_iflag |= libc::IUTF8; libc::tcsetattr(m, libc::TCSANOW, &t); }
-        }
-        let mut cmd = match a.programa {
-            Some(p) => { let mut c = Command::new(&p[0]); c.args(&p[1..]); c }
-            None => { let mut c = Command::new("/bin/bash"); c.arg("--rcfile").arg(crate::config::dir_datos().join("integracion.bash")).arg("-i"); c }
-        };
-        // La shell no debe heredar el rastro de la terminal o del agente que nos abrió.
-        for (k, _) in std::env::vars_os() {
-            let k = k.to_string_lossy();
-            if k.starts_with("WARP") || k.starts_with("CLAUDE") || k.starts_with("VTE_") || k.starts_with("KONSOLE") || k.starts_with("ANTIGRAVITY_")
-                || matches!(&*k, "COLORFGBG" | "WINDOWID" | "TMUX" | "AI_AGENT" | "NO_COLOR" | "TERM_SESSION_ID") { cmd.env_remove(&*k); }
-        }
-        cmd.env("TERM", "xterm-256color").env("COLORTERM", "truecolor").env("TERM_PROGRAM", "terminaluchi")
-            .env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
         let clave = azar()?;
-        cmd.env("TLU_CLAVE", &clave);
         let cwd = if a.cwd.is_dir() { a.cwd.to_path_buf() } else { crate::config::home() };
-        cmd.current_dir(&cwd).env("PWD", &cwd);
-        cmd.stdin(Stdio::from(esclavo.try_clone()?)).stdout(Stdio::from(esclavo.try_clone()?)).stderr(Stdio::from(esclavo));
-        let mut reserva = None;
-        let mut lado_hijo = None;
-        if a.reserva {
-            let (r, w) = tuberia()?;
-            unsafe { libc::fcntl(r.as_raw_fd(), libc::F_SETFL, 0) };
-            cmd.env("TLU_RESERVA", "1");
-            reserva = Some(w);
-            lado_hijo = Some(r);
-        }
-        let fd3 = lado_hijo.as_ref().map(|r| r.as_raw_fd());
-        unsafe {
-            cmd.pre_exec(move || {
-                libc::setsid();
-                libc::ioctl(0, libc::TIOCSCTTY as _, 0);
-                for s in [libc::SIGCHLD, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGPIPE, libc::SIGALRM] { libc::signal(s, libc::SIG_DFL); }
-                if let Some(f) = fd3 {
-                    if f == 3 { libc::fcntl(3, libc::F_SETFD, 0); } else { libc::dup2(f, 3); }
-                }
-                Ok(())
-            });
-        }
-        let mut hijo = cmd.spawn()?;
-        drop(cmd);
-        drop(lado_hijo);
-        let pid = hijo.id() as i32;
-
-        let (lee, escribe) = tuberia()?;
+        let (pty, lazo) = pty::abrir(&pty::Pedido { shell: a.shell, programa: a.programa, cwd: &cwd, medida: a.medida, celda: a.celda, clave: &clave, reserva: a.reserva })?;
+        let pid = pty.pid;
         let comun = Arc::new(Comun {
             id: AtomicU32::new(a.id),
             estado: Mutex::new(Estado { titulo: String::new(), cwd, bloques: VecDeque::new(), fase: if a.programa.is_some() { Fase::Corriendo } else { Fase::Arrancando }, actual: 0, pendiente: a.pendiente }),
-            salida: Mutex::new(Vec::new()), despertar: escribe, sucio: AtomicBool::new(false), ultima_salida: AtomicU64::new(0), clave: format!("k={clave};"),
+            salida: Mutex::new(Vec::new()), sucio: AtomicBool::new(false), ultima_salida: AtomicU64::new(0), clave: format!("k={clave};"),
             tam: Mutex::new(WindowSize { num_lines: a.medida.filas as u16, num_cols: a.medida.cols as u16, cell_width: a.celda.0 as u16, cell_height: a.celda.1 as u16 }),
             proxy,
         });
         let cfg = CfgTerm { scrolling_history: a.historial, kitty_keyboard: true, default_cursor_style: CursorStyle { shape: a.cursor, blinking: false }, ..Default::default() };
         let term = Arc::new(Mutex::new(Term::new(cfg, &a.medida, Oyente(comun.clone()))));
-        let maestro = Arc::new(maestro);
-        let (t, c, m) = (term.clone(), comun.clone(), maestro.clone());
+        let (t, c) = (term.clone(), comun.clone());
         std::thread::Builder::new().name("terminal".into()).stack_size(256 << 10).spawn(move || {
-            hilo(&t, &c, &m, &lee);
-            let _ = hijo.wait();
+            hilo(&t, &c, lazo);
             let _ = c.proxy.send_event(Aviso::Fin(c.id.load(Relaxed)));
         })?;
-        Ok(Terminal { term, comun, maestro, pid, medida: a.medida, reserva })
+        Ok(Terminal { term, comun, pty, pid, medida: a.medida })
     }
 
     /// Convierte la shell de reserva en una pestaña de verdad.
     pub fn activar(&mut self, cwd: &Path, pendiente: Option<String>) {
-        if let Some(fd) = self.reserva.take() {
-            let mut e = self.comun.estado.lock();
-            e.cwd = cwd.to_path_buf();
-            e.pendiente = pendiente;
-            let mut b = cwd.as_os_str().as_encoded_bytes().to_vec();
-            b.push(b'\n');
-            unsafe { libc::write(fd.as_raw_fd(), b.as_ptr() as _, b.len()) };
-        }
+        // La shell responde en cuanto recibe su carpeta: el estado tiene que estar listo antes.
+        let mut e = self.comun.estado.lock();
+        if self.pty.activar(cwd) { e.cwd = cwd.to_path_buf(); e.pendiente = pendiente; }
     }
 
     pub fn escribir(&self, b: &[u8]) {
         if b.is_empty() { return; }
         self.comun.empujar(b);
-        despierta(&self.comun);
+        self.pty.despertar();
     }
 
     pub fn redimensionar(&mut self, m: Medida, celda: (i32, i32)) {
@@ -236,25 +172,12 @@ impl Terminal {
         self.medida = m;
         self.term.lock().resize(m);
         *self.comun.tam.lock() = WindowSize { num_lines: m.filas as u16, num_cols: m.cols as u16, cell_width: celda.0 as u16, cell_height: celda.1 as u16 };
-        let ws = libc::winsize { ws_row: m.filas as u16, ws_col: m.cols as u16, ws_xpixel: (m.cols as i32 * celda.0) as u16, ws_ypixel: (m.filas as i32 * celda.1) as u16 };
-        unsafe { libc::ioctl(self.maestro.as_raw_fd(), libc::TIOCSWINSZ as _, &ws) };
+        self.pty.redimensionar(m, celda);
     }
 
     /// Proceso que está al frente ahora mismo (la shell, vim, claude…).
-    pub fn al_frente(&self) -> i32 { unsafe { libc::tcgetpgrp(self.maestro.as_raw_fd()) } }
+    pub fn al_frente(&self) -> i32 { self.pty.al_frente() }
 }
-impl Drop for Terminal {
-    fn drop(&mut self) {
-        // SIGHUP a la sesión, como hace cualquier terminal al cerrarse.
-        let g = self.al_frente();
-        unsafe {
-            if g > 1 && g != self.pid { libc::kill(-g, libc::SIGHUP); }
-            libc::kill(-self.pid, libc::SIGHUP);
-        }
-    }
-}
-
-fn despierta(c: &Comun) { unsafe { libc::write(c.despertar.as_raw_fd(), [1u8].as_ptr() as _, 1) }; }
 
 /// Busca secuencias OSC de nuestro interés sin importar cómo vengan cortadas.
 #[derive(Default)]
@@ -279,32 +202,11 @@ impl Lector {
     }
 }
 
-fn hilo(term: &Mutex<T>, c: &Comun, maestro: &OwnedFd, lee: &OwnedFd) {
+fn hilo(term: &Mutex<T>, c: &Comun, lazo: pty::Lazo) {
     let mut proc: Processor = Processor::new();
     let mut lector = Lector::default();
-    let mut buf = vec![0u8; 64 << 10];
-    loop {
-        let quiere = if c.salida.lock().is_empty() { 0 } else { libc::POLLOUT };
-        let mut p = [
-            libc::pollfd { fd: maestro.as_raw_fd(), events: libc::POLLIN | quiere, revents: 0 },
-            libc::pollfd { fd: lee.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-        ];
-        let espera = proc.sync_timeout().sync_timeout().map(|t| t.saturating_duration_since(Instant::now()).as_millis() as i32 + 1).unwrap_or(-1);
-        let n = unsafe { libc::poll(p.as_mut_ptr(), 2, espera) };
-        if n < 0 { continue; }
-        if n == 0 && espera >= 0 { proc.stop_sync(&mut *term.lock()); avisar(c); }
-        if p[1].revents != 0 {
-            let mut x = [0u8; 256];
-            unsafe { while libc::read(lee.as_raw_fd(), x.as_mut_ptr() as _, 256) == 256 {} }
-        }
-        if p[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
-            let n = unsafe { libc::read(maestro.as_raw_fd(), buf.as_mut_ptr() as _, buf.len()) };
-            if n <= 0 {
-                let e = std::io::Error::last_os_error().raw_os_error();
-                if n < 0 && matches!(e, Some(libc::EAGAIN) | Some(libc::EINTR)) { continue; }
-                return;
-            }
-            let b = &buf[..n as usize];
+    lazo.correr(&c.salida, |b| {
+        if let Some(b) = b {
             let mut t = term.lock();
             let mut desde = 0;
             lector.pasar(b, |fin, osc| {
@@ -317,14 +219,10 @@ fn hilo(term: &Mutex<T>, c: &Comun, maestro: &OwnedFd, lee: &OwnedFd) {
             proc.advance(&mut *t, &b[desde..]);
             MutexGuard::unlock_fair(t);
             c.ultima_salida.store(ahora_ms(), Relaxed);
-            avisar(c);
-        }
-        let mut s = c.salida.lock();
-        if !s.is_empty() {
-            let n = unsafe { libc::write(maestro.as_raw_fd(), s.as_ptr() as _, s.len()) };
-            if n > 0 { s.drain(..n as usize); }
-        }
-    }
+        } else { proc.stop_sync(&mut *term.lock()); }
+        avisar(c);
+        proc.sync_timeout().sync_timeout()
+    });
 }
 
 fn avisar(c: &Comun) {
@@ -335,9 +233,7 @@ fn marca(t: &mut T, c: &Comun, osc: &[u8]) {
     let txt = String::from_utf8_lossy(osc);
     let mut e = c.estado.lock();
     if let Some(r) = txt.strip_prefix("7;") {
-        // Se acepta tanto una ruta simple como file://equipo/ruta
-        let r = r.strip_prefix("file://").map(|x| x.find('/').map(|i| &x[i..]).unwrap_or("/")).unwrap_or(r);
-        if r.starts_with('/') { e.cwd = r.into(); }
+        if let Some(p) = crate::shell::carpeta(r) { e.cwd = p; }
     } else if let Some(r) = txt.strip_prefix("9;") {
         if !r.starts_with("4;") { let _ = c.proxy.send_event(Aviso::Mensaje(c.id.load(Relaxed), r.into())); }
     } else if let Some(r) = txt.strip_prefix("777;notify;") {
@@ -370,6 +266,8 @@ fn marca(t: &mut T, c: &Comun, osc: &[u8]) {
                         }
                     }
                 }
+                // PowerShell manda además el comando: ConPTY a veces redibuja la línea y se pierde dónde empezaba.
+                if let Some(x) = r.strip_prefix("C;").and_then(|x| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, x).ok()).and_then(|x| String::from_utf8(x).ok()).filter(|x| !x.is_empty()) { cmd = x.trim_end().replace("\r\n", "\n"); }
                 let cwd = e.cwd.clone();
                 e.fase = Fase::Corriendo;
                 // El título que dejó la shell (usuario@equipo) no es el del programa que empieza.
@@ -394,15 +292,10 @@ pub fn siguiente(t: &T, p: Point) -> Point {
     if p.column >= t.last_column() { Point::new(p.line + 1i32, Column(0)) } else { Point::new(p.line, p.column + 1) }
 }
 
-fn azar() -> std::io::Result<String> {
-    let mut b = [0u8; 16];
-    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut b)?;
-    Ok(format!("{:032x}", u128::from_ne_bytes(b)))
-}
 /// Comienzo de los hipervínculos internos. Cambia en cada arranque, para que ningún programa pueda imitarlos.
 pub fn interno() -> &'static str {
     static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    P.get_or_init(|| format!("tl-{}:", azar().expect("sin /dev/urandom")))
+    P.get_or_init(|| format!("tl-{}:", azar().expect("sin números al azar")))
 }
 
 /// Marca de la fila: ('p' o 'c', bloque).
@@ -467,5 +360,59 @@ pub fn salida_de(t: &T, id: u32) -> String {
     match limites(t, id) {
         Some((_, cmd, fin)) if fin > cmd => t.bounds_to_string(Point::new(cmd + 1i32, Column(0)), Point::new(fin, t.last_column())).trim_end().to_string(),
         _ => String::new(),
+    }
+}
+
+/// Abre las shells de verdad. Solo en Windows: ahí es donde la consola se mete en medio y redibuja.
+#[cfg(all(test, windows))]
+mod pruebas {
+    use super::*;
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+
+    fn espera(que: &str, t: &Terminal, f: impl Fn(&T, &Estado) -> bool) {
+        let ini = Instant::now();
+        while ini.elapsed() < Duration::from_secs(40) {
+            { let g = t.term.lock(); let e = t.comun.estado.lock(); if f(&g, &e) { return; } }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        let g = t.term.lock();
+        let e = t.comun.estado.lock();
+        let v: Vec<_> = e.bloques.iter().map(|b| (&b.cmd, b.salida, b.dur)).collect();
+        panic!("{que}: fase {:?}, entrada {:?}, bloques {v:?}, pantalla:\n{}", e.fase, crate::app::App::entrada(&g, &e), g.bounds_to_string(Point::new(g.topmost_line(), Column(0)), Point::new(g.bottommost_line(), g.last_column())));
+    }
+
+    #[test]
+    fn shells_de_windows() {
+        for (n, b) in [("integracion.ps1", &include_bytes!("../shell/integracion.ps1")[..]), ("integracion.bash", &include_bytes!("../shell/integracion.bash")[..])] { std::fs::write(crate::config::dir_datos().join(n), b).unwrap(); }
+        let el = winit::event_loop::EventLoop::<Aviso>::with_user_event().with_any_thread(true).build().unwrap();
+        let escrito = |s: &'static str| move |g: &T, e: &Estado| crate::app::App::entrada(g, e).as_deref() == Some(s);
+        let mut abiertas = 0;
+        for s in [Shell::PowerShell, Shell::GitBash] {
+            if crate::shell::programa(s).is_none() { continue; }
+            abiertas += 1;
+            let dir = std::env::temp_dir();
+            let mut t = Terminal::abrir(Arranque { id: 1, shell: s, cwd: &dir, medida: Medida { cols: 100, filas: 30 }, celda: (8, 17), historial: 500, programa: None, pendiente: None, reserva: false, cursor: CursorShape::Beam }, el.create_proxy()).unwrap();
+            let n = s.nombre();
+            espera(&format!("{n}: prompt vacío"), &t, escrito(""));
+            t.escribir(b"echo hola");
+            espera(&format!("{n}: lo escrito"), &t, escrito("echo hola"));
+            t.escribir(b"\r");
+            espera(&format!("{n}: primer bloque"), &t, |g, e| e.fase == Fase::Prompt && e.bloques.back().is_some_and(|b| b.cmd == "echo hola" && b.salida == 0 && b.dur.is_some() && salida_de(g, b.id) == "hola"));
+            t.escribir(b"cd ..\r");
+            espera(&format!("{n}: carpeta"), &t, |_, e| e.fase == Fase::Prompt && e.bloques.len() == 2 && e.cwd.is_dir() && dir.starts_with(&e.cwd) && e.cwd != dir);
+            // Como el historial: se vacía la línea y se escribe otra encima.
+            t.escribir(b"no-existe-xyz");
+            espera(&format!("{n}: segunda entrada"), &t, escrito("no-existe-xyz"));
+            t.escribir(b"\x15no-existe-abc");
+            espera(&format!("{n}: Ctrl+U"), &t, escrito("no-existe-abc"));
+            t.escribir(b"\r");
+            espera(&format!("{n}: error"), &t, |_, e| e.fase == Fase::Prompt && e.bloques.back().is_some_and(|b| b.cmd == "no-existe-abc" && b.salida != 0));
+            t.redimensionar(Medida { cols: 80, filas: 24 }, (8, 17));
+            t.escribir(b"echo otra");
+            espera(&format!("{n}: tras cambiar de tamaño"), &t, escrito("echo otra"));
+            t.escribir(b"\r");
+            espera(&format!("{n}: bloque tras cambiar de tamaño"), &t, |_, e| e.fase == Fase::Prompt && e.bloques.back().is_some_and(|b| b.cmd == "echo otra" && b.salida == 0));
+        }
+        assert!(abiertas > 0, "no hay ninguna shell");
     }
 }

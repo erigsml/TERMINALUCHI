@@ -1,0 +1,51 @@
+//! Buscar fuentes con fontconfig.
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+
+#[link(name = "fontconfig")]
+unsafe extern "C" {
+    fn FcInit() -> c_int;
+    fn FcPatternCreate() -> *mut c_void;
+    fn FcPatternDestroy(p: *mut c_void);
+    fn FcPatternAddString(p: *mut c_void, o: *const c_char, s: *const u8) -> c_int;
+    fn FcPatternAddInteger(p: *mut c_void, o: *const c_char, i: c_int) -> c_int;
+    fn FcPatternAddCharSet(p: *mut c_void, o: *const c_char, c: *const c_void) -> c_int;
+    fn FcCharSetCreate() -> *mut c_void;
+    fn FcCharSetAddChar(c: *mut c_void, u: u32) -> c_int;
+    fn FcCharSetDestroy(c: *mut c_void);
+    fn FcConfigSubstitute(c: *mut c_void, p: *mut c_void, k: c_int) -> c_int;
+    fn FcDefaultSubstitute(p: *mut c_void);
+    fn FcFontMatch(c: *mut c_void, p: *mut c_void, r: *mut c_int) -> *mut c_void;
+    fn FcPatternGetString(p: *mut c_void, o: *const c_char, n: c_int, s: *mut *mut u8) -> c_int;
+    fn FcPatternGetInteger(p: *mut c_void, o: *const c_char, n: c_int, i: *mut c_int) -> c_int;
+}
+
+/// Pregunta a fontconfig por una fuente; devuelve (ruta, índice).
+pub fn buscar(familia: &str, peso: i32, cursiva: bool, ch: Option<char>) -> Option<(String, usize)> {
+    unsafe {
+        FcInit();
+        let fam = CString::new(familia).ok()?;
+        let p = FcPatternCreate();
+        FcPatternAddString(p, c"family".as_ptr(), fam.as_ptr() as _);
+        FcPatternAddInteger(p, c"weight".as_ptr(), peso);
+        FcPatternAddInteger(p, c"slant".as_ptr(), if cursiva { 100 } else { 0 });
+        if let Some(ch) = ch {
+            let cs = FcCharSetCreate();
+            FcCharSetAddChar(cs, ch as u32);
+            FcPatternAddCharSet(p, c"charset".as_ptr(), cs);
+            FcCharSetDestroy(cs);
+        }
+        FcConfigSubstitute(std::ptr::null_mut(), p, 0);
+        FcDefaultSubstitute(p);
+        let mut r = 0;
+        let m = FcFontMatch(std::ptr::null_mut(), p, &mut r);
+        FcPatternDestroy(p);
+        if m.is_null() { return None; }
+        let (mut s, mut i) = (std::ptr::null_mut(), 0);
+        let res = if FcPatternGetString(m, c"file".as_ptr(), 0, &mut s) == 0 {
+            FcPatternGetInteger(m, c"index".as_ptr(), 0, &mut i);
+            Some((CStr::from_ptr(s as _).to_string_lossy().into_owned(), (i & 0xffff) as usize))
+        } else { None };
+        FcPatternDestroy(m);
+        res
+    }
+}

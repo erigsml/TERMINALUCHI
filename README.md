@@ -42,6 +42,8 @@ Reconoce Claude Code, Codex, Gemini, Copilot, Cursor, Antigravity, Grok y openco
 Con su duración, su error en rojo y un botón para copiar solo la salida. Mientras escribes, te sugiere
 comandos de tu historial según la carpeta en la que estás.
 
+Con <kbd>↑</kbd> se abre el historial: escribe para filtrar, <kbd>Enter</kbd> ejecuta y <kbd>Tab</kbd> lo deja en el prompt para editarlo.
+
 ### Revisa los cambios sin salir
 
 Lo que tocó el agente, con colores y por archivo. También los commits, el historial y los autores.
@@ -98,8 +100,8 @@ Medido en la misma laptop (8 núcleos, 8 GB de RAM, Fedora con KDE en Wayland, p
 
 </details>
 
-**¿Cuándo te conviene Warp?** Si usas macOS o Windows, o quieres su IA integrada y sus funciones de equipo.
-Terminaluchi es solo para Linux y no trae IA propia: le deja ese trabajo a los agentes que ya usas.
+**¿Cuándo te conviene Warp?** Si usas macOS, o quieres su IA integrada y sus funciones de equipo.
+Terminaluchi es para Linux, con Windows en pruebas, y no trae IA propia: le deja ese trabajo a los agentes que ya usas.
 
 ### ¿Por qué gasta tan poco?
 
@@ -138,6 +140,18 @@ Queda en el menú de aplicaciones. Se instala solo para tu usuario, sin `sudo`. 
 
 **Opcional:** `git` para ver cambios, `bat` para colorear código, `notify-send` para los avisos, y las fuentes
 [JetBrains Mono](https://www.jetbrains.com/lp/mono/) e [Inter](https://rsms.me/inter/), que son las que usa de fábrica.
+
+### Windows (en pruebas)
+
+Abre PowerShell, Git Bash y WSL; se eligen en la flechita junto al `+`. La de siempre se cambia con `shell` en
+`~/.config/terminaluchi/config.toml`. Necesitas Windows 10 (1809) o más nuevo.
+
+```powershell
+cargo build --release
+```
+
+Deja `terminaluchi.exe` y `assets/NotoColorEmoji.ttf` en la misma carpeta. Todavía no están los avisos del escritorio
+(parpadea la barra de tareas) ni se reconocen los agentes que corren dentro de WSL.
 
 ## Atajos
 

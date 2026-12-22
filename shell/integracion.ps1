@@ -1,0 +1,78 @@
+# Integracion de Terminaluchi con PowerShell (5.1 y 7). Se carga despues de tu perfil.
+# Agrega marcas invisibles para que la terminal sepa donde empieza y termina cada comando.
+# Este archivo va sin tildes: PowerShell 5.1 las leeria mal.
+
+# Clave de esta terminal: solo valen las marcas que la llevan. No pasa a los programas que abras.
+$global:__tlu_k = if ($env:TLU_CLAVE) { "k=$($env:TLU_CLAVE);" } else { '' }
+Remove-Item Env:TLU_CLAVE, Env:TLU_RC -ErrorAction SilentlyContinue
+
+# Rama de git sin lanzar ningun proceso.
+function global:__tlu_rama([string]$d) {
+    while ($d) {
+        $g = "$d\.git"
+        if (Test-Path -LiteralPath $g) {
+            if (Test-Path -LiteralPath $g -PathType Leaf) {
+                if ("$(Get-Content -LiteralPath $g -TotalCount 1)" -notmatch '^gitdir: (.+)$') { return '' }
+                $g = $Matches[1].Trim()
+                # Una ruta de red haria que Windows mande tus credenciales a ese servidor.
+                if ($g -match '^([\\/]{2}|[\\/]\?\?)') { return '' }
+                if ($g -notmatch '^([A-Za-z]:|[\\/])') { $g = "$d\$g" }
+            }
+            $h = "$(Get-Content -LiteralPath "$g\HEAD" -TotalCount 1 -ErrorAction SilentlyContinue)"
+            if ($h -match '^ref: refs/heads/(.+)$') { return "  $($Matches[1])" }
+            if ($h.Length -ge 7) { return "  $($h.Substring(0, 7))" }
+            return ''
+        }
+        $d = Split-Path -Parent $d
+    }
+    ''
+}
+
+function global:prompt {
+    # Lo primero: cualquier otra orden cambiaria el resultado del comando anterior.
+    $bien = $global:?
+    $cod = $global:LASTEXITCODE
+    Set-StrictMode -Off
+    $salida = if ($bien) { 0 } elseif ($cod) { $cod } else { 1 }
+    $e = [char]27; $b = [char]7; $k = $global:__tlu_k
+    $aqui = $ExecutionContext.SessionState.Path.CurrentLocation
+    $t = "$e]133;${k}D;$salida$b"
+    $rama = ''
+    if ($aqui.Provider.Name -eq 'FileSystem') {
+        $ruta = $aqui.ProviderPath
+        $t += "$e]7;$ruta$b"
+        # En una carpeta de red, buscar la rama en cada prompt lo haria lento.
+        if ($ruta -notlike '\\*') { try { $rama = __tlu_rama $ruta } catch { } }
+    } else { $ruta = $aqui.Path }
+    if ($env:VIRTUAL_ENV) { $rama += "  ($(Split-Path -Leaf $env:VIRTUAL_ENV))" }
+    if ($HOME -and ($ruta -eq $HOME -or $ruta.StartsWith("$HOME\", [StringComparison]::OrdinalIgnoreCase))) { $ruta = '~' + $ruta.Substring($HOME.Length) }
+    $global:LASTEXITCODE = $cod
+    $flecha = [char]0x276F
+    "$t$e]133;${k}A$b`n$e[0;38;5;245m$ruta$e[38;5;240m$rama$e[0m`n$e]133;${k}A$b$e[38;5;75m$flecha$e[0m $e]133;${k}B$b"
+}
+
+try {
+    Import-Module PSReadLine -ErrorAction Stop
+    # Terminaluchi vacia la linea con Ctrl+U antes de escribir un comando del historial.
+    Set-PSReadLineKeyHandler -Chord Ctrl+u -Function BackwardDeleteLine
+    # Con algo escrito, las flechas buscan solo lo que empieza igual.
+    Set-PSReadLineKeyHandler -Chord UpArrow -Function HistorySearchBackward
+    Set-PSReadLineKeyHandler -Chord DownArrow -Function HistorySearchForward
+} catch { }
+# Las sugerencias en gris ya las pone la terminal. Las versiones viejas no tienen estas opciones.
+try { Set-PSReadLineOption -PredictionSource None -ErrorAction Stop } catch { }
+try { Set-PSReadLineOption -PromptText '' -ErrorAction Stop } catch { }
+
+if (Test-Path Function:\PSConsoleHostReadLine) {
+    $global:__tlu_leer = $function:PSConsoleHostReadLine
+    function global:PSConsoleHostReadLine {
+        $l = & $global:__tlu_leer
+        if ("$l".Trim()) {
+            # El comando va tambien en la marca, por si la consola de Windows redibujo la linea.
+            $c = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$l"))
+            if ($c.Length -gt 3800) { $c = '' }
+            [Console]::Write("$([char]27)]133;$($global:__tlu_k)C;$c$([char]7)")
+        }
+        $l
+    }
+}

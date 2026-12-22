@@ -1,6 +1,7 @@
 //! Sugerencias mientras escribes: aprenden de lo que usas en cada carpeta. Todo queda en tu equipo.
 use crate::config::{dir_estado, home};
 use crate::iconos::Icono;
+use crate::shell::Shell;
 use crate::terminal::ahora_ms;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -8,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 struct Uso { t: u64, carpeta: String, bien: bool, previo: String, cmd: String }
 #[derive(Default)]
-pub struct Memoria { v: Vec<Uso>, ejecutables: Vec<String> }
+pub struct Memoria { v: Vec<Uso>, ejecutables: Vec<String>, archivo: PathBuf, shell: Option<Shell> }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opcion {
@@ -20,15 +21,29 @@ pub struct Opcion {
     /// Cuántas letras de lo escrito reemplaza.
     pub quita: usize,
 }
+/// `historia`: es el historial de la flecha arriba y no el menú de Tab. `desde`: primera fila a la vista.
 #[derive(Clone)]
-pub struct Completa { pub ops: Vec<Opcion>, pub sel: usize, pub panel: u32, pub entrada: String }
+pub struct Completa { pub ops: Vec<Opcion>, pub sel: usize, pub desde: usize, pub panel: u32, pub entrada: String, pub historia: bool }
+impl Completa {
+    pub fn new(ops: Vec<Opcion>, panel: u32, entrada: String, historia: bool) -> Completa {
+        let mut c = Completa { sel: 0, desde: 0, panel, entrada, historia, ops };
+        // En el historial lo último que usaste queda abajo, ya elegido.
+        if historia { c.elegir(c.ops.len().saturating_sub(1)); }
+        c
+    }
+    pub fn filas(&self) -> usize { self.ops.len().min(if self.historia { 10 } else { 8 }) }
+    pub fn elegir(&mut self, i: usize) {
+        self.sel = i.min(self.ops.len().saturating_sub(1));
+        self.desde = self.desde.clamp((self.sel + 1).saturating_sub(self.filas()), self.sel);
+    }
+}
 
-fn archivo() -> PathBuf { dir_estado().join("comandos.txt") }
 
 impl Memoria {
-    pub fn cargar() -> Memoria {
-        let t = std::fs::read(archivo()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-        let mut m = Memoria::default();
+    pub fn cargar(shell: Shell) -> Memoria {
+        let archivo = dir_estado().join(shell.memoria());
+        let t = std::fs::read(&archivo).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let mut m = Memoria { archivo, shell: Some(shell), ..Default::default() };
         for l in t.lines() {
             let c: Vec<&str> = l.splitn(5, '\x1f').collect();
             if let [t, d, b, p, q] = c[..] { m.v.push(Uso { t: t.parse().unwrap_or(0), carpeta: d.into(), bien: b == "0", previo: p.into(), cmd: q.into() }); }
@@ -37,7 +52,7 @@ impl Memoria {
         if m.v.len() > 8000 {
             m.v.drain(..m.v.len() - 5000);
             let s: String = m.v.iter().map(renglon).collect();
-            crate::uso::guardar(&archivo(), s.as_bytes());
+            crate::uso::guardar(&m.archivo, s.as_bytes());
         }
         m
     }
@@ -45,8 +60,7 @@ impl Memoria {
         // Igual que en bash: si empieza con un espacio, no se recuerda.
         if cmd.is_empty() || cmd.starts_with(' ') || cmd.contains(['\n', '\x1f']) || cmd.len() > 400 { return; }
         let u = Uso { t: ahora_ms(), carpeta: carpeta.to_string_lossy().into(), bien: salida == 0 || salida == 130, previo: previo.lines().next().unwrap_or("").into(), cmd: cmd.into() };
-        use std::os::unix::fs::OpenOptionsExt;
-        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).mode(0o600).open(archivo()) { let _ = f.write_all(renglon(&u).as_bytes()); }
+        if let Ok(mut f) = crate::sistema::privado(std::fs::OpenOptions::new().append(true).create(true)).open(&self.archivo) { let _ = f.write_all(renglon(&u).as_bytes()); }
         self.v.push(u);
     }
     /// Comandos que empiezan así, del más al menos probable.
@@ -80,6 +94,25 @@ impl Memoria {
         historia.iter().rev().filter(|h| sirve(h, carpeta)).find_map(|h| h.strip_prefix(escrito).filter(|r| !r.is_empty())).map(String::from)
     }
 
+    /// Historial para la flecha arriba, del más viejo al más nuevo. Con algo escrito, lo que empieza igual;
+    /// si no hay nada así, lo que lo contiene.
+    pub fn anteriores(&self, escrito: &str, historia: &[String]) -> Vec<Opcion> {
+        let ultimo: HashMap<&str, &Uso> = self.v.iter().map(|u| (u.cmd.as_str(), u)).collect();
+        let quita = escrito.chars().count();
+        let min = escrito.to_lowercase();
+        // Un carácter de control escrito en la shell haría algo distinto de lo que se ve.
+        let vale = |h: &&String| !h.trim().is_empty() && !h.starts_with(' ') && !h.contains(char::is_control);
+        let mut v: Vec<&String> = historia.iter().filter(vale).filter(|h| h.starts_with(escrito)).collect();
+        if v.is_empty() { v = historia.iter().filter(vale).filter(|h| h.to_lowercase().contains(&min)).collect(); }
+        v.into_iter().map(|h| {
+            let detalle = ultimo.get(h.as_str()).map(|u| {
+                let c = Path::new(&u.carpeta);
+                format!("{}{} · {}", if u.bien { "" } else { "falló · " }, crate::app::corta(c), crate::uso::hace(u.t))
+            }).unwrap_or_default();
+            Opcion { icono: Icono::Historial, muestra: h.clone(), texto: h.clone(), detalle, quita }
+        }).collect()
+    }
+
     /// Los programas que más usas.
     fn frecuentes(&self) -> Vec<(Icono, String, String)> {
         let mut n: HashMap<&str, u32> = HashMap::new();
@@ -91,6 +124,8 @@ impl Memoria {
     /// Lo que ofrece Tab. Vacío: que lo resuelva bash con sus propias reglas.
     pub fn completar(&mut self, escrito: &str, carpeta: &Path, previo: &str, historia: &[String]) -> Vec<Opcion> {
         if escrito.contains(['"', '\'', '`', '$', '\n']) { return vec![]; }
+        // Las rutas de PowerShell y las de adentro de WSL las completa mejor la propia shell.
+        let suyas = matches!(self.shell, Some(Shell::PowerShell | Shell::Wsl));
         // Solo importa el último comando de la línea: «cd x && git ch».
         let corte = escrito.rfind(['|', ';', '&', '(']).map(|i| i + 1).unwrap_or(0);
         let seg = escrito[corte..].trim_start();
@@ -139,6 +174,7 @@ impl Memoria {
                 _ => rutas = Some(false),
             }
         }
+        if suyas { rutas = None; }
         let min = tok.to_lowercase();
         // Lo que empieza igual; solo si no hay nada así, lo que lo contiene.
         for pasada in 0..2 {
@@ -188,12 +224,14 @@ fn renglon(u: &Uso) -> String { format!("{}\x1f{}\x1f{}\x1f{}\x1f{}\n", u.t, u.c
 /// Un «cd» a una carpeta que aquí no existe no se sugiere.
 fn sirve(cmd: &str, carpeta: &Path) -> bool {
     match cmd.strip_prefix("cd ") {
-        Some(r) if !r.contains(['&', ';', '|', '$', '"', '\'', '*']) && r.trim() != "-" => resolver(&desescapar(r.trim()), carpeta).is_dir(),
+        Some(r) if !r.contains(['&', ';', '|', '$', '"', '\'', '*']) && r.trim() != "-" => resolver(&desescapar(r.trim()), carpeta).is_dir()
+            // En Windows la barra invertida separa carpetas, y Git Bash escribe C:\ como /c/.
+            || cfg!(windows) && (resolver(r.trim(), carpeta).is_dir() || r.starts_with('/') && crate::shell::carpeta(r.trim()).is_some_and(|p| p.is_dir())),
         _ => true,
     }
 }
 fn resolver(r: &str, carpeta: &Path) -> PathBuf {
-    if r == "~" { home() } else if let Some(x) = r.strip_prefix("~/") { home().join(x) } else { carpeta.join(r) }
+    if r == "~" { home() } else if let Some(x) = r.strip_prefix("~/").or_else(|| r.strip_prefix("~\\").filter(|_| cfg!(windows))) { home().join(x) } else { carpeta.join(r) }
 }
 fn partir(s: &str) -> Vec<String> {
     let (mut v, mut a, mut esc) = (vec![], String::new(), false);
@@ -237,7 +275,7 @@ fn metas(carpeta: &Path) -> Vec<(Icono, String, String)> {
 fn ejecutables() -> Vec<String> {
     let mut v: HashSet<String> = ["cd", "alias", "export", "source", "history", "jobs", "exit", "unset", "type"].iter().map(|s| s.to_string()).collect();
     for d in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
-        if let Ok(r) = std::fs::read_dir(d) { v.extend(r.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| !n.starts_with('.'))); }
+        if let Ok(r) = std::fs::read_dir(d) { v.extend(r.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| !n.starts_with('.') && (!cfg!(windows) || crate::sistema::base(n) != n)).map(|n| crate::sistema::base(&n).to_string())); }
     }
     let mut v: Vec<String> = v.into_iter().collect();
     v.sort();
@@ -276,7 +314,7 @@ const DOTNET: &str = "run ejecutar\nbuild compilar\nwatch recargar al cambiar\nt
 mod pruebas {
     use super::*;
     fn m(v: &[(&str, &str, bool, &str)]) -> Memoria {
-        Memoria { v: v.iter().map(|(c, d, b, p)| Uso { t: ahora_ms(), carpeta: d.to_string(), bien: *b, previo: p.to_string(), cmd: c.to_string() }).collect(), ejecutables: vec!["git".into(), "gimp".into()] }
+        Memoria { v: v.iter().map(|(c, d, b, p)| Uso { t: ahora_ms(), carpeta: d.to_string(), bien: *b, previo: p.to_string(), cmd: c.to_string() }).collect(), ejecutables: vec!["git".into(), "gimp".into()], ..Default::default() }
     }
     #[test]
     fn aprende_por_carpeta() {
@@ -289,6 +327,23 @@ mod pruebas {
         let q = m(&[("git commit", "/a", true, "git add ."), ("git commit", "/a", true, "git add .")]);
         assert_eq!(q.fantasma("", Path::new("/a"), "git add .", &[]).as_deref(), Some("git commit"));
         assert_eq!(q.fantasma("", Path::new("/b"), "git add .", &[]), None);
+    }
+    #[test]
+    fn historial_de_la_flecha() {
+        let q = m(&[("git push", "/a", false, "")]);
+        let h: Vec<String> = ["ls", "git status", " secreto", "x\x1b[A", "git push", "cargo test"].map(String::from).into();
+        let t = |e: &str| q.anteriores(e, &h).into_iter().map(|o| o.texto).collect::<Vec<_>>();
+        assert_eq!(t(""), ["ls", "git status", "git push", "cargo test"]);
+        assert_eq!(t("git "), ["git status", "git push"]);
+        assert_eq!(t("TEST"), ["cargo test"]);
+        assert!(t("nada").is_empty());
+        assert!(q.anteriores("git p", &h)[0].detalle.starts_with("falló · a"));
+        let muchos: Vec<String> = (0..30).map(|i| format!("c{i}")).collect();
+        let mut c = Completa::new(q.anteriores("", &muchos), 1, String::new(), true);
+        assert_eq!((c.sel, c.desde), (29, 20));
+        c.elegir(25); assert_eq!(c.desde, 20);
+        c.elegir(5); assert_eq!(c.desde, 5);
+        c.elegir(99); assert_eq!((c.sel, c.desde), (29, 20));
     }
     #[test]
     fn rellena_por_trozos() {

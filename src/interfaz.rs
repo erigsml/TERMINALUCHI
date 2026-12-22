@@ -1408,21 +1408,25 @@ impl App {
         }
     }
 
-    /// Menú de Tab, debajo del cursor (o encima si no cabe).
+    /// Menú de Tab, debajo del cursor (o encima si no cabe). El historial va al revés: encima si cabe.
     fn pintar_completa(&mut self, l: &mut Lienzo, g: &mut Grafico) {
         let Some(c) = &self.completa else { return };
         let t = g.t;
         let (cw, ch, _) = g.celda;
         let (hi, m, pie) = (g.p(25.0), g.p(5.0), g.p(22.0));
-        let caben = c.ops.len().min(8);
-        let ini = (c.sel + 1).saturating_sub(caben);
-        let mut w = g.p(260.0) as f32;
-        for o in &c.ops { let a = g.fuentes.ancho(MONO, 12.0 * g.s, &o.muestra) + g.ancho(&o.detalle, 11.0).min(200.0 * g.s) + 62.0 * g.s; w = w.max(a); }
+        let (caben, ini) = (c.filas(), c.desde);
+        let ayuda = if c.historia { "Enter ejecuta  ·  Tab edita  ·  escribe para filtrar  ·  Esc cierra" } else { "Tab o Enter elige  ·  ↑ ↓ mueve  ·  Esc cierra" };
+        let cuenta = if c.ops.len() > caben { format!("{}/{}", c.sel + 1, c.ops.len()) } else { String::new() };
+        let mut w = g.p(if c.historia { 560.0 } else { 260.0 }) as f32;
+        for o in c.ops.iter().filter(|_| !c.historia) { let a = g.fuentes.ancho(MONO, 12.0 * g.s, &o.muestra) + g.ancho(&o.detalle, 11.0).min(200.0 * g.s) + 62.0 * g.s; w = w.max(a); }
+        // La ayuda y la cuenta del pie no se enciman.
+        let w = w.max(g.ancho(ayuda, 10.5) + g.ancho(&cuenta, 10.5) + 44.0 * g.s);
         let w = (w as i32).min(g.p(560.0)).min(l.w - g.p(16.0));
         let h = caben as i32 * hi + 2 * m + pie;
         let quita = c.ops[c.sel].quita as i32;
         let x = (g.cursor.0 - quita * cw - g.p(30.0)).clamp(g.p(8.0), l.w - w - g.p(8.0));
-        let y = if g.cursor.1 + ch + h + g.p(6.0) > l.h { g.cursor.1 - h - g.p(4.0) } else { g.cursor.1 + ch + g.p(4.0) };
+        let encima = g.cursor.1 - h - g.p(4.0);
+        let y = if g.cursor.1 + ch + h + g.p(6.0) > l.h || c.historia && encima >= g.p(8.0) { encima.max(g.p(8.0)) } else { g.cursor.1 + ch + g.p(4.0) };
         for i in 1..=7 { l.redondo(x - i, y - i + g.p(3.0), w + 2 * i, h + 2 * i, 9.0 * g.s + i as f32, 0, 13); }
         g.zona((x, y, w, h), Accion::Nada);
         l.redondo(x, y, w, h, 9.0 * g.s, mezclar(t.fondo, t.texto, 18), 255);
@@ -1442,8 +1446,8 @@ impl App {
             if resto > 40.0 * g.s && !o.detalle.is_empty() { let d = g.ancho(&o.detalle, 11.0).min(resto); g.txt_max(l, &o.detalle, (r.0 + r.2 - g.p(9.0)) as f32 - d, cy + 4.0 * g.s, 11.0, d + 1.0, t.apagado); }
         }
         l.rect(x + 1, y + h - pie, w - 2, 1, t.linea);
-        g.txt(l, "Tab o Enter elige  ·  ↑ ↓ mueve  ·  Esc cierra", (x + g.p(12.0)) as f32, (y + h) as f32 - 7.0 * g.s, 10.5, t.apagado);
-        if c.ops.len() > caben { let s = format!("{}/{}", c.sel + 1, c.ops.len()); g.der(l, &s, (x + w - g.p(12.0)) as f32, (y + h) as f32 - 7.0 * g.s, 10.5, t.apagado); }
+        g.txt(l, ayuda, (x + g.p(12.0)) as f32, (y + h) as f32 - 7.0 * g.s, 10.5, t.apagado);
+        if !cuenta.is_empty() { g.der(l, &cuenta, (x + w - g.p(12.0)) as f32, (y + h) as f32 - 7.0 * g.s, 10.5, t.apagado); }
     }
 
     // ── Paleta de comandos ────────────────────────────────────────────────────

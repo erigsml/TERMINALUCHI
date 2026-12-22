@@ -1,0 +1,4 @@
+# Con saltos de línea de Windows, bash no entiende su script.
+*.bash text eol=lf
+*.sh text eol=lf
+*.ps1 text eol=lf

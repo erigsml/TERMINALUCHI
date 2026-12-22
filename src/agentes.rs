@@ -30,18 +30,27 @@ pub fn instalados() -> Vec<u8> {
     let h = crate::config::home();
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     dirs.extend([".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin"].map(|d| h.join(d)));
-    AGENTES.iter().enumerate().filter(|(_, a)| dirs.iter().any(|d| d.join(a.bins[0]).exists())).map(|(i, _)| i as u8).collect()
+    AGENTES.iter().enumerate().filter(|(_, a)| dirs.iter().any(|d| d.join(a.bins[0]).exists() || cfg!(windows) && ["exe", "cmd"].iter().any(|e| d.join(format!("{}.{e}", a.bins[0])).exists()))).map(|(i, _)| i as u8).collect()
 }
 
 /// ¿Qué agente es este proceso?
 pub fn reconocer(pid: i32) -> Option<u8> {
-    let b = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-    let args: Vec<String> = b.split(|&c| c == 0).take(2).map(|a| String::from_utf8_lossy(a).rsplit('/').next().unwrap_or("").to_string()).collect();
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+    let (comm, args) = crate::sistema::proceso(pid)?;
+    de_proceso(&comm, &args)
+}
+fn de_proceso(comm: &str, args: &[String]) -> Option<u8> {
+    use crate::sistema::base;
     let es = |n: &str| AGENTES.iter().position(|a| a.bins.contains(&n)).map(|i| i as u8);
-    es(comm.trim()).or_else(|| es(args.first()?)).or_else(|| {
+    let prog = args.first().map(|a| base(a)).unwrap_or("");
+    es(comm).or_else(|| es(prog)).or_else(|| {
         // `node /ruta/al/agente`
-        if matches!(args[0].as_str(), "node" | "bun" | "deno" | "python3") { es(args.get(1)?.trim_end_matches(".js")) } else { None }
+        if !matches!(prog, "node" | "bun" | "deno" | "python3") { return None; }
+        let a = args.get(1)?;
+        es(base(a).trim_end_matches(".js")).or_else(|| {
+            // Los que instala npm en Windows: `node …\\@openai\\codex\\bin\\index.js`. Manda el paquete más cercano al archivo.
+            if !cfg!(windows) || !a.contains("node_modules") { return None; }
+            a.rsplit(['/', '\\']).find_map(|p| es(p.trim_end_matches("-code").trim_end_matches("-cli")))
+        })
     })
 }
 
@@ -102,7 +111,7 @@ impl Vivo {
             }
         } else if self.agente == ANTIGRAVITY && self.sesion.is_none() {
             // La conversación más reciente de esta carpeta, si empezó después de abrir el agente.
-            let cwd = std::fs::read_link(format!("/proc/{}/cwd", self.pid)).unwrap_or_default();
+            let cwd = crate::sistema::carpeta(self.pid);
             self.sesion = crate::uso::antigravity().into_iter().filter(|s| s.cwd == cwd && s.t >= self.desde).max_by_key(|s| s.t).map(|s| s.id);
         }
         // Los demás: si la pantalla se mueve sola (sin que tú escribas), está trabajando.
@@ -128,7 +137,7 @@ impl Vivo {
             let Ok(v) = serde_json::from_slice::<serde_json::Value>(l) else { continue };
             let Some(u) = v["message"]["content"].as_array().and_then(|a| a.iter().rev().find(|x| x["type"] == "tool_use")) else { continue };
             let i = &u["input"];
-            let arch = i["file_path"].as_str().map(|p| p.rsplit('/').next().unwrap_or(p).to_string());
+            let arch = i["file_path"].as_str().map(|p| p.rsplit(['/', std::path::MAIN_SEPARATOR]).next().unwrap_or(p).to_string());
             self.detalle = match u["name"].as_str().unwrap_or("") {
                 "Edit" | "Write" | "NotebookEdit" => format!("Escribiendo {}", arch.unwrap_or_default()),
                 "Read" => format!("Leyendo {}", arch.unwrap_or_default()),
@@ -137,6 +146,26 @@ impl Vivo {
                 o => o.rsplit("__").next().unwrap_or(o).into(),
             };
             return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn reconoce_agentes() {
+        let r = |c: &str, a: &[&str]| de_proceso(c, &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(r("claude", &["claude"]), Some(CLAUDE));
+        assert_eq!(r("node", &["node", "/usr/lib/bin/codex.js"]), Some(3));
+        assert_eq!(r("node", &["node", "/x/servidor.js"]), None);
+        assert_eq!(r("bash", &["bash", "claude"]), None);
+        #[cfg(windows)]
+        {
+            assert_eq!(r("node", &[r"C:\Program Files\nodejs\node.exe", r"C:\Users\a\npm\node_modules\@anthropic-ai\claude-code\cli.js"]), Some(CLAUDE));
+            assert_eq!(r("node", &["node.exe", r"C:\a\node_modules\@google\gemini-cli\dist\index.js"]), Some(4));
+            assert_eq!(r("claude", &[r"C:\Users\a\.local\bin\claude.exe"]), Some(CLAUDE));
+            assert_eq!(r("node", &["node.exe", r"C:\claude\servidor.js"]), None);
         }
     }
 }

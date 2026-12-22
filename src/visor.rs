@@ -69,9 +69,31 @@ static TURNO: AtomicU32 = AtomicU32::new(1);
 fn ext(p: &Path) -> String { p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() }
 pub fn ancho(c: char, col: usize) -> usize { if c == '\t' { 4 - col % 4 } else { c.width().unwrap_or(0) } }
 
+/// ¿Este repositorio manda a git a una ruta de red? En Windows, abrirla enviaría tus credenciales a ese equipo.
+fn git_de_red(dir: &Path) -> bool {
+    let red = |s: &str| { let s = s.trim().trim_matches('"'); let mut c = s.chars(); matches!((c.next(), c.next()), (Some('/' | '\\'), Some('/' | '\\' | '?'))) };
+    let leer = |p: PathBuf| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let Some(raiz) = dir.ancestors().find(|d| d.join(".git").exists()) else { return false };
+    let mut g = raiz.join(".git");
+    if g.is_file() {
+        let t = leer(g);
+        let r = t.trim().strip_prefix("gitdir:").unwrap_or("").trim().to_string();
+        if red(&r) { return true; }
+        g = raiz.join(r);
+    }
+    let comun = leer(g.join("commondir"));
+    if red(&comun) { return true; }
+    let base = g.join(comun.trim());
+    [g.join("config"), g.join("config.worktree"), base.join("config")].into_iter().any(|p| leer(p).lines().any(|l| {
+        // La dirección de un remoto sí puede ser de red: mirar el repositorio no la usa.
+        l.split_once('=').is_some_and(|(k, v)| red(v) && !matches!(k.trim().to_lowercase().as_str(), "url" | "pushurl"))
+    })) || leer(base.join("objects/info/alternates")).lines().any(red)
+}
 /// Git listo para mirar un repositorio que puede ser de cualquiera: nada de su configuración debe ejecutarse.
 fn orden_git(dir: &Path) -> Command {
-    let mut c = Command::new("git");
+    let mut c = crate::sistema::orden("git");
+    // Sin repositorio que mirar, git termina sin tocar nada.
+    if cfg!(windows) && git_de_red(dir) { c.env("GIT_DIR", "de-red"); }
     c.arg("-C").arg(dir).args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "safe.bareRepository=explicit"])
         // Si al repositorio le faltan objetos, no se los pide a nadie.
         .env("GIT_NO_LAZY_FETCH", "1").env("GIT_ALLOW_PROTOCOL", "ninguno")
@@ -143,7 +165,7 @@ pub fn colorear_codigo(t: &str, nombre: &str) -> Option<Vec<Linea>> {
     use std::io::{Read, Write};
     use std::process::Stdio;
     if t.is_empty() || t.contains('\x1b') { return None; }
-    let mut h = Command::new("bat").args(["--color=always", "--style=plain", "--paging=never", "--wrap=never", "--tabs=0", "--theme=ansi", "--no-config", "--file-name"]).arg(nombre).arg("-").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut h = crate::sistema::orden("bat").args(["--color=always", "--style=plain", "--paging=never", "--wrap=never", "--tabs=0", "--theme=ansi", "--no-config", "--file-name"]).arg(nombre).arg("-").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut e = h.stdin.take()?;
     let mut o = vec![];
     // Se escribe en otro hilo: con archivos largos, esperar a terminar bloquearía a los dos.
@@ -164,6 +186,27 @@ mod pruebas_abrir {
     fn externos() {
         for s in ["/a/b.pdf", "/a/B.PDF", "/a/c.docx", "/a/d.xls", "/a/e.tar.gz"] { assert!(es_externo(Path::new(s)), "{s}"); }
         for s in ["/a/b.png", "/a/b.svg", "/a/b.rs", "/a/b.csv", "/a/pdf", "/a/x.desktop", "/a/x.sh", "/a/x.AppImage"] { assert!(!es_externo(Path::new(s)), "{s}"); }
+    }
+    #[test]
+    fn git_de_red_no_se_mira() {
+        let d = std::env::temp_dir().join(format!("tlu-red-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("a/b")).unwrap();
+        std::fs::create_dir_all(d.join("r/.git/objects/info")).unwrap();
+        for m in [r"\\h\x", "//h/x", r"\/h/x", r"\\?\UNC\h\x", r"\??\UNC\h\x"] {
+            std::fs::write(d.join("a/.git"), format!("gitdir: {m}\n")).unwrap();
+            assert!(git_de_red(&d.join("a/b")), "{m}");
+        }
+        std::fs::write(d.join("a/.git"), "gitdir: ../r/.git\n").unwrap();
+        let c = |t: &str| std::fs::write(d.join("r/.git/config"), t).unwrap();
+        c("[remote \"o\"]\n\turl = //nas/repo\n\turl = https://x/y\n");
+        assert!(!git_de_red(&d.join("a/b")) && !git_de_red(&d.join("r")));
+        c("[include]\n\tpath = \"//h/x\"\n");
+        assert!(git_de_red(&d.join("a/b")) && git_de_red(&d.join("r")));
+        c("");
+        std::fs::write(d.join("r/.git/objects/info/alternates"), "//h/x\n").unwrap();
+        assert!(git_de_red(&d.join("r")));
+        std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
     fn git_ajeno_no_ejecuta() {
@@ -228,11 +271,14 @@ fn leer(p: &Path, codigo: bool) -> Contenido {
             let fuentes = resvg::usvg::FontdbResolver::new(|| {
                 let mut db = resvg::usvg::fontdb::Database::new();
                 db.load_system_fonts();
+                #[cfg(unix)]
+                {
                 // Linux no trae Times ni Arial: se usan las que el sistema tenga para cada estilo.
                 let de = |g: &str| std::process::Command::new("fc-match").args(["-f", "%{family[0]}", g]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).filter(|f| !f.is_empty());
                 if let Some(f) = de("serif") { db.set_serif_family(f); }
                 if let Some(f) = de("sans-serif") { db.set_sans_serif_family(f); }
                 if let Some(f) = de("monospace") { db.set_monospace_family(f); }
+                }
                 db
             });
             let res = resvg::usvg::Resolvers { font: &fuentes, ..Default::default() };

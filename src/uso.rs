@@ -48,15 +48,6 @@ fn epoca(s: &str) -> Option<u32> {
     let dias = e * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
     Some((dias * 86400 + n(11, 13)? * 3600 + n(14, 16)? * 60 + n(17, 19)?) as u32)
 }
-/// (día local desde 1970, día de la semana con lunes = 0, hora, mes, día del mes)
-fn local(ts: u32) -> (i32, usize, usize, u32, u32) {
-    unsafe {
-        let mut t = std::mem::zeroed::<libc::tm>();
-        libc::localtime_r(&(ts as libc::time_t), &mut t);
-        (((ts as i64 + t.tm_gmtoff).div_euclid(86400)) as i32, (t.tm_wday as usize + 6) % 7, t.tm_hour as usize, t.tm_mon as u32, t.tm_mday as u32)
-    }
-}
-
 fn recorrer(d: &Path, prof: u8, f: &mut impl FnMut(PathBuf, u64, u64)) {
     let Ok(r) = std::fs::read_dir(d) else { return };
     for e in r.flatten() {
@@ -87,7 +78,7 @@ pub fn indexar() -> Indice {
     use memchr::memmem::Finder;
     let (b_uso, b_tit, b_pro, b_dur, b_usr) = (Finder::new(b"\"usage\":{"), Finder::new(b"\"type\":\"ai-title\""), Finder::new(b"\"type\":\"custom-title\""), Finder::new(b"\"subtype\":\"turn_duration\""), Finder::new(b"\"type\":\"user\""));
     for (p, n, t) in lista {
-        let k = p.strip_prefix(&raiz).unwrap_or(&p).to_string_lossy().into_owned();
+        let k = p.strip_prefix(&raiz).unwrap_or(&p).to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
         vistos.insert(k.clone());
         let f = meta.archivos.entry(k.clone()).or_default();
         if n < f.off { f.off = 0; }
@@ -143,15 +134,15 @@ pub fn indexar() -> Indice {
     s.extend(antigravity());
     s.sort_by_key(|s| std::cmp::Reverse(s.t));
     let fuera = crate::agentes::claudes_abiertos().into_iter().map(|f| f.session_id).collect();
-    unsafe { libc::malloc_trim(0) };
+    crate::sistema::soltar_memoria();
     Indice { sesiones: s, fuera }
 }
 
 pub fn guardar(p: &Path, b: &[u8]) {
     let t = p.with_extension(format!("tmp{}", std::process::id()));
     // Guarda comandos y carpetas: solo los lee su dueño.
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
-    if std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&t).and_then(|mut f| f.write_all(b)).is_ok() { let _ = std::fs::rename(&t, p); }
+    use std::io::Write;
+    if crate::sistema::privado(std::fs::OpenOptions::new().write(true).create(true).truncate(true)).open(&t).and_then(|mut f| f.write_all(b)).is_ok() { let _ = std::fs::rename(&t, p); }
 }
 
 pub fn antigravity() -> Vec<Sesion> {
@@ -211,9 +202,9 @@ pub fn resumir(dias: u32, filtro: Option<u8>) -> Resumen {
     }
     drop(b);
     let hoy_ts = (crate::terminal::ahora_ms() / 1000) as u32;
-    let hoy = local(hoy_ts).0;
+    let hoy = crate::sistema::local(hoy_ts).0;
     let primero = u.values().filter(|r| filtro.is_none_or(|f| f == r.agente)).map(|r| r.ts).min().unwrap_or(hoy_ts);
-    let largo = if dias == 0 { (hoy - local(primero).0 + 1).max(1) } else { dias as i32 };
+    let largo = if dias == 0 { (hoy - crate::sistema::local(primero).0 + 1).max(1) } else { dias as i32 };
     let ini = hoy - largo + 1;
     let ag = antigravity();
     let mut s = Resumen { dias, filtro, ..Default::default() };
@@ -225,7 +216,7 @@ pub fn resumir(dias: u32, filtro: Option<u8>) -> Resumen {
     let mut mod_: HashMap<u16, (u64, u64, HashSet<u32>)> = HashMap::new();
     let mut por_ag: BTreeMap<u8, (u64, u64, u64, HashSet<u32>)> = BTreeMap::new();
     for r in u.values() {
-        let (d, sem, hora, _, _) = local(r.ts);
+        let (d, sem, hora, _, _) = crate::sistema::local(r.ts);
         if d > hoy || d < ini - largo { continue; }
         if d >= ini {
             let a = por_ag.entry(r.agente).or_default();
@@ -250,7 +241,7 @@ pub fn resumir(dias: u32, filtro: Option<u8>) -> Resumen {
     // Antigravity no guarda sus tokens en un formato legible: solo se cuentan sus conversaciones.
     for x in &ag {
         let ts = (x.t / 1000) as u32;
-        let d = local(ts).0;
+        let d = crate::sistema::local(ts).0;
         if d >= ini && d <= hoy {
             por_ag.entry(ANTIGRAVITY).or_default().3.insert(hash(x.id.as_bytes()) as u32);
             if filtro.is_none_or(|f| f == ANTIGRAVITY) { tareas.insert(hash(x.id.as_bytes()) as u32); activos.insert(d); s.serie[tramo(d)][2] += 1; }
@@ -268,11 +259,11 @@ pub fn resumir(dias: u32, filtro: Option<u8>) -> Resumen {
     s.modelos.sort_by_key(|m| std::cmp::Reverse(m.1));
     s.agentes = por_ag.into_iter().map(|(a, v)| (a, v.0, v.1, v.2, v.3.len() as u32)).collect();
     s.agentes.sort_by_key(|a| std::cmp::Reverse((a.1, a.4)));
-    let f = |d: i32| { let (_, _, _, m, dd) = local(hoy_ts - (hoy - d) as u32 * 86400); format!("{dd} {}", MES[m as usize]) };
+    let f = |d: i32| { let (_, _, _, m, dd) = crate::sistema::local(hoy_ts - (hoy - d) as u32 * 86400); format!("{dd} {}", MES[m as usize]) };
     s.primer_dia = f(ini);
     s.medio_dia = f(ini + largo / 2);
     s.rango = format!("{} – hoy", s.primer_dia);
-    unsafe { libc::malloc_trim(0) };
+    crate::sistema::soltar_memoria();
     s
 }
 

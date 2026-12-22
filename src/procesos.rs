@@ -7,7 +7,6 @@ use crate::iconos::Icono;
 use crate::interfaz::Grafico;
 use crate::lienzo::{Lienzo, mezclar};
 use crate::terminal::{Aviso, Fase};
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use winit::event_loop::ActiveEventLoop;
@@ -25,28 +24,9 @@ pub struct Puerto {
 #[derive(Default)]
 pub struct Puertos { pub v: Vec<Puerto>, pub abierto: bool, pub otros: bool, leyendo: bool, pub proxima: Option<Instant> }
 
-/// PID, padre y sesión de un proceso.
-fn padre(pid: i32) -> Option<(i32, i32)> {
-    let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let mut c = s.rsplit_once(')')?.1.split_whitespace().skip(1);
-    let p = c.next()?.parse().ok()?;
-    Some((p, c.nth(1)?.parse().ok()?))
-}
-/// Filas en escucha de `/proc/net/tcp`: inodo → (puerto, abierto a la red).
-fn escuchas(t: &str, v6: bool) -> Vec<(u64, u16, bool)> {
-    t.lines().skip(1).filter_map(|l| {
-        let c: Vec<&str> = l.split_whitespace().collect();
-        if c.get(3) != Some(&"0A") { return None; }
-        let (d, p) = c[1].rsplit_once(':')?;
-        let local = if v6 { d == "00000000000000000000000001000000" || d.starts_with("0000000000000000FFFF0000") && d.ends_with("7F") } else { d.ends_with("7F") };
-        Some((c.get(9)?.parse().ok()?, u16::from_str_radix(p, 16).ok()?, !local))
-    }).collect()
-}
 fn nombre(pid: i32) -> String {
-    let b = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-    let a: Vec<String> = b.split(|c| *c == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
-    let base = |s: &str| s.rsplit('/').next().unwrap_or(s).to_string();
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim().to_string();
+    let base = |s: &str| crate::sistema::base(s).to_string();
+    let (comm, a) = crate::sistema::proceso(pid).unwrap_or_default();
     let Some(p) = a.first().map(|x| base(x)) else { return comm };
     // «node …/ng serve» dice más que «node». Los argumentos no se muestran: podrían llevar claves.
     if matches!(p.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'), "node" | "bun" | "deno" | "python" | "ruby" | "php" | "java" | "dotnet") {
@@ -56,29 +36,19 @@ fn nombre(pid: i32) -> String {
 }
 /// Todo lo que está escuchando. `terminales`: PID de cada shell y su panel.
 pub fn leer(terminales: &[(i32, u32)]) -> Vec<Puerto> {
-    let mut filas = escuchas(&std::fs::read_to_string("/proc/net/tcp").unwrap_or_default(), false);
-    filas.extend(escuchas(&std::fs::read_to_string("/proc/net/tcp6").unwrap_or_default(), true));
-    // De qué proceso es cada conexión; de los de otros usuarios no se puede saber.
-    let mut dueno: HashMap<u64, i32> = HashMap::new();
-    for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
-        let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else { continue };
-        for f in std::fs::read_dir(e.path().join("fd")).into_iter().flatten().flatten() {
-            if let Some(i) = std::fs::read_link(f.path()).ok().and_then(|l| l.to_str()?.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok()) { if filas.iter().any(|x| x.0 == i) { dueno.insert(i, pid); } }
-        }
-    }
+    let arbol = crate::sistema::Arbol::leer();
     let mut v: Vec<Puerto> = vec![];
-    for (i, puerto, red) in filas {
-        let pid = dueno.get(&i).copied().unwrap_or(0);
+    for crate::sistema::Escucha { pid, puerto, red } in crate::sistema::escuchas() {
         if let Some(p) = v.iter_mut().find(|p| p.puerto == puerto && p.pid == pid) { p.red |= red; continue; }
         let mut panel = None;
         let mut q = pid;
         for _ in 0..40 {
             if q <= 1 { break; }
-            let Some((pp, ses)) = padre(q) else { break };
+            let Some((pp, ses)) = arbol.padre(q) else { break };
             if let Some(t) = terminales.iter().find(|t| t.0 == q || t.0 == ses) { panel = Some(t.1); break; }
             q = pp;
         }
-        let dir = std::fs::read_link(format!("/proc/{pid}/cwd")).unwrap_or_default();
+        let dir = crate::sistema::carpeta(pid);
         // El proyecto es el repositorio (o la carpeta con package.json) donde se lanzó.
         let casa = home();
         let repo = dir.ancestors().take_while(|d| d.starts_with(&casa) && *d != casa).find(|d| d.join(".git").exists() || d.join("package.json").exists()).map(PathBuf::from);
@@ -92,7 +62,7 @@ fn conocido(p: u16) -> &'static str {
     match p { 22 => "SSH", 53 => "DNS", 80 | 443 => "servidor web", 631 => "impresoras (CUPS)", 1433 => "SQL Server", 3306 => "MySQL", 5355 => "nombres de red local", 5432 => "PostgreSQL", 6379 => "Redis", 27017 => "MongoDB", _ => "del sistema" }
 }
 /// Detiene solo si ese proceso sigue siendo el dueño del puerto.
-fn detener(pid: i32, puerto: u16) { if pid > 1 && leer(&[]).iter().any(|p| p.pid == pid && p.puerto == puerto) { unsafe { libc::kill(pid, libc::SIGTERM); } } }
+fn detener(pid: i32, puerto: u16) { if pid > 1 && leer(&[]).iter().any(|p| p.pid == pid && p.puerto == puerto) { crate::sistema::terminar(pid); } }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BotonPuerto { Abrir, Copiar, Ir, Detener }
@@ -321,6 +291,6 @@ mod pruebas {
         assert_eq!((p.pid, p.panel, p.red), (std::process::id() as i32, Some(7), false));
         let l = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
         let n = l.local_addr().unwrap().port();
-        assert!(super::leer(&[]).iter().any(|p| p.puerto == n && p.red && p.proyecto.as_deref() == Some("terminaluchi")));
+        assert!(super::leer(&[]).iter().any(|p| p.puerto == n && p.red && (cfg!(windows) || p.proyecto.as_deref() == Some("terminaluchi"))));
     }
 }

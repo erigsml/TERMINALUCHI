@@ -8,6 +8,7 @@ use crate::proyectos::{Editor, Toque};
 use crate::avisos::{self, Notas, Tipo};
 use crate::sugerir::{Completa, Memoria};
 use crate::visor::{Boton, Vista};
+use crate::shell::Shell;
 use crate::atajos::{self, Atajo, TODOS};
 use crate::config::{self, Config, home};
 use crate::interfaz::Grafico;
@@ -54,7 +55,7 @@ pub enum Accion {
 pub enum Orden {
     Copiar, CopiarComando(u32), CopiarSalida(u32), CopiarTexto(String), Pegar, Buscar, Inicio(u32), Final(u32), Limpiar,
     Dividir(bool), CerrarPanel, RenombrarPestana(u32), CrearGrupo(usize), AGrupo(usize, u32), SacarDeGrupo(usize), PorCarpeta, CerrarPestana(usize), CerrarOtras(usize),
-    RenombrarGrupo(u32), NuevaEnGrupo(u32), Desagrupar(u32), CerrarGrupo(u32), Color(u32, u8), Espacio(usize), EditarEspacio(usize), EditarGrupo(u32), NuevoProyecto, NuevaTerminal, NuevaSesion(u8),
+    RenombrarGrupo(u32), NuevaEnGrupo(u32), Desagrupar(u32), CerrarGrupo(u32), Color(u32, u8), Espacio(usize), EditarEspacio(usize), EditarGrupo(u32), NuevoProyecto, NuevaTerminal, NuevaCon(Shell), NuevaSesion(u8),
     AbrirFuera(PathBuf), Editar(PathBuf), Insertar(PathBuf), TerminalEn(PathBuf), Repetir(u32),
 }
 pub enum Item { Sep, /** Un proyecto: su índice en `espacios`. */ Proyecto(usize), Colores(u32), Op(String, String, Orden, bool) }
@@ -113,6 +114,7 @@ impl Nodo {
 pub enum Propia { Uso, Ajustes }
 pub struct Panel {
     pub viva: Option<Terminal>,
+    pub shell: Shell,
     pub cwd: PathBuf,
     pub pendiente: Option<String>,
     pub programa: Option<Vec<String>>,
@@ -158,7 +160,7 @@ pub const COLORES: [u32; 8] = [0x4cb4ff, 0x5fd07a, 0xf0c052, 0xff9d5c, 0xf0616d,
 pub enum Renombre { Pestana(u32), Grupo(u32) }
 
 #[derive(Serialize, Deserialize)]
-enum GNodo { Hoja { cwd: PathBuf, nombre: String, sesion: Option<(u8, String)>, #[serde(default)] archivo: Option<PathBuf> }, Div { lado: bool, r: f32, a: Box<GNodo>, b: Box<GNodo> } }
+enum GNodo { Hoja { cwd: PathBuf, #[serde(default)] shell: String, nombre: String, sesion: Option<(u8, String)>, #[serde(default)] archivo: Option<PathBuf> }, Div { lado: bool, r: f32, a: Box<GNodo>, b: Box<GNodo> } }
 #[derive(Serialize, Deserialize, Default)]
 struct Guardado { pestanas: Vec<GNodo>, activa: usize, barra: bool, ancho: f32, tam: (u32, u32), maximizada: bool, #[serde(default)] normal: Option<(u32, u32)>, #[serde(default)] grupos: Vec<Grupo>, #[serde(default)] marcas: Vec<(Option<u32>, String)>, #[serde(default)] abajo: Vec<Option<GAbajo>> }
 
@@ -230,6 +232,9 @@ pub struct App {
     /// Atajo que está esperando su nueva combinación.
     pub grabando: Option<usize>,
     historia_lista: bool,
+    /// El historial de WSL se pide una vez, al abrir la primera.
+    #[cfg(windows)]
+    wsl_leida: bool,
     pub busca: Option<Busqueda>,
     pub enfocada: bool,
     pub notas: Notas,
@@ -255,8 +260,9 @@ pub struct App {
     primario: Option<Box<dyn ClipboardProvider>>,
     tictac: Option<Instant>,
     cuenta: u32,
-    historia: Vec<String>,
-    memoria: Memoria,
+    /// Comandos anteriores y lo aprendido de ellos, uno por cada shell.
+    historia: [Vec<String>; 4],
+    memoria: [Memoria; 4],
     /// Menú de Tab abierto sobre el prompt.
     pub completa: Option<Completa>,
     dueno: Option<std::fs::File>,
@@ -272,18 +278,21 @@ pub struct App {
 impl App {
     pub fn new(proxy: Proxy, inicio: Instant, carpeta: Option<PathBuf>) -> Self {
         let cfg = Config::cargar();
+        crate::shell::preparar(&cfg.shell);
         let temas = crate::tema::todos();
         crate::tema::poner(temas.iter().find(|t| t.0 == cfg.tema).unwrap_or(&temas[0]).1);
         drop(temas);
         // Solo la primera ventana guarda y restaura las pestañas.
         let dueno = std::fs::File::create(config::dir_estado().join("bloqueo")).ok()
-            .filter(|f| unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(f), libc::LOCK_EX | libc::LOCK_NB) } == 0);
+            .filter(|f| f.try_lock().is_ok());
         let mut a = App {
             proxy, win: None, g: None, pestanas: vec![], activa: 0, paneles: HashMap::new(), sig: 1, reserva: None, pedir_reserva: None,
             mods: ModifiersState::empty(), raton: (-1.0, -1.0), sobre: usize::MAX, arrastre: Arrastre::Nada, clics: (inicio, (0.0, 0.0), 0), movio: false,
             menu: None, barra: true, modo_archivos: false, historial: false, buscador: String::new(), campo: Campo::Ninguno, paleta: None, grupos: vec![], espacios: vec![], renombra: None, toque: (inicio, 0), desliza: 0.0,
             arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, historia_lista: false,
-            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, respiro: None, repo: Default::default(), repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tictac: None, cuenta: 0, historia: vec![], memoria: Memoria::cargar(), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
+            #[cfg(windows)]
+            wsl_leida: false,
+            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, respiro: None, repo: Default::default(), repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
             #[cfg(feature = "pruebas")]
             guion: (std::env::var("TLU_GUION").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default().lines().map(String::from).collect(), inicio),
             #[cfg(feature = "pruebas")]
@@ -302,7 +311,7 @@ impl App {
                 // Las sesiones de Claude de un espacio se retoman conociendo todas sus carpetas.
                 for p in &a.pestanas {
                     let Some(g) = p.grupo.and_then(|g| a.grupos.iter().find(|x| x.id == g)) else { continue };
-                    for id in p.todas() { if let Some(p) = a.paneles.get_mut(&id) { if p.sesion.as_ref().is_some_and(|s| s.0 == agentes::CLAUDE) { if let Some(o) = &mut p.pendiente { o.push_str(&espacios::add_dir(&g.carpetas, &p.cwd)); } } } }
+                    for id in p.todas() { if let Some(p) = a.paneles.get_mut(&id) { if p.sesion.as_ref().is_some_and(|s| s.0 == agentes::CLAUDE) { if let Some(o) = &mut p.pendiente { o.push_str(&espacios::add_dir(&g.carpetas, &p.cwd, p.shell)); } } } }
                 }
                 a.activa = g.activa.min(a.pestanas.len().saturating_sub(1));
             }
@@ -313,9 +322,10 @@ impl App {
 
     fn revivir(&mut self, n: GNodo) -> Nodo {
         match n {
-            GNodo::Hoja { cwd, nombre, sesion, archivo } => {
+            GNodo::Hoja { cwd, shell, nombre, sesion, archivo } => {
                 let id = self.nuevo_panel(cwd, sesion.as_ref().and_then(|(a, s)| orden_retomar(*a, s)), None);
                 let p = self.paneles.get_mut(&id).unwrap();
+                if let Some(s) = Shell::de(&shell).filter(|s| (*s == Shell::Bash) == cfg!(unix)) { p.shell = s; }
                 p.sesion = sesion;
                 p.nombre = nombre;
                 p.vista = archivo.map(|a| Box::new(Vista::nueva(a, None, false)));
@@ -330,7 +340,7 @@ impl App {
                 let p = self.paneles.get(i)?;
                 if p.programa.is_some() || p.propia.is_some() { return None; }
                 let sesion = match &p.agente { Some(v) => v.sesion.clone().map(|s| (v.agente, s)), None if p.viva.is_none() => p.sesion.clone(), None => None };
-                GNodo::Hoja { cwd: self.cwd(*i), nombre: self.titulo(*i), sesion, archivo: match &p.vista { Some(v) if v.commit.is_some() => return None, v => v.as_ref().map(|v| v.ruta.clone()) } }
+                GNodo::Hoja { cwd: self.cwd(*i), shell: p.shell.clave().into(), nombre: self.titulo(*i), sesion, archivo: match &p.vista { Some(v) if v.commit.is_some() => return None, v => v.as_ref().map(|v| v.ruta.clone()) } }
             }
             Nodo::Div { lado, r, a, b, .. } => match (self.congelar(a), self.congelar(b)) {
                 (Some(a), Some(b)) => GNodo::Div { lado: *lado, r: *r, a: Box::new(a), b: Box::new(b) },
@@ -358,9 +368,11 @@ impl App {
     fn id(&mut self) -> u32 { self.sig += 1; self.sig }
     fn nuevo_panel(&mut self, cwd: PathBuf, pendiente: Option<String>, programa: Option<Vec<String>>) -> u32 {
         let id = self.id();
-        self.paneles.insert(id, Panel { viva: None, cwd, pendiente, programa, agente: None, sesion: None, nombre: String::new(), bloque: None, sin_ver: false, ultima_tecla: 0, revisar: 0, zona: (0, 0, 0, 0), error: None, vista: None, propia: None });
+        self.paneles.insert(id, Panel { viva: None, shell: crate::shell::preferida(), cwd, pendiente, programa, agente: None, sesion: None, nombre: String::new(), bloque: None, sin_ver: false, ultima_tecla: 0, revisar: 0, zona: (0, 0, 0, 0), error: None, vista: None, propia: None });
         id
     }
+    /// Al dividir, la terminal nueva usa la misma shell que la de al lado.
+    fn misma_shell(&mut self, de: u32, a: u32) { if let Some(s) = self.paneles.get(&de).map(|p| p.shell) { if let Some(p) = self.paneles.get_mut(&a) { p.shell = s; } } }
     pub fn nueva_pestana(&mut self, cwd: PathBuf, orden: Option<String>) {
         let id = self.nuevo_panel(cwd, orden, None);
         self.insertar_pestana(id);
@@ -400,7 +412,7 @@ impl App {
     /// Orden para abrir un agente; en un espacio de trabajo Claude recibe todas las carpetas.
     fn orden_nueva(&self, a: u8, cwd: &Path) -> String {
         let mut o = AGENTES[a as usize].bins[0].to_string();
-        if a == agentes::CLAUDE { if let Some(g) = self.grupo_actual() { o += &espacios::add_dir(&g.carpetas, cwd); } }
+        if a == agentes::CLAUDE { if let Some(g) = self.grupo_actual() { o += &espacios::add_dir(&g.carpetas, cwd, crate::shell::preferida()); } }
         o
     }
     fn alternar_abajo(&mut self) {
@@ -418,8 +430,9 @@ impl App {
         self.al_enfocar();
     }
     fn nueva_abajo(&mut self) {
-        let c = self.cwd(self.foco());
-        let id = self.nuevo_panel(c, None, None);
+        let f = self.foco();
+        let id = self.nuevo_panel(self.cwd(f), None, None);
+        self.misma_shell(f, id);
         let p = &mut self.pestanas[self.activa];
         let a = p.abajo.get_or_insert(Abajo { ids: vec![], act: 0, visible: true, alto: 0.34 });
         a.ids.push(id);
@@ -464,6 +477,8 @@ impl App {
         self.cargar_proyectos();
         let at = |a| self.cfg.atajos.bonito(a);
         let mut items = vec![Item::Op("Nueva terminal".into(), at(Atajo::NuevaPestana), Orden::NuevaTerminal, true)];
+        let otras: Vec<Shell> = crate::shell::disponibles();
+        if otras.len() > 1 { for s in otras { items.push(Item::Op(s.nombre().into(), if s == crate::shell::preferida() { "la de siempre".into() } else { String::new() }, Orden::NuevaCon(s), true)); } items.push(Item::Sep); }
         for a in &self.instalados { items.push(Item::Op(AGENTES[*a as usize].nombre.into(), if *a == agentes::CLAUDE { at(Atajo::NuevaSesion) } else { String::new() }, Orden::NuevaSesion(*a), true)); }
         items.push(Item::Sep);
         items.extend((0..self.espacios.len()).map(Item::Proyecto));
@@ -503,15 +518,23 @@ impl App {
         if let Some(v) = &mut p.vista { v.pedir(id, &self.proxy); return; }
         if let Some(t) = &mut p.viva { t.redimensionar(m, celda); return; }
         if p.error.is_some() || p.propia.is_some() { return; }
-        let r = if p.programa.is_none() && self.reserva.is_some() {
+        let r = if p.programa.is_none() && p.shell == crate::shell::preferida() && self.reserva.is_some() {
             let mut t = self.reserva.take().unwrap();
             t.comun.id.store(id, Relaxed);
             t.redimensionar(m, celda);
             t.activar(&p.cwd, p.pendiente.take());
             Ok(t)
         } else {
-            Terminal::abrir(Arranque { id, cwd: &p.cwd, medida: m, celda, historial: self.cfg.historial, programa: p.programa.as_deref(), pendiente: p.pendiente.take(), reserva: false, cursor: forma_cursor(&self.cfg.cursor) }, self.proxy.clone())
+            Terminal::abrir(Arranque { id, shell: p.shell, cwd: &p.cwd, medida: m, celda, historial: self.cfg.historial, programa: p.programa.as_deref(), pendiente: p.pendiente.take(), reserva: false, cursor: forma_cursor(&self.cfg.cursor) }, self.proxy.clone())
         };
+        #[cfg(windows)]
+        if p.shell == Shell::Wsl && !std::mem::replace(&mut self.wsl_leida, true) {
+            let px = self.proxy.clone();
+            std::thread::spawn(move || {
+                let Some(w) = crate::shell::programa(Shell::Wsl) else { return };
+                if let Ok(o) = crate::sistema::orden(&w.to_string_lossy()).args(["--exec", "bash", "-c", "tail -n 3000 ~/.bash_history"]).output() { let _ = px.send_event(Aviso::Historia(Shell::Wsl, o.stdout)); }
+            });
+        }
         match r { Ok(t) => p.viva = Some(t), Err(e) => p.error = Some(format!("No se pudo abrir la terminal: {e}")) }
         self.pedir_reserva = Some(Instant::now() + Duration::from_millis(1200));
     }
@@ -520,6 +543,7 @@ impl App {
         let f = self.foco();
         if self.pestanas[self.activa].abajo_act() == Some(f) { self.nueva_abajo(); return; }
         let id = self.nuevo_panel(self.cwd(f), None, None);
+        self.misma_shell(f, id);
         let d = self.id();
         let p = &mut self.pestanas[self.activa];
         p.raiz.dividir(f, id, d, lado);
@@ -670,7 +694,7 @@ impl App {
             let pid = t.al_frente();
             if p.agente.as_ref().is_none_or(|v| v.pid != pid) {
                 if let Some(a) = agentes::reconocer(pid) { p.agente = Some(Vivo::nuevo(a, pid)); cambio = true; guardar = true; }
-                else if p.agente.as_ref().is_some_and(|v| !Path::new(&format!("/proc/{}", v.pid)).exists()) { p.agente = None; cambio = true; }
+                else if p.agente.as_ref().is_some_and(|v| !crate::sistema::existe(v.pid)) { p.agente = None; cambio = true; }
             }
             if let Some(v) = &mut p.agente {
                 let (antes, ses) = (v.sit, v.sesion.clone());
@@ -715,7 +739,7 @@ impl App {
         self.indexando = true;
         let p = self.proxy.clone();
         let _ = std::thread::Builder::new().name("indice".into()).spawn(move || {
-            unsafe { libc::nice(10) };
+            crate::sistema::sin_prisa();
             let _ = p.send_event(Aviso::Indice(Box::new(crate::uso::indexar())));
         });
     }
@@ -790,9 +814,14 @@ impl App {
         }
         Some(s)
     }
+    /// La shell del panel activo, como índice de `historia` y `memoria`.
+    fn cual(&self) -> usize { self.panel().map_or(crate::shell::preferida(), |p| p.shell) as usize }
     /// Sugerencia del historial: lo que falta para completar lo escrito.
     pub fn sugerencia(&self, escrito: &str, e: &terminal::Estado) -> Option<String> {
-        self.memoria.fantasma(escrito, &e.cwd, e.bloques.back().map(|b| b.cmd.as_str()).unwrap_or(""), &self.historia)
+        // Con el historial abierto, en gris va lo elegido.
+        if let Some(c) = self.completa.as_ref().filter(|c| c.historia) { return c.ops.get(c.sel)?.texto.strip_prefix(escrito).filter(|r| !r.is_empty()).map(String::from); }
+        let n = self.cual();
+        self.memoria[n].fantasma(escrito, &e.cwd, e.bloques.back().map(|b| b.cmd.as_str()).unwrap_or(""), &self.historia[n])
     }
     /// Lo escrito en el prompt del panel activo, su carpeta y el comando anterior.
     fn prompt(&self) -> Option<(String, PathBuf, String)> {
@@ -805,27 +834,44 @@ impl App {
     /// abre las opciones. Devuelve `false` si no hay nada propio que ofrecer y debe resolverlo bash.
     fn tabular(&mut self, menu: bool) -> bool {
         let Some((s, c, p)) = self.prompt() else { return false };
+        let n = self.cual();
         if !menu {
-            if let Some(x) = self.memoria.fantasma(&s, &c, &p, &self.historia) {
+            if let Some(x) = self.memoria[n].fantasma(&s, &c, &p, &self.historia[n]) {
                 self.teclear(crate::sugerir::trozo(&x).as_bytes());
                 return true;
             }
         }
         // En una línea vacía, bash ofrecería los miles de programas instalados.
         if s.trim().is_empty() { return true; }
-        let ops = self.memoria.completar(&s, &c, &p, &self.historia);
+        let ops = self.memoria[n].completar(&s, &c, &p, &self.historia[n]);
         if ops.is_empty() { return false; }
         let una = ops.len() == 1;
-        self.completa = Some(Completa { ops, sel: 0, panel: self.foco(), entrada: s });
-        if una { self.aplicar(0); }
+        self.completa = Some(Completa::new(ops, self.foco(), s, false));
+        if una { self.aplicar(0, false); }
         self.repintar();
         true
     }
-    fn aplicar(&mut self, i: usize) {
+    /// Flecha arriba: el historial. Devuelve `false` si no hay nada que mostrar y debe resolverlo bash.
+    fn recordar(&mut self) -> bool {
+        let Some((s, ..)) = self.prompt() else { return false };
+        let n = self.cual();
+        let ops = self.memoria[n].anteriores(&s, &self.historia[n]);
+        if ops.is_empty() { return false; }
+        self.completa = Some(Completa::new(ops, self.foco(), s, true));
+        self.repintar();
+        true
+    }
+    /// Escribe la opción en el prompt; con `ejecuta`, además la corre.
+    fn aplicar(&mut self, i: usize, ejecuta: bool) {
         let Some(c) = self.completa.take() else { return };
         // Solo si el prompt sigue igual que cuando se calcularon las opciones.
         if c.panel != self.foco() || self.prompt().is_none_or(|p| p.0 != c.entrada) { return; }
         let Some(o) = c.ops.get(i) else { return };
+        if c.historia {
+            // Ctrl+U vacía la línea: nunca se mezcla lo elegido con algo recién tecleado.
+            self.teclear(format!("\x15{}{}", o.texto, if ejecuta { "\r" } else { "" }).as_bytes());
+            return;
+        }
         let ya: String = c.entrada.chars().skip(c.entrada.chars().count() - o.quita).collect();
         let s = match o.texto.strip_prefix(&ya) { Some(r) => r.to_string(), None => "\x7f".repeat(o.quita) + &o.texto };
         self.teclear(s.as_bytes());
@@ -836,8 +882,9 @@ impl App {
         if c.panel != self.foco() { self.completa = None; return; }
         let Some((s, d, p)) = self.prompt() else { self.completa = None; return };
         if s == c.entrada { return; }
-        let ops = if s.trim().is_empty() { vec![] } else { self.memoria.completar(&s, &d, &p, &self.historia) };
-        self.completa = (!ops.is_empty()).then(|| Completa { ops, sel: 0, panel: self.foco(), entrada: s });
+        let (h, n) = (c.historia, self.cual());
+        let ops = if h { self.memoria[n].anteriores(&s, &self.historia[n]) } else if s.trim().is_empty() { vec![] } else { self.memoria[n].completar(&s, &d, &p, &self.historia[n]) };
+        self.completa = (!ops.is_empty()).then(|| Completa::new(ops, self.foco(), s, h));
     }
 
     // ── Órdenes ───────────────────────────────────────────────────────────────
@@ -875,6 +922,7 @@ impl App {
                 self.guardar();
             }
             Orden::NuevaTerminal => self.accion(Accion::NuevaPestana, el),
+            Orden::NuevaCon(s) => { let c = self.cwd(self.foco()); self.nueva_pestana(c, None); let f = self.foco(); if let Some(p) = self.paneles.get_mut(&f) { p.shell = s; } self.guardar(); }
             Orden::NuevaSesion(a) => self.accion(Accion::NuevaSesion(a), el),
             Orden::NuevoProyecto => self.editar_proyecto(None, None),
             Orden::EditarEspacio(i) => { let e = self.espacios.get(i).cloned(); self.editar_proyecto(e, None) }
@@ -913,10 +961,10 @@ impl App {
             Orden::CerrarPanel => self.pedir_cierre(Cierre::Panel(panel), el),
             Orden::AbrirFuera(p) => abrir_fuera(&p.to_string_lossy()),
             Orden::Editar(p) => {
-                let ed = std::env::var("EDITOR").ok().filter(|e| !e.is_empty()).unwrap_or_else(|| "nano".into());
+                let ed = std::env::var("EDITOR").ok().filter(|e| !e.is_empty()).unwrap_or_else(|| if cfg!(windows) { "notepad.exe" } else { "nano" }.into());
                 self.abrir_programa(vec![ed, p.to_string_lossy().into_owned()]);
             }
-            Orden::Insertar(p) => { let t = format!("{} ", entre_comillas(&p.to_string_lossy())); self.pegar_texto(&t) }
+            Orden::Insertar(p) => { let t = format!("{} ", self.panel().map_or(crate::shell::preferida(), |x| x.shell).citar(&p.to_string_lossy())); self.pegar_texto(&t) }
             Orden::TerminalEn(p) => self.nueva_pestana(p, None),
         }
         self.repintar();
@@ -1010,7 +1058,7 @@ impl App {
             Accion::AbajoIr(i) => { let p = &mut self.pestanas[self.activa]; if let Some(a) = &mut p.abajo { if i < a.ids.len() { a.act = i; p.foco = a.ids[i]; } } self.al_enfocar(); }
             Accion::AbajoCerrar(i) => if let Some(id) = self.pestanas[self.activa].abajo.as_ref().and_then(|a| a.ids.get(i).copied()) { self.pedir_cierre(Cierre::Panel(id), el); },
             Accion::BordeAbajo => self.arrastre = Arrastre::Abajo,
-            Accion::Completar(i) => self.aplicar(i),
+            Accion::Completar(i) => self.aplicar(i, false),
             Accion::Dividir(l) => { let f = self.foco(); self.ejecutar(Orden::Dividir(l), f, el) }
             Accion::VerCambios => {
                 let r = self.repo.0.join(crate::visor::CAMBIOS);
@@ -1204,16 +1252,24 @@ impl App {
         if let Some(q) = &mut self.completa {
             let n = q.ops.len();
             match k {
-                Key::Named(NamedKey::ArrowDown) => { q.sel = (q.sel + 1) % n; self.repintar(); return; }
-                Key::Named(NamedKey::ArrowUp) => { q.sel = (q.sel + n - 1) % n; self.repintar(); return; }
-                Key::Named(NamedKey::Tab) if sh => { q.sel = (q.sel + n - 1) % n; self.repintar(); return; }
-                Key::Named(NamedKey::Tab | NamedKey::Enter) => { let i = q.sel; self.aplicar(i); self.repintar(); return; }
+                Key::Named(NamedKey::Enter) if q.historia && m.is_empty() => { let i = q.sel; self.aplicar(i, true); self.repintar(); return; }
+                Key::Named(NamedKey::ArrowRight | NamedKey::End) if q.historia && m.is_empty() => { let i = q.sel; self.aplicar(i, false); self.repintar(); return; }
+                Key::Named(NamedKey::ArrowUp) if q.historia => { q.elegir(q.sel.saturating_sub(1)); self.repintar(); return; }
+                // Bajar de lo más reciente vuelve al prompt.
+                Key::Named(NamedKey::ArrowDown) if q.historia => { if q.sel + 1 < n { q.elegir(q.sel + 1); } else { self.completa = None; } self.repintar(); return; }
+                Key::Named(NamedKey::PageUp) if q.historia => { q.elegir(q.sel.saturating_sub(10)); self.repintar(); return; }
+                Key::Named(NamedKey::PageDown) if q.historia => { q.elegir(q.sel + 10); self.repintar(); return; }
+                Key::Named(NamedKey::ArrowDown) => { q.elegir((q.sel + 1) % n); self.repintar(); return; }
+                Key::Named(NamedKey::ArrowUp) => { q.elegir((q.sel + n - 1) % n); self.repintar(); return; }
+                Key::Named(NamedKey::Tab) if sh => { q.elegir((q.sel + n - 1) % n); self.repintar(); return; }
+                Key::Named(NamedKey::Tab | NamedKey::Enter) => { let i = q.sel; self.aplicar(i, false); self.repintar(); return; }
                 Key::Named(NamedKey::Escape) => { self.completa = None; self.repintar(); return; }
                 Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Home | NamedKey::End) => self.completa = None,
                 _ if ct || al => self.completa = None,
                 _ => {}
             }
         } else if *k == Key::Named(NamedKey::Tab) && m.is_empty() && self.tabular(false) { return; }
+        else if *k == Key::Named(NamedKey::ArrowUp) && m.is_empty() && self.recordar() { return; }
         else if *k == Key::Named(NamedKey::Space) && ct && !sh && !al && self.tabular(true) { return; }
         let Some(p) = self.paneles.get(&panel) else { return };
         let Some(t) = &p.viva else { return };
@@ -1593,7 +1649,9 @@ impl App {
             v.push(h.unwrap_or(b[i]));
             i += if h.is_some() { 3 } else { 1 };
         }
-        let p = PathBuf::from(String::from_utf8_lossy(&v).into_owned());
+        let r = String::from_utf8_lossy(&v).into_owned();
+        // En Windows, una ruta de red abriría una conexión a ese equipo: solo valen las de un disco.
+        let p = if cfg!(windows) { match crate::shell::carpeta(&r) { Some(p) => p, None => return } } else { PathBuf::from(r) };
         if p.is_file() { self.ver_archivo(p, None, false); } else if p.is_dir() { abrir_fuera(&p.to_string_lossy()); }
     }
 
@@ -1666,6 +1724,15 @@ impl App {
         if let Some(Accion::Panel(id) | Accion::Vista(id, _)) = z {
             if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.girar(lineas, x, y); self.repintar(); return; }
         }
+        // Sobre el historial de la flecha, la rueda recorre la lista.
+        if matches!(z, Some(Accion::Completar(_))) {
+            self.rueda += lineas;
+            let n = self.rueda.trunc();
+            self.rueda -= n;
+            if let Some(q) = &mut self.completa { q.elegir((q.sel as i32 - n as i32).max(0) as usize); }
+            self.repintar();
+            return;
+        }
         let Some(Accion::Panel(id)) = z else { return };
         self.rueda += lineas;
         let n = self.rueda.trunc() as i32;
@@ -1730,7 +1797,7 @@ impl App {
         }
         for (i, (n, t)) in self.temas.iter().enumerate().filter(|(_, t)| va(&format!("tema {}", t.0))) { v.push(Entrada { icono: Icono::Ajustes, color: Some(t.acento), texto: format!("Tema {n}"), detalle: String::new(), destino: Destino::Tema(i) }); }
         let mut vistos = std::collections::HashSet::new();
-        for c in self.historia.iter().rev().filter(|c| va(c) && vistos.insert(c.as_str())).take(8) { v.push(Entrada { icono: Icono::Historial, color: None, texto: c.clone(), detalle: "Comando".into(), destino: Destino::Comando(c.clone()) }); }
+        for c in self.historia[self.cual()].iter().rev().filter(|c| va(c) && vistos.insert(c.as_str())).take(8) { v.push(Entrada { icono: Icono::Historial, color: None, texto: c.clone(), detalle: "Comando".into(), destino: Destino::Comando(c.clone()) }); }
         v
     }
 
@@ -1774,7 +1841,7 @@ impl App {
                     let mut p: Vec<&str> = r.split('+').collect();
                     let k = p.pop().unwrap();
                     self.mods = p.iter().fold(ModifiersState::empty(), |m, x| m | match *x { "ctrl" => ModifiersState::CONTROL, "shift" => ModifiersState::SHIFT, _ => ModifiersState::ALT });
-                    let k: Key = match k { "enter" => Key::Named(NamedKey::Enter), "esc" => Key::Named(NamedKey::Escape), "der" => Key::Named(NamedKey::ArrowRight), "arriba" => Key::Named(NamedKey::ArrowUp), "space" => Key::Named(NamedKey::Space), "fin" => Key::Named(NamedKey::End), "tab" => Key::Named(NamedKey::Tab), "borrar" => Key::Named(NamedKey::Backspace), k => Key::Character(k.into()) };
+                    let k: Key = match k { "enter" => Key::Named(NamedKey::Enter), "esc" => Key::Named(NamedKey::Escape), "der" => Key::Named(NamedKey::ArrowRight), "arriba" => Key::Named(NamedKey::ArrowUp), "abajo" => Key::Named(NamedKey::ArrowDown), "space" => Key::Named(NamedKey::Space), "fin" => Key::Named(NamedKey::End), "tab" => Key::Named(NamedKey::Tab), "borrar" => Key::Named(NamedKey::Backspace), k => Key::Character(k.into()) };
                     let t = match &k { Key::Character(s) => Some(s.to_string()), _ => None };
                     self.tecla(&k, &k, t.as_deref(), el);
                     self.mods = ModifiersState::empty();
@@ -1806,9 +1873,7 @@ fn orden_retomar(a: u8, id: &str) -> Option<String> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') { return None; }
     AGENTES.get(a as usize)?.retomar.map(|r| r.replace("{}", id))
 }
-pub fn entre_comillas(s: &str) -> String {
-    if s.chars().all(|c| c.is_alphanumeric() || "/._-+~@%".contains(c)) { s.into() } else { format!("'{}'", s.replace('\'', "'\\''")) }
-}
+#[cfg(unix)]
 pub fn lanzar(mut c: std::process::Command) {
     use std::process::Stdio;
     std::thread::spawn(move || { let _ = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status(); });
@@ -1842,12 +1907,11 @@ mod pruebas_enlace {
         assert_eq!(d("https://"), None);
     }
 }
-pub fn abrir_fuera(que: &str) { let mut c = std::process::Command::new("xdg-open"); c.arg(que); lanzar(c); }
+pub use crate::sistema::abrir_fuera;
 
 impl ApplicationHandler<Aviso> for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.win.is_some() { return; }
-        use winit::platform::wayland::WindowAttributesExtWayland;
         let (previo, max) = self.geo;
         let mon = el.primary_monitor().or_else(|| el.available_monitors().next()).map(|m| m.size().to_logical::<f64>(m.scale_factor())).filter(|m| m.width > 0.0 && m.height > 0.0);
         // Un tamaño «normal» que llena la pantalla no sirve: al agarrar la ventana no se encogería.
@@ -1856,21 +1920,32 @@ impl ApplicationHandler<Aviso> for App {
             .unwrap_or_else(|| mon.map_or((1000, 620), |m| ((m.width * 0.72).clamp(640.0, 1280.0) as u32, (m.height * 0.72).clamp(420.0, 820.0) as u32)));
         self.normal = Some(tam);
         let at = Window::default_attributes().with_title("Terminaluchi").with_decorations(false).with_maximized(max)
-            .with_inner_size(winit::dpi::LogicalSize::new(tam.0, tam.1)).with_min_inner_size(winit::dpi::LogicalSize::new(420.0, 260.0))
-            .with_name("terminaluchi", "terminaluchi");
+            .with_inner_size(winit::dpi::LogicalSize::new(tam.0, tam.1)).with_min_inner_size(winit::dpi::LogicalSize::new(420.0, 260.0));
+        #[cfg(windows)]
+        let at = {
+            use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+            at.with_undecorated_shadow(true).with_window_icon(winit::window::Icon::from_resource(1, None).ok())
+        };
+        #[cfg(unix)]
+        let at = winit::platform::wayland::WindowAttributesExtWayland::with_name(at, "terminaluchi", "terminaluchi");
         let v = Rc::new(el.create_window(at).expect("no se pudo crear la ventana"));
         let ctx = softbuffer::Context::new(v.clone()).expect("sin superficie de dibujo");
         let sup = softbuffer::Surface::new(&ctx, v.clone()).expect("sin superficie de dibujo");
-        use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
-        match v.display_handle().map(|h| h.as_raw()) {
-            Ok(RawDisplayHandle::Wayland(h)) => {
-                let (p, c) = unsafe { copypasta::wayland_clipboard::create_clipboards_from_external(h.display.as_ptr()) };
-                self.portapapeles = Some(Box::new(c));
-                self.primario = Some(Box::new(p));
-            }
-            _ => {
-                self.portapapeles = copypasta::x11_clipboard::X11ClipboardContext::<copypasta::x11_clipboard::Clipboard>::new().ok().map(|c| Box::new(c) as _);
-                self.primario = copypasta::x11_clipboard::X11ClipboardContext::<copypasta::x11_clipboard::Primary>::new().ok().map(|c| Box::new(c) as _);
+        #[cfg(windows)]
+        { self.portapapeles = copypasta::ClipboardContext::new().ok().map(|c| Box::new(c) as _); }
+        #[cfg(unix)]
+        {
+            use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+            match v.display_handle().map(|h| h.as_raw()) {
+                Ok(RawDisplayHandle::Wayland(h)) => {
+                    let (p, c) = unsafe { copypasta::wayland_clipboard::create_clipboards_from_external(h.display.as_ptr()) };
+                    self.portapapeles = Some(Box::new(c));
+                    self.primario = Some(Box::new(p));
+                }
+                _ => {
+                    self.portapapeles = copypasta::x11_clipboard::X11ClipboardContext::<copypasta::x11_clipboard::Clipboard>::new().ok().map(|c| Box::new(c) as _);
+                    self.primario = copypasta::x11_clipboard::X11ClipboardContext::<copypasta::x11_clipboard::Primary>::new().ok().map(|c| Box::new(c) as _);
+                }
             }
         }
         self.g = Some(Grafico::new(&self.cfg, v.scale_factor() as f32));
@@ -1892,8 +1967,8 @@ impl ApplicationHandler<Aviso> for App {
             self.pedir_reserva = None;
             if !self.historia_lista { self.historia_lista = true; self.leer_historia(); self.cargar_proyectos(); }
             if self.indice.sesiones.is_empty() { self.mirar_externos(); self.indexar(); }
-            if self.reserva.is_none() {
-                self.reserva = Terminal::abrir(Arranque { id: 0, cwd: &home(), medida: Medida { cols: 100, filas: 30 }, celda: (8, 17), historial: self.cfg.historial, programa: None, pendiente: None, reserva: true, cursor: forma_cursor(&self.cfg.cursor) }, self.proxy.clone()).ok();
+            if cfg!(unix) && self.reserva.is_none() {
+                self.reserva = Terminal::abrir(Arranque { id: 0, shell: crate::shell::preferida(), cwd: &home(), medida: Medida { cols: 100, filas: 30 }, celda: (8, 17), historial: self.cfg.historial, programa: None, pendiente: None, reserva: true, cursor: forma_cursor(&self.cfg.cursor) }, self.proxy.clone()).ok();
             }
         }
     }
@@ -1920,8 +1995,9 @@ impl ApplicationHandler<Aviso> for App {
             Aviso::ComandoIniciado(id) => {
                 if let Some(p) = self.paneles.get_mut(&id) {
                     p.revisar = 4;
+                    let h = &mut self.historia[p.shell as usize];
                     if let Some(b) = p.viva.as_ref().and_then(|t| t.comun.estado.lock().bloques.back().map(|b| b.cmd.clone())) {
-                        if !b.is_empty() && !b.contains('\n') { self.historia.retain(|h| *h != b); self.historia.push(b); }
+                        if !b.is_empty() && !b.contains('\n') { h.retain(|x| *x != b); h.push(b); }
                     }
                 }
                 self.puertos_en(2500);
@@ -1929,7 +2005,7 @@ impl ApplicationHandler<Aviso> for App {
             }
             Aviso::ComandoTerminado(id) => {
                 let u = self.paneles.get(&id).and_then(|p| p.viva.as_ref()).and_then(|t| { let e = t.comun.estado.lock(); let n = e.bloques.len(); let b = e.bloques.back()?; Some((b.cmd.clone(), b.cwd.clone(), b.salida, if n > 1 { e.bloques[n - 2].cmd.clone() } else { String::new() })) });
-                if let Some((c, d, s, p)) = u { self.memoria.anotar(&c, &d, s, &p); }
+                if let (Some((c, d, s, p)), Some(n)) = (u, self.paneles.get(&id).map(|p| p.shell as usize)) { self.memoria[n].anotar(&c, &d, s, &p); }
                 // Un comando largo que terminó mientras mirabas otra cosa.
                 let ve = self.enfocada && self.pestanas.get(self.activa).is_some_and(|p| p.visibles().contains(&id));
                 if !ve && self.paneles.get(&id).is_some_and(|p| p.agente.is_none()) {
@@ -1945,6 +2021,7 @@ impl ApplicationHandler<Aviso> for App {
             Aviso::Indice(i) => { self.indice = *i; self.indexando = false; if self.panel_de(Propia::Uso).is_some() { let (d, f) = self.uso.as_ref().map(|u| (u.dias, u.filtro)).unwrap_or((30, None)); self.resumir(d, f); } self.repintar(); }
             Aviso::Marcas(v) => self.llegan_marcas(v),
             Aviso::Puertos(v) => self.llegan_puertos(v),
+            Aviso::Historia(s, b) => self.sumar_historia(s, &b),
             Aviso::Git(d, r) => {
                 let otra = std::mem::take(&mut self.repo_pide).1;
                 if self.repo.0 == d && self.repo.1 != r { self.repo.1 = r; self.repintar(); }
@@ -1990,19 +2067,33 @@ impl ApplicationHandler<Aviso> for App {
                 let ch = self.g.as_ref().map(|g| g.celda.1).unwrap_or(17) as f32;
                 self.girar(match delta { MouseScrollDelta::LineDelta(_, y) => y * 3.0, MouseScrollDelta::PixelDelta(p) => p.y as f32 / ch });
             }
-            WindowEvent::DroppedFile(p) => { let t = format!("{} ", entre_comillas(&p.to_string_lossy())); self.pegar_texto(&t); }
+            WindowEvent::DroppedFile(p) => { let t = format!("{} ", self.panel().map_or(crate::shell::preferida(), |x| x.shell).citar(&p.to_string_lossy())); self.pegar_texto(&t); }
             _ => {}
         }
     }
 }
 impl App {
     fn leer_historia(&mut self) {
-        let b = std::fs::read(home().join(".bash_history")).unwrap_or_default();
-        let t = String::from_utf8_lossy(&b);
+        for s in crate::shell::TODAS {
+            let p = match s {
+                Shell::Bash if cfg!(unix) => home().join(".bash_history"),
+                Shell::GitBash if cfg!(windows) => home().join(".bash_history"),
+                Shell::PowerShell if cfg!(windows) => PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt"),
+                _ => continue,
+            };
+            self.sumar_historia(s, &std::fs::read(p).unwrap_or_default());
+        }
+    }
+    /// Agrega un historial leído del disco delante de lo que se usó en esta sesión.
+    fn sumar_historia(&mut self, s: Shell, b: &[u8]) {
+        let h = &mut self.historia[s as usize];
+        let t = String::from_utf8_lossy(b);
         let mut vistos = std::collections::HashSet::new();
-        let nuevos = std::mem::take(&mut self.historia);
-        self.historia = t.lines().rev().filter(|l| l.len() < 400 && !l.starts_with('#') && vistos.insert(*l)).take(3000).map(String::from).collect();
-        self.historia.reverse();
-        self.historia.extend(nuevos);
+        let nuevos = std::mem::take(h);
+        *h = t.lines().rev().filter(|l| l.len() < 400 && !l.starts_with('#') && vistos.insert(*l)).take(3000).map(String::from).collect();
+        h.reverse();
+        // Lo de esta sesión es lo más reciente: no se repite más arriba.
+        h.retain(|x| !nuevos.contains(x));
+        h.extend(nuevos);
     }
 }
