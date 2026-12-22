@@ -1,0 +1,1654 @@
+//! Todo lo que se ve. `cuadro` dibuja la ventana entera y va anotando qué zonas responden al clic;
+//! si solo cambió texto de una terminal o avanzó una animación, `pintar` retoca nada más esa parte.
+use crate::agentes::{AGENTES, Situacion};
+use crate::app::{Accion, App, COLORES, Campo, Grupo, Orden, Propia, Renombre, Item, Rect, corta, dentro};
+use crate::atajos;
+use crate::config::{Config, home};
+use crate::fuentes::{Fuentes, MONO, UI, UI_B};
+use crate::iconos::{Icono, Iconos};
+use crate::lienzo::{Lienzo, mezclar};
+use crate::tema::{self, Tema};
+use crate::terminal::{self, Fase, Medida};
+use crate::uso::{Sesion, corto, duracion, hace, miles};
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::{Column, Line, Point};
+use alacritty_terminal::term::{TermDamage, TermMode};
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
+use std::num::NonZeroU32;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Duration, Instant};
+
+pub struct Grafico {
+    pub fuentes: Fuentes,
+    ic: Iconos,
+    pub s: f32,
+    pub px: f32,
+    pub celda: (i32, i32, i32),
+    pub pad: (i32, i32),
+    /// Dónde está el cursor del panel activo, para colgar de ahí el menú de Tab.
+    cursor: (i32, i32),
+    pub caret: Option<Caret>,
+    nuevo: Option<Caret>,
+    pub zonas: Vec<(Rect, Accion)>,
+    pub contenido: Rect,
+    pub divs: Vec<(u32, bool)>,
+    pub max_desliza: f32,
+    pub raton: (f32, f32),
+    /// Bloques visibles del panel bajo el ratón, para saber cuándo repintar.
+    pub tramos: Vec<(i32, i32)>,
+    pub t: Tema,
+    /// Terminales a la vista: panel, zona y huella de las marcas de bloque que se ven.
+    terms: Vec<(u32, Rect, u64)>,
+    varias: bool,
+    /// Retocando solo una franja: las zonas y avisos ya están al día.
+    parcial: bool,
+    /// Anillos de «trabajando» a la vista y la hora del cuadro, que marca su giro.
+    giros: Vec<Giro>,
+    ms: u64,
+    /// Horas que se muestran como «hace 5s», para redibujar cuando cambie el texto.
+    relojes: Vec<u64>,
+}
+impl Grafico {
+    pub fn new(cfg: &Config, s: f32) -> Self {
+        let mut g = Grafico { fuentes: Fuentes::new(&cfg.fuente, &cfg.fuente_ui), ic: Iconos::default(), s, px: 0.0, celda: (8, 17, 13), pad: (0, 0), cursor: (0, 0), caret: None, nuevo: None, zonas: vec![], contenido: (0, 0, 0, 0), divs: vec![], max_desliza: 0.0, raton: (-1.0, -1.0), tramos: vec![], t: tema::actual(), terms: vec![], varias: false, parcial: false, giros: vec![], ms: 0, relojes: vec![] };
+        g.medir(cfg.tamano);
+        g
+    }
+    pub fn medir(&mut self, tam: f32) {
+        self.px = tam * self.s;
+        self.celda = self.fuentes.celda(self.px);
+        self.pad = ((12.0 * self.s) as i32, (4.0 * self.s) as i32);
+    }
+    pub fn fila_bloque(&self, y: f32) -> usize { self.tramos.iter().position(|t| y >= t.0 as f32 && y < t.1 as f32).unwrap_or(usize::MAX) }
+    pub fn p(&self, v: f32) -> i32 { (v * self.s).round() as i32 }
+    /// Registra una zona y dice si el ratón está encima.
+    pub fn zona(&mut self, r: Rect, a: Accion) -> bool { self.zonas.push((r, a)); dentro(r, self.raton.0, self.raton.1) }
+    /// Cursor de escritura propio, con la misma animación que el de la terminal.
+    pub fn fijar_caret(&mut self, l: &mut Lienzo, id: u32, x: i32, y: i32) {
+        let r = (x.max(0), y.max(0), self.p(2.0).max(1).min(l.w - x), self.celda.1.min(l.h - y));
+        if r.2 <= 0 || r.3 <= 0 { return; }
+        let bajo = copia(l.buf, l.w, r);
+        l.rect(r.0, r.1, r.2, r.3, self.t.acento);
+        let sobre = copia(l.buf, l.w, r);
+        let desde = self.caret.as_ref().filter(|c| c.r == r && c.panel == id).map(|c| c.desde).unwrap_or_else(Instant::now);
+        self.nuevo = Some(Caret { r, panel: id, bajo, sobre, desde });
+    }
+    pub fn txt(&mut self, l: &mut Lienzo, t: &str, x: f32, base: f32, tam: f32, c: u32) -> f32 { self.fuentes.texto(l, UI, tam * self.s, t, x, base, c) }
+    pub fn txt_b(&mut self, l: &mut Lienzo, t: &str, x: f32, base: f32, tam: f32, c: u32) -> f32 { self.fuentes.texto(l, UI_B, tam * self.s, t, x, base, c) }
+    pub fn txt_max(&mut self, l: &mut Lienzo, t: &str, x: f32, base: f32, tam: f32, max: f32, c: u32) { self.fuentes.texto_max(l, UI, tam * self.s, t, x, base, max, c); }
+    pub fn der(&mut self, l: &mut Lienzo, t: &str, x: f32, base: f32, tam: f32, c: u32) -> f32 { let w = self.ancho(t, tam); self.txt(l, t, x - w, base, tam, c); w }
+    fn reloj(&mut self, l: &mut Lienzo, hora: u64, x: f32, base: f32, tam: f32, c: u32) -> f32 { self.relojes.push(hora); self.der(l, &hace(hora), x, base, tam, c) }
+    pub fn ancho(&mut self, t: &str, tam: f32) -> f32 { self.fuentes.ancho(UI, tam * self.s, t) }
+    pub fn icono(&mut self, l: &mut Lienzo, i: Icono, cx: f32, cy: f32, lado: f32, c: u32) { self.ic.dibujar(l, i, cx, cy, lado * self.s, c) }
+    /// Botón cuadrado con icono.
+    pub fn boton(&mut self, l: &mut Lienzo, i: Icono, r: Rect, lado: f32, activo: bool, a: Accion) {
+        let en = self.zona(r, a);
+        if activo || en { l.redondo(r.0, r.1, r.2, r.3, 6.0 * self.s, if activo { self.t.activo } else { self.t.sobre }, 255); }
+        let c = if activo || en { self.t.texto } else { self.t.tenue };
+        self.icono(l, i, r.0 as f32 + r.2 as f32 / 2.0, r.1 as f32 + r.3 as f32 / 2.0, lado, c);
+    }
+    fn interruptor(&mut self, l: &mut Lienzo, x: i32, y: i32, si: bool, a: Accion) {
+        let (w, h) = (self.p(32.0), self.p(18.0));
+        self.zona((x, y, w, h), a);
+        l.redondo(x, y, w, h, h as f32 / 2.0, if si { self.t.acento } else { self.t.activo }, 255);
+        let r = h as f32 / 2.0 - 3.0 * self.s;
+        l.circulo(if si { (x + w) as f32 - h as f32 / 2.0 } else { x as f32 + h as f32 / 2.0 }, y as f32 + h as f32 / 2.0, r, if si { self.t.fondo } else { self.t.tenue });
+    }
+}
+
+#[cfg(feature = "pruebas")]
+pub static CUENTA: (std::sync::atomic::AtomicU32, std::sync::atomic::AtomicU32) = (std::sync::atomic::AtomicU32::new(0), std::sync::atomic::AtomicU32::new(0));
+/// Retoques comparados con el cuadro entero, y cuántos salieron distintos.
+#[cfg(feature = "pruebas")]
+pub static COMPARA: (std::sync::atomic::AtomicU32, std::sync::atomic::AtomicU32) = (std::sync::atomic::AtomicU32::new(0), std::sync::atomic::AtomicU32::new(0));
+/// Microsegundos en: dibujar, buscar qué filas cambiaron y presentar.
+#[cfg(feature = "pruebas")]
+pub static TIEMPOS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+/// El cursor, con lo que hay debajo y encima, para mezclarlos al respirar.
+pub struct Caret { r: Rect, panel: u32, bajo: Vec<u32>, sobre: Vec<u32>, desde: Instant }
+impl Caret {
+    fn poner(&self, b: &mut [u32], ancho: i32, a: u32) {
+        // Se encoge desde arriba y desde abajo hacia el centro; el borde va suavizado.
+        let alto = self.r.3 as f32 / 2.0;
+        let medio = alto * a as f32 / 255.0;
+        for f in 0..self.r.3 {
+            let a = if a == 0 { 0 } else { ((medio - (f as f32 + 0.5 - alto).abs() + 0.5).clamp(0.0, 1.0) * 255.0) as u32 };
+            for q in 0..self.r.2 {
+            let i = (f * self.r.2 + q) as usize;
+            b[((self.r.1 + f) * ancho + self.r.0 + q) as usize] = if self.bajo[i] == self.sobre[i] { self.sobre[i] } else { mezclar(self.bajo[i], self.sobre[i], a) };
+        } }
+    }
+}
+fn copia(b: &[u32], ancho: i32, r: Rect) -> Vec<u32> { (0..r.3).flat_map(|f| { let i = ((r.1 + f) * ancho + r.0) as usize; b[i..i + r.2 as usize].iter().copied() }).collect() }
+fn pega(b: &mut [u32], ancho: i32, r: Rect, d: &[u32]) { for (f, d) in d.chunks_exact(r.2 as usize).enumerate() { let i = ((r.1 + f as i32) * ancho + r.0) as usize; b[i..i + r.2 as usize].copy_from_slice(d); } }
+/// Anillo que gira, con lo que tiene debajo para poder moverlo sin redibujar nada más.
+struct Giro { r: Rect, x: f32, y: f32, fondo: u32, bajo: Vec<u32>, sobre: Vec<u32> }
+impl Giro {
+    fn poner(&self, l: &mut Lienzo, s: f32, tinta: u32, ms: u64) {
+        pega(l.buf, l.w, self.r, &self.bajo);
+        let v = l.recortar(self.r.0, self.r.1, self.r.2, self.r.3);
+        anillo(l, self.x, self.y, s, self.fondo, tinta, ms);
+        l.clip = v;
+    }
+}
+fn anillo(l: &mut Lienzo, x: f32, y: f32, s: f32, fondo: u32, tinta: u32, ms: u64) {
+    const VUELTA: u64 = 960;
+    let fase = (ms % VUELTA) as f32 / VUELTA as f32 * 8.0;
+    for i in 0..8 {
+        let (sn, cs) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+        // La cola se apaga poco a poco y la cabeza se enciende suave.
+        let d = (fase - i as f32).rem_euclid(8.0);
+        let a = if d > 7.0 { 80.0 + 175.0 * (d - 7.0) } else { 255.0 - 25.0 * d };
+        l.circulo(x + cs * 3.5 * s, y + sn * 3.5 * s, 0.85 * s, mezclar(fondo, tinta, a as u32));
+    }
+}
+/// Huella de una fila de píxeles, en cuatro carriles para que el procesador los haga a la vez.
+fn huella(h: u64, f: &[u32]) -> u64 {
+    const K: u64 = 0x9e3779b97f4a7c15;
+    let mut c = [h, h ^ 1, h ^ 2, h ^ 3];
+    let mut t = f.chunks_exact(8);
+    for p in &mut t { for k in 0..4 { c[k] = (c[k].rotate_left(7) ^ (p[2 * k] as u64 | (p[2 * k + 1] as u64) << 32)).wrapping_mul(K); } }
+    for p in t.remainder() { c[0] = (c[0].rotate_left(7) ^ *p as u64).wrapping_mul(K); }
+    c.into_iter().fold(0, |h, x| (h.rotate_left(17) ^ x).wrapping_mul(K))
+}
+type Franja = (i32, i32);
+const NADA: Franja = (i32::MAX, i32::MIN);
+fn unir(a: Franja, b: Franja) -> Franja { (a.0.min(b.0), a.1.max(b.1)) }
+/// Tamaño del cursor (255 = entero) y cuánto falta para el siguiente cambio. Fijo al escribir; al minuto descansa.
+fn respiro(ms: u64) -> (u32, Option<u64>) {
+    const QUIETO: u64 = 600;
+    const CICLO: u64 = 1350;
+    if ms < QUIETO { return (255, Some(QUIETO - ms)); }
+    let f = ms - QUIETO;
+    if f / CICLO >= 40 { return (255, None); }
+    // Se encoge, desaparece un instante, crece y se queda entero.
+    let (a, espera) = match f % CICLO {
+        x @ 0..320 => (1.0 - x as f32 / 320.0, 16),
+        x @ 320..460 => (0.0, 460 - x),
+        x @ 460..780 => ((x - 460) as f32 / 320.0, 16),
+        x => (1.0, CICLO - x),
+    };
+    ((255.0 * a * a * (3.0 - 2.0 * a)) as u32, Some(espera.max(10)))
+}
+
+/// Alto de la barra de abajo; el pie de la barra izquierda mide lo mismo para que queden en línea.
+const PIE: f32 = 32.0;
+
+impl App {
+    pub fn pintar(&mut self) {
+        let (Some(mut g), Some(mut w)) = (self.g.take(), self.win.take()) else { return };
+        let tam = w.v.inner_size();
+        if let (Some(aw), Some(ah)) = (NonZeroU32::new(tam.width), NonZeroU32::new(tam.height)) {
+            let _ = w.sup.resize(aw, ah);
+            let (an, al) = (tam.width as i32, tam.height as i32);
+            let libre = w.v.is_maximized() || w.v.fullscreen().is_some();
+            g.ms = terminal::ahora_ms();
+            let firma = self.firma(&g);
+            let mut todo = self.todo.replace(false) || w.vista != (an, al, libre) || w.firma != firma;
+            (w.vista, w.firma) = ((an, al, libre), firma);
+            let mut cambio = NADA;
+            if !todo { match self.franja_nueva(&mut g) { Some(f) => cambio = f, None => todo = true } }
+            if let Ok(mut b) = w.sup.buffer_mut() {
+                #[cfg(feature = "pruebas")]
+                let t0 = Instant::now();
+                // Este búfer es de hace `age` cuadros: además de lo nuevo, le falta lo que cambió en los de en medio.
+                let falta = (b.age() as usize).checked_sub(1).filter(|n| *n <= w.danos.len()).and_then(|n| w.danos.iter().take(n).try_fold(NADA, |a, d| d.map(|d| unir(a, d))));
+                let mut danos: Vec<Rect> = vec![];
+                match falta.filter(|_| !todo) {
+                    Some(f) => {
+                        let f = unir(f, cambio);
+                        if f.0 < f.1 { self.retocar(&mut Lienzo::new(&mut b, an, al), &mut g, f, libre); }
+                        if cambio.0 < cambio.1 { danos.push((0, cambio.0, an, cambio.1 - cambio.0)); }
+                        let mut l = Lienzo::new(&mut b, an, al);
+                        for q in &g.giros { q.poner(&mut l, g.s, g.t.texto, g.ms); danos.push(q.r); }
+                        danos.extend(g.caret.as_ref().map(|c| c.r));
+                        for d in &danos { for f in w.filas.iter_mut().skip(d.1 as usize).take(d.3 as usize) { *f = 0; } }
+                        if !danos.is_empty() { w.danos.push_front(Some(cambio)); }
+                        #[cfg(feature = "pruebas")]
+                        CUENTA.0.fetch_add(1, Relaxed);
+                    }
+                    None => {
+                        #[cfg(feature = "pruebas")]
+                        CUENTA.1.fetch_add(1, Relaxed);
+                        g.t = tema::actual();
+                        g.zonas.clear();
+                        g.divs.clear();
+                        g.tramos.clear();
+                        g.giros.clear();
+                        g.relojes.clear();
+                        g.raton = if self.menu.is_some() || self.paleta.is_some() { (-1.0, -1.0) } else { self.raton };
+                        g.nuevo = None;
+                        // Al poner al día el otro búfer, los anillos salen como en el cuadro entero anterior: así se puede comparar.
+                        let ms = g.ms;
+                        if todo { w.ms = ms } else { g.ms = w.ms }
+                        self.cuadro(&mut Lienzo::new(&mut b, an, al), &mut g, libre);
+                        g.ms = ms;
+                        // Si algo los tapa (un menú, una tarjeta), el cursor y los anillos se quedan quietos.
+                        g.caret = g.nuevo.take().filter(|c| copia(&b, an, c.r) == c.sobre);
+                        g.giros.retain(|q| copia(&b, an, q.r) == q.sobre);
+                        // Lo que rodea a las terminales, sin contar animaciones.
+                        for q in &g.giros { pega(&mut b, an, q.r, &q.bajo); }
+                        let mut z: Vec<Rect> = g.terms.iter().map(|t| t.1).collect();
+                        z.sort_unstable();
+                        let mut cromo = 0;
+                        for (y, f) in b.chunks_exact(an as usize).enumerate() {
+                            let mut x = 0;
+                            for r in z.iter().filter(|r| (r.1..r.1 + r.3).contains(&(y as i32))) { cromo = huella(cromo, &f[x..(r.0.max(0) as usize).max(x)]); x = x.max((r.0 + r.2).clamp(0, an) as usize); }
+                            cromo = huella(cromo, &f[x..]);
+                        }
+                        { let mut l = Lienzo::new(&mut b, an, al); for q in &g.giros { q.poner(&mut l, g.s, g.t.texto, ms); } }
+                        w.danos.push_front(if !todo && cromo == w.cromo { Some(NADA) } else { None });
+                        w.cromo = cromo;
+                        w.firma = self.firma(&g);
+                    }
+                }
+                w.danos.truncate(4);
+                let (alfa, prox) = g.caret.as_ref().filter(|_| self.cfg.respira && self.enfocada).map(|c| respiro(c.desde.elapsed().as_millis() as u64)).unwrap_or((255, None));
+                if let Some(c) = &g.caret { c.poner(&mut b, an, alfa); }
+                let giro = (!g.giros.is_empty()).then_some(if self.enfocada { 33 } else { 66 });
+                self.respiro = prox.into_iter().chain(giro).min().map(|ms| Instant::now() + Duration::from_millis(ms));
+                #[cfg(feature = "pruebas")]
+                let t1 = Instant::now();
+                if todo || falta.is_none() {
+                    // Solo se le avisa al escritorio de las filas que cambiaron.
+                    let nuevas: Vec<u64> = b.chunks_exact(an as usize).map(|f| huella(0, f)).collect();
+                    let (mut a, mut z) = (0, nuevas.len());
+                    if w.filas.len() == nuevas.len() {
+                        a = nuevas.iter().zip(&w.filas).position(|(x, y)| x != y).unwrap_or(nuevas.len());
+                        z = nuevas.iter().zip(&w.filas).rposition(|(x, y)| x != y).map(|i| i + 1).unwrap_or(a);
+                    }
+                    w.filas = nuevas;
+                    if a < z { danos.push((0, a as i32, an, (z - a) as i32)); }
+                    if let Some(Some(d)) = w.danos.front_mut() { *d = (a as i32, z as i32); }
+                    // El búfer siempre se entrega: así el otro también se pone al día.
+                    if danos.is_empty() { danos.push((0, 0, 1, 1)); }
+                }
+                #[cfg(feature = "pruebas")]
+                let t2 = Instant::now();
+                #[cfg(feature = "pruebas")]
+                {
+                    if !todo && falta.is_some() && std::env::var("TLU_COMPARA").is_ok_and(|v| !v.is_empty()) { self.comparar(&mut g, &b, an, al, libre, alfa); }
+                    if let Some(f) = self.foto.take() { guardar_png(&f, &b, tam.width, tam.height); }
+                }
+                if !danos.is_empty() {
+                    w.v.pre_present_notify();
+                    let v: Vec<softbuffer::Rect> = danos.iter().filter_map(|r| Some(softbuffer::Rect { x: r.0 as u32, y: r.1 as u32, width: NonZeroU32::new(r.2 as u32)?, height: NonZeroU32::new(r.3 as u32)? })).collect();
+                    let _ = b.present_with_damage(&v);
+                }
+                #[cfg(feature = "pruebas")]
+                for (k, d) in [t1 - t0, t2 - t1, t2.elapsed()].into_iter().enumerate() { TIEMPOS[k].fetch_add(d.as_micros() as u64, Relaxed); }
+            } else { self.todo.set(true); }
+        }
+        // Donde quedó el ratón tras redibujar.
+        self.sobre = g.zonas.iter().rposition(|z| dentro(z.0, self.raton.0, self.raton.1)).unwrap_or(usize::MAX);
+        self.win = Some(w);
+        self.g = Some(g);
+    }
+
+    /// Lo que las terminales muestran fuera de su panel: títulos, carpetas y bloques. Si cambia, toca redibujar todo.
+    fn firma(&self, g: &Grafico) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for (id, p) in &self.paneles {
+            id.hash(&mut h);
+            self.titulo(*id).hash(&mut h);
+            let Some(t) = &p.viva else { continue };
+            let e = t.comun.estado.lock();
+            (&e.cwd, e.fase as u8, e.actual, e.bloques.len(), e.bloques.back().map(|b| (b.dur, b.salida))).hash(&mut h);
+        }
+        for t in &g.relojes { hace(*t).hash(&mut h); }
+        h.finish()
+    }
+
+    /// Franja de la ventana donde cambió el texto de alguna terminal; `None` si hay que redibujar todo.
+    fn franja_nueva(&self, g: &mut Grafico) -> Option<Franja> {
+        let (ch, pad) = (g.celda.1, g.pad.1);
+        let mut fr = NADA;
+        for (id, r, marcas) in &mut g.terms {
+            let Some(v) = self.paneles.get(id).and_then(|p| p.viva.as_ref()) else { return None };
+            // Primero se baja la bandera: lo que llegue después pedirá su propio cuadro.
+            if !v.comun.sucio.swap(false, Relaxed) { continue; }
+            let mut term = v.term.lock();
+            let (off, filas) = (term.grid().display_offset(), term.screen_lines() as i32);
+            if off > 0 { return None; }
+            let m = (0..filas).fold(1u64, |h, f| match terminal::marca_fila(&term, Line(f)) { Some((c, n)) => (h.rotate_left(5) ^ ((f as u64) << 40 | (c as u64) << 32 | n as u64)).wrapping_mul(0x9e3779b97f4a7c15), None => h }) ^ term.mode().contains(TermMode::ALT_SCREEN) as u64;
+            let entera = std::mem::replace(marcas, m) != m || v.comun.estado.lock().fase == Fase::Arrancando;
+            let (mut a, mut z) = (i32::MAX, -1);
+            match term.damage() {
+                TermDamage::Full => (a, z) = (0, filas),
+                TermDamage::Partial(d) => for x in d { a = a.min(x.line as i32); z = z.max(x.line as i32); },
+            }
+            term.reset_damage();
+            if entera { (a, z) = (0, filas); }
+            if z < 0 { continue; }
+            // Una fila de más por lado: hay letras y rayas que se salen de la suya.
+            let y = |f: i32| r.1 + pad + f * ch;
+            fr = unir(fr, (if a <= 1 { r.1 } else { y(a - 1) }, if z >= filas - 2 { r.1 + r.3 } else { y(z + 2) }));
+        }
+        let tapado = self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.editor.is_some() || self.confirma.is_some() || self.completa.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista();
+        (fr == NADA || !tapado).then_some(fr)
+    }
+
+    /// Redibuja una franja de las terminales; lo demás del búfer ya está bien.
+    fn retocar(&mut self, l: &mut Lienzo, g: &mut Grafico, f: Franja, libre: bool) {
+        let (zonas, tramos, foco) = (g.zonas.len(), g.tramos.len(), self.foco());
+        // El cursor de una terminal se redibuja entero o no se toca; el de un cuadro de texto queda fuera de esto.
+        let mio = |q: &Caret| g.terms.iter().any(|t| dentro(t.1, q.r.0 as f32, q.r.1 as f32));
+        let toca = g.caret.as_ref().filter(|q| mio(q) && q.r.1 < f.1 && q.r.1 + q.r.3 > f.0).map(|q| (q.r.1, q.r.1 + q.r.3));
+        let ajeno = g.caret.as_ref().is_some_and(|q| !mio(q));
+        let f = unir(f, toca.unwrap_or(NADA));
+        l.clip = (0, f.0.max(0), l.w, f.1.min(l.h));
+        g.nuevo = None;
+        g.parcial = true;
+        for (id, r, _) in g.terms.clone() {
+            let v = l.recortar(r.0, r.1, r.2, r.3);
+            if l.clip.1 < l.clip.3 {
+                l.rect(r.0, r.1, r.2, r.3, g.t.fondo);
+                self.pintar_panel(l, g, id, r, id == foco);
+                if g.varias && id != foco && self.cfg.atenuar { l.rect_a(r.0, r.1, r.2, r.3, g.t.fondo, 105); }
+            }
+            l.clip = v;
+        }
+        g.parcial = false;
+        g.zonas.truncate(zonas);
+        g.tramos.truncate(tramos);
+        if !libre { l.borde(0, 0, l.w, l.h, 0.0, g.t.linea, 255); }
+        // El cursor vale si se dibujó completo; el de antes, solo si quedó fuera de la franja.
+        let c = l.clip;
+        let nuevo = g.nuevo.take().filter(|q| q.r.1 >= c.1 && q.r.1 + q.r.3 <= c.3);
+        if !ajeno && (nuevo.is_some() || toca.is_some()) { g.caret = nuevo; }
+    }
+
+    /// Comprueba que el retoque quedó igual, píxel a píxel, que redibujar todo.
+    #[cfg(feature = "pruebas")]
+    fn comparar(&mut self, g: &mut Grafico, b: &[u32], an: i32, al: i32, libre: bool, alfa: u32) {
+        let mut x = vec![0u32; b.len()];
+        let (zonas, tramos, divs, terms) = (std::mem::take(&mut g.zonas), std::mem::take(&mut g.tramos), std::mem::take(&mut g.divs), g.terms.clone());
+        let (giros, relojes) = (std::mem::take(&mut g.giros), g.relojes.clone());
+        g.nuevo = None;
+        g.parcial = true;
+        self.cuadro(&mut Lienzo::new(&mut x, an, al), g, libre);
+        g.parcial = false;
+        if let Some(c) = g.nuevo.take().filter(|c| copia(&x, an, c.r) == c.sobre) { c.poner(&mut x, an, alfa); }
+        std::thread::sleep(Duration::from_millis(4));
+        let quieta = terms.iter().all(|t| self.paneles[&t.0].viva.as_ref().is_some_and(|v| !v.comun.sucio.load(Relaxed)));
+        let z = |v: &Vec<(Rect, Accion)>| v.iter().map(|z| z.0).collect::<Vec<_>>();
+        if quieta {
+            COMPARA.0.fetch_add(1, Relaxed);
+            let malos: Vec<usize> = (0..b.len()).filter(|i| b[*i] != x[*i]).collect();
+            if !malos.is_empty() || z(&zonas) != z(&g.zonas) {
+                let n = COMPARA.1.fetch_add(1, Relaxed);
+                let an = an as usize;
+                eprintln!("src/ DISTINTO: {} píxeles, x {:?}..{:?}, y {:?}..{:?}, zonas iguales: {}", malos.len(), malos.iter().map(|i| i % an).min(), malos.iter().map(|i| i % an).max(), malos.first().map(|i| i / an), malos.last().map(|i| i / an), z(&zonas) == z(&g.zonas));
+                if n == 0 { if let Ok(d) = std::env::var("TLU_COMPARA") { guardar_png(&format!("{d}_retoque.png"), b, an as u32, al as u32); guardar_png(&format!("{d}_entero.png"), &x, an as u32, al as u32); } }
+            }
+        }
+        (g.zonas, g.tramos, g.divs, g.terms, g.giros, g.relojes) = (zonas, tramos, divs, terms, giros, relojes);
+    }
+
+    /// Un paso de las animaciones (cursor y anillos): retoca solo sus píxeles. Pasa por el
+    /// escritorio, así que se detiene sola si la ventana no se ve.
+    pub fn respirar(&mut self) {
+        self.respiro = None;
+        self.repintar_texto();
+    }
+
+    fn cuadro(&mut self, l: &mut Lienzo, g: &mut Grafico, libre: bool) {
+        let (w, h) = (l.w, l.h);
+        // Lo que queda debajo de la ventanita no reacciona al ratón.
+        let raton = g.raton;
+        if self.asoma.as_ref().is_some_and(|a| dentro(a.zona, raton.0, raton.1)) { g.raton = (-1.0, -1.0); }
+        l.rect(0, 0, w, h, g.t.fondo);
+        let alto = g.p(38.0);
+        let bx = if self.barra { g.p(self.cfg.ancho_barra).min(w - g.p(200.0)) } else { 0 };
+        self.pintar_pestanas(l, g, 0, alto);
+        let pie = g.p(PIE);
+        g.contenido = (bx, alto, w - bx, h - alto - pie);
+        self.pintar_pie(l, g, (bx, h - pie, w - bx, pie));
+        {
+            let (mut hojas, mut divs) = (vec![], vec![]);
+            let mut pie = None;
+            if let Some(p) = self.pestanas.get(self.activa) {
+                let (z, b) = p.zonas(g.contenido);
+                p.raiz.repartir(z, &mut hojas, &mut divs);
+                if let (Some(b), Some(id)) = (b, p.abajo_act()) {
+                    let lista = if p.abajo.as_ref().unwrap().ids.len() > 1 { g.p(168.0).min(b.2 / 3) } else { 0 };
+                    let hc = g.p(30.0);
+                    hojas.push((id, (b.0, b.1 + hc, b.2 - lista, b.3 - hc)));
+                    pie = Some((b, hc, lista));
+                }
+            }
+            let foco = self.foco();
+            let varias = hojas.len() > 1;
+            g.varias = varias;
+            g.terms.clear();
+            for (id, r) in hojas {
+                let m = Medida { cols: (((r.2 - 2 * g.pad.0) / g.celda.0).max(4)) as usize, filas: (((r.3 - 2 * g.pad.1) / g.celda.1).max(2)) as usize };
+                self.asegurar(id, m, (g.celda.0, g.celda.1));
+                if let Some(p) = self.paneles.get_mut(&id) { p.zona = r; }
+                g.zona(r, Accion::Panel(id));
+                let v = l.recortar(r.0, r.1, r.2, r.3);
+                let propia = self.paneles.get(&id).and_then(|p| p.propia);
+                if propia == Some(Propia::Uso) { self.pintar_uso(l, g, r); }
+                else if propia == Some(Propia::Ajustes) { self.pintar_ajustes(l, g, r); }
+                else if self.paneles.get(&id).is_some_and(|p| p.vista.is_some()) { self.pintar_vista(l, g, id, r); } else { if self.paneles.get(&id).is_some_and(|p| p.viva.is_some()) { g.terms.push((id, r, 0)); } self.pintar_panel(l, g, id, r, id == foco); }
+                if varias && id != foco && self.cfg.atenuar { l.rect_a(r.0, r.1, r.2, r.3, g.t.fondo, 105); }
+                l.clip = v;
+            }
+            if let Some((b, hc, lista)) = pie { self.pintar_abajo(l, g, b, hc, lista); }
+            for (id, lado, r, _) in divs {
+                l.rect(r.0, r.1, r.2, r.3, g.t.linea);
+                g.divs.push((id, lado));
+                let k = g.p(4.0);
+                let z = if lado { (r.0 - k, r.1, r.2 + 2 * k, r.3) } else { (r.0, r.1 - k, r.2, r.3 + 2 * k) };
+                if g.zona(z, Accion::Divisor(id)) { l.rect(r.0, r.1, r.2, r.3, g.t.acento); }
+            }
+            if self.busca.is_some() { self.pintar_busqueda(l, g); }
+        }
+        if self.barra { self.pintar_barra(l, g, bx, alto); }
+        if !libre { l.borde(0, 0, w, h, 0.0, g.t.linea, 255); }
+        g.raton = self.raton;
+        self.pintar_completa(l, g);
+        self.pintar_enlace(l, g);
+        self.pintar_asoma(l, g, h - pie);
+        self.pintar_notas(l, g, alto);
+        self.pintar_puertos(l, g, h - pie);
+        self.pintar_menu(l, g);
+        self.pintar_paleta(l, g);
+        self.pintar_editor(l, g);
+        self.pintar_confirma(l, g);
+    }
+
+    /// Subraya el enlace bajo el ratón y recuerda cómo abrirlo.
+    fn pintar_enlace(&mut self, l: &mut Lienzo, g: &mut Grafico) {
+        if self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.completa.is_some() { return; }
+        let Some(e) = &self.en_enlace else { return };
+        if !self.pestanas.get(self.activa).is_some_and(|p| p.visibles().contains(&e.id)) { return; }
+        let Some(p) = self.paneles.get(&e.id) else { return };
+        let Some((off, cols)) = p.viva.as_ref().map(|t| { let t = t.term.lock(); (t.grid().display_offset() as i32, t.columns()) }) else { return };
+        let (cw, ch, cb) = g.celda;
+        let (ox, oy, z) = (p.zona.0 + g.pad.0, p.zona.1 + g.pad.1, p.zona);
+        let t = g.t;
+        let ctrl = self.mods.control_key();
+        let ant = l.recortar(z.0, z.1, z.2, z.3);
+        for f in e.a.line.0..=e.b.line.0 {
+            let c0 = if f == e.a.line.0 { e.a.column.0 } else { 0 };
+            let c1 = if f == e.b.line.0 { e.b.column.0 + 1 } else { cols };
+            l.rect(ox + c0 as i32 * cw, (oy + (f + off) * ch + cb + g.p(2.0)).min(oy + (f + off + 1) * ch - 1), (c1 as i32 - c0 as i32) * cw, g.p(1.0).max(1), if ctrl { t.acento } else { t.tenue });
+        }
+        l.clip = ant;
+        let que = if e.uri.starts_with("file://") { "Ver archivo" } else { "Abrir enlace" };
+        let tecla = "Ctrl+clic";
+        let (a, b) = (g.ancho(que, 11.5), g.ancho(tecla, 11.0));
+        let (w, h) = ((a + b) as i32 + g.p(38.0), g.p(27.0));
+        let x = (ox + if e.a.line == e.b.line { e.a.column.0 as i32 * cw } else { 0 }).min(z.0 + z.2 - w - g.p(6.0)).max(z.0 + g.p(4.0));
+        // Un hueco de una fila: ahí algunos programas dibujan su propio cartel.
+        let arriba = oy + (e.a.line.0 + off) * ch - h - g.p(4.0) - ch;
+        let y = if arriba >= z.1 { arriba } else { oy + (e.b.line.0 + off + 2) * ch + g.p(4.0) };
+        l.redondo(x, y, w, h, 7.0 * g.s, mezclar(t.fondo, t.texto, 26), 255);
+        l.borde(x, y, w, h, 7.0 * g.s, if ctrl { t.acento } else { t.activo }, 255);
+        let by = (y + h / 2) as f32 + 4.0 * g.s;
+        g.txt(l, que, (x + g.p(10.0)) as f32, by, 11.5, t.texto);
+        l.redondo(x + g.p(18.0) + a as i32, y + g.p(5.0), b as i32 + g.p(12.0), h - g.p(10.0), 4.0 * g.s, t.activo, 255);
+        g.txt(l, tecla, (x + g.p(24.0)) as f32 + a, by, 11.0, if ctrl { t.acento } else { t.tenue });
+    }
+
+    /// Barra fija de abajo: terminales, carpeta y estado del repositorio.
+    fn pintar_pie(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect) {
+        let t = g.t;
+        l.rect(z.0, z.1, z.2, z.3, t.barra);
+        l.rect(z.0, z.1, z.2, 1, t.linea);
+        g.zona(z, Accion::Nada);
+        let Some(p) = self.pestanas.get(self.activa) else { return };
+        let (h, cy) = (g.p(23.0), (z.1 + z.3 / 2) as f32);
+        let y = z.1 + (z.3 - h) / 2 + 1;
+        let by = cy + 4.6 * g.s;
+        // A la derecha, dividir la terminal.
+        let mut x = z.0 + z.2 - g.p(6.0) - h;
+        for (i, a) in [(Icono::UnoSobreOtro, Accion::Dividir(false)), (Icono::LadoALado, Accion::Dividir(true))] { g.boton(l, i, (x, y, h, h), 14.0, false, a); x -= h + g.p(2.0); }
+        // Puertos que usan tus proyectos.
+        let np = self.puertos.v.iter().filter(|p| p.proyecto.is_some()).count();
+        let s = if np == 0 { "Puertos".to_string() } else { format!("Puertos  {np}") };
+        let w = g.ancho(&s, 11.5) as i32 + g.p(33.0);
+        x += h - w - g.p(4.0);
+        let en = g.zona((x, y, w, h), Accion::Puertos);
+        if self.puertos.abierto || en { l.redondo(x, y, w, h, 6.0 * g.s, if self.puertos.abierto { t.activo } else { t.sobre }, 255); }
+        g.icono(l, Icono::Enchufe, (x + g.p(13.0)) as f32, cy, 13.0, if np > 0 { t.verde } else { t.tenue });
+        g.txt(l, &s, (x + g.p(24.0)) as f32, by, 11.5, if self.puertos.abierto || en { t.texto } else { t.tenue });
+        let limite = x - g.p(8.0);
+        // Terminales de abajo.
+        let (n, ab) = (p.abajo.as_ref().map(|a| a.ids.len()).unwrap_or(0), p.abajo_act().is_some());
+        let mut x = z.0 + g.p(6.0);
+        let s = if n > 1 { format!("Terminal  {n}") } else { "Terminal".to_string() };
+        let w = g.ancho(&s, 11.5) as i32 + g.p(34.0);
+        let en = g.zona((x, y, w, h), Accion::Abajo);
+        if ab || en { l.redondo(x, y, w, h, 6.0 * g.s, if ab { t.activo } else { t.sobre }, 255); }
+        let c = if ab || en { t.texto } else { t.tenue };
+        g.icono(l, Icono::Terminal, (x + g.p(14.0)) as f32, cy, 13.0, if ab { t.acento } else { c });
+        g.txt(l, &s, (x + g.p(25.0)) as f32, by, 11.5, c);
+        x += w + g.p(4.0);
+        if self.panel().is_some_and(|p| p.propia.is_some()) { return; }
+        // Carpeta: clic para ver sus archivos.
+        let d = self.panel().filter(|p| p.vista.as_ref().is_some_and(|v| v.commit.as_deref() == Some(crate::visor::CAMBIOS))).and_then(|p| p.vista.as_ref()?.ruta.parent().map(|p| p.to_path_buf())).unwrap_or_else(|| self.cwd(self.foco()));
+        if self.repo.0 != d { self.mirar_repo(d.clone()); }
+        let s = d.strip_prefix(home()).map(|r| if r.as_os_str().is_empty() { "~".into() } else { format!("~/{}", r.display()) }).unwrap_or_else(|_| d.display().to_string());
+        let max = ((limite - x) as f32 * 0.45).max(0.0);
+        let w = g.ancho(&s, 11.5).min(max) as i32 + g.p(35.0);
+        if x + w > limite { return; }
+        let en = g.zona((x, y, w, h), Accion::Modo(true));
+        if en { l.redondo(x, y, w, h, 6.0 * g.s, t.sobre, 255); }
+        g.icono(l, Icono::Carpeta, (x + g.p(14.0)) as f32, cy, 12.5, t.tenue);
+        g.txt_max(l, &s, (x + g.p(25.0)) as f32, by, 11.5, max + 1.0, if en { t.texto } else { t.tenue });
+        x += w + g.p(4.0);
+        // Rama y cambios: clic para verlos todos.
+        let Some(r) = self.repo.1.clone() else { return };
+        let mut partes = vec![(r.rama.clone(), t.tenue)];
+        if r.subir > 0 { partes.push((format!("↑{}", r.subir), t.acento)); }
+        if r.bajar > 0 { partes.push((format!("↓{}", r.bajar), t.ambar)); }
+        if r.mas > 0 { partes.push((format!("+{}", miles(r.mas as u64)), t.verde)); }
+        if r.menos > 0 { partes.push((format!("−{}", miles(r.menos as u64)), t.rojo)); }
+        if r.nuevos > 0 { partes.push((format!("{} {}", r.nuevos, if r.nuevos == 1 { "nuevo" } else { "nuevos" }), t.apagado)); }
+        let w = partes.iter().map(|p| g.ancho(&p.0, 11.5) + 8.0 * g.s).sum::<f32>() as i32 + g.p(26.0);
+        if x + w > limite { return; }
+        let en = g.zona((x, y, w, h), Accion::VerCambios);
+        if en { l.redondo(x, y, w, h, 6.0 * g.s, t.sobre, 255); }
+        g.icono(l, Icono::Rama, (x + g.p(14.0)) as f32, cy, 12.5, t.tenue);
+        let mut tx = (x + g.p(25.0)) as f32;
+        for (i, (s, c)) in partes.iter().enumerate() { g.txt(l, s, tx, by, 11.5, if en && i == 0 { t.texto } else { *c }); tx += g.ancho(s, 11.5) + 8.0 * g.s; }
+    }
+
+    /// Cabecera, lista y borde del panel de terminales de abajo.
+    fn pintar_abajo(&mut self, l: &mut Lienzo, g: &mut Grafico, b: Rect, hc: i32, lista: i32) {
+        let t = g.t;
+        let Some(a) = self.pestanas.get(self.activa).and_then(|p| p.abajo.as_ref()) else { return };
+        let (ids, act) = (a.ids.clone(), a.act);
+        g.zona((b.0, b.1, b.2, hc), Accion::Nada);
+        l.rect(b.0, b.1, b.2, hc, t.barra);
+        l.rect(b.0, b.1 + hc - 1, b.2, 1, t.linea);
+        let cy = (b.1 + hc / 2) as f32;
+        g.icono(l, Icono::Terminal, (b.0 + g.p(18.0)) as f32, cy, 13.0, t.tenue);
+        let q = g.p(22.0);
+        let mut x = b.0 + b.2 - q - g.p(8.0);
+        for (i, a) in [(Icono::Abajo, Accion::Abajo), (Icono::Mas, Accion::AbajoNueva)] { g.boton(l, i, (x, b.1 + (hc - q) / 2, q, q), 12.0, false, a); x -= q + g.p(2.0); }
+        let carpeta = |s: &Self, id: u32| { let c = s.cwd(id); c.strip_prefix(home()).map(|r| if r.as_os_str().is_empty() { "~".into() } else { format!("~/{}", r.display()) }).unwrap_or_else(|_| c.display().to_string()) };
+        let s = carpeta(self, ids[act]);
+        g.txt_max(l, &s, (b.0 + g.p(31.0)) as f32, cy + 4.0 * g.s, 12.0, (x - b.0 - g.p(40.0)) as f32, t.tenue);
+        if lista > 0 {
+            let (lx, ly) = (b.0 + b.2 - lista, b.1 + hc);
+            let clip = l.recortar(lx, ly, lista, b.3 - hc);
+            l.rect(lx, ly, lista, b.3 - hc, t.barra);
+            l.rect(lx, ly, 1, b.3 - hc, t.linea);
+            g.zona((lx, ly, lista, b.3 - hc), Accion::Nada);
+            let hf = g.p(26.0);
+            // Si no caben todas, la lista acompaña a la elegida.
+            let caben = (((b.3 - hc - g.p(8.0)) / hf).max(1)) as usize;
+            let ini = (act + 1).saturating_sub(caben);
+            for (k, id) in ids.iter().enumerate().skip(ini).take(caben) {
+                let r = (lx + g.p(5.0), ly + g.p(4.0) + (k - ini) as i32 * hf, lista - g.p(10.0), hf);
+                let en = g.zona(r, Accion::AbajoIr(k));
+                if k == act || en { l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if k == act { t.activo } else { t.sobre }, 255); }
+                let c = (r.1 + hf / 2) as f32;
+                let p = self.paneles.get(id);
+                match p.and_then(|p| p.agente.as_ref()) {
+                    Some(v) => { let a = &AGENTES[v.agente as usize]; g.icono(l, a.icono, (r.0 + g.p(13.0)) as f32, c, 12.0, a.color); }
+                    // Punto verde: hay algo corriendo ahí.
+                    None => { g.icono(l, Icono::Terminal, (r.0 + g.p(13.0)) as f32, c, 12.0, t.tenue); if p.and_then(|p| p.viva.as_ref()).is_some_and(|v| v.comun.estado.lock().fase == Fase::Corriendo) { l.circulo((r.0 + g.p(19.0)) as f32, c - 5.0 * g.s, 2.6 * g.s, t.verde); } }
+                }
+                let s = self.titulo(*id);
+                g.txt_max(l, &s, (r.0 + g.p(26.0)) as f32, c + 4.0 * g.s, 11.5, (r.2 - g.p(if en { 50.0 } else { 32.0 })) as f32, if k == act { t.texto } else { t.tenue });
+                if en { let q = g.p(18.0); g.boton(l, Icono::Cerrar, (r.0 + r.2 - q - g.p(3.0), r.1 + (hf - q) / 2, q, q), 10.0, false, Accion::AbajoCerrar(k)); }
+            }
+            l.clip = clip;
+        }
+        let k = g.p(3.0);
+        let en = g.zona((b.0, b.1 - 1 - k, b.2, 2 * k + 1), Accion::BordeAbajo);
+        l.rect(b.0, b.1 - 1, b.2, 1, if en { t.acento } else { t.linea });
+    }
+
+    // ── Pestañas ──────────────────────────────────────────────────────────────
+    fn pintar_pestanas(&mut self, l: &mut Lienzo, g: &mut Grafico, bx: i32, alto: i32) {
+        let t = g.t;
+        l.rect(bx, 0, l.w - bx, alto, t.barra);
+        g.zona((bx, 0, l.w - bx, alto), Accion::Mover);
+        let lado = g.p(26.0);
+        let ty = (alto - lado) / 2;
+        // Botones de la ventana, a la derecha.
+        let mut x = l.w - g.p(6.0) - lado;
+        for (i, a) in [(Icono::Cerrar, Accion::Salir), (Icono::Maximizar, Accion::Maximizar), (Icono::Minimizar, Accion::Minimizar)] {
+            g.boton(l, i, (x, ty, lado, lado), 14.0, false, a);
+            x -= lado + g.p(2.0);
+        }
+        x -= g.p(8.0);
+        g.boton(l, Icono::Campana, (x, ty, lado, lado), 16.0, self.notas.abierta, Accion::Campana);
+        let n = self.notas.sin_leer();
+        if n > 0 {
+            let s = if n > 9 { "9+".into() } else { n.to_string() };
+            let (a, h) = (g.p(if n > 9 { 17.0 } else { 13.0 }), g.p(13.0));
+            let q = (x + lado - a + g.p(2.0), ty - g.p(1.0));
+            l.redondo(q.0, q.1, a, h, h as f32 / 2.0, t.acento, 255);
+            let w = g.fuentes.ancho(UI_B, 9.0 * g.s, &s);
+            g.txt_b(l, &s, q.0 as f32 + (a as f32 - w) / 2.0, q.1 as f32 + 9.7 * g.s, 9.0, t.fondo);
+        }
+        x -= lado + g.p(2.0);
+        g.boton(l, Icono::Ajustes, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Ajustes)), Accion::VerAjustes);
+        x -= lado + g.p(2.0);
+        g.boton(l, Icono::Pulso, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Uso)), Accion::Uso);
+        let fin = x - g.p(8.0);
+        let mut x = bx;
+        g.boton(l, Icono::Barra, (x + g.p(8.0), ty, lado, lado), 16.0, false, Accion::AlternarBarra);
+        x += lado + g.p(16.0);
+        // Un grupo plegado solo enseña la pestaña que estás usando.
+        let grupo = |i: usize| self.pestanas[i].grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g));
+        let ver: Vec<usize> = (0..self.pestanas.len()).filter(|i| *i == self.activa || !grupo(*i).is_some_and(|g| g.plegado)).collect();
+        let nombre_g = |s: &Self, gr: &Grupo| {
+            if let Some((Renombre::Grupo(q), t)) = &s.renombra { if *q == gr.id { return format!("{t}▏"); } }
+            let n = s.pestanas.iter().filter(|p| p.grupo == Some(gr.id)).count();
+            if gr.plegado { format!("{} {n}", gr.nombre).trim().to_string() } else { gr.nombre.clone() }
+        };
+        let mut fichas = 0;
+        for gr in &self.grupos { fichas += g.ancho(&nombre_g(self, gr), 11.5) as i32 + g.p(30.0); }
+        let an = ((fin - x - lado - g.p(8.0) - fichas) / ver.len().max(1) as i32).clamp(g.p(40.0), g.p(210.0));
+        let mut act_x = None;
+        let mut previo = None;
+        for i in 0..self.pestanas.len() {
+            if x + g.p(30.0) > fin { break; }
+            let gr = grupo(i).cloned();
+            let color = gr.as_ref().map(crate::proyectos::color_grupo);
+            if let (Some(q), Some(c)) = (&gr, color) {
+                if previo != Some(q.id) {
+                    let s = nombre_g(self, q);
+                    let hc = g.p(20.0);
+                    let w = (g.ancho(&s, 11.5) as i32 + g.p(16.0)).max(g.p(14.0));
+                    let r = (x + g.p(7.0), (alto - hc) / 2, w, hc);
+                    let en = g.zona((x, 0, w + g.p(14.0), alto), Accion::Grupo(q.id));
+                    l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if en { mezclar(c, 0xffffff, 40) } else { c }, 255);
+                    g.fuentes.texto(l, UI_B, 11.5 * g.s, &s, (r.0 + g.p(8.0)) as f32, alto as f32 / 2.0 + 4.0 * g.s, contraste(c));
+                    x += w + g.p(14.0);
+                }
+            }
+            previo = gr.as_ref().map(|q| q.id);
+            if !ver.contains(&i) { continue; }
+            if x + g.p(30.0) > fin { break; }
+            let r = (x, 0, an, alto);
+            let en = g.zona(r, Accion::Pestana(i));
+            let act = i == self.activa;
+            if act { l.rect(x, 0, an, alto, t.fondo); act_x = Some(x); } else if en { l.rect(x, 0, an, alto, t.sobre); }
+            l.rect(x + an - 1, if act { 0 } else { g.p(10.0) }, 1, if act { alto } else { alto - g.p(20.0) }, t.linea);
+            if let Some(c) = color { l.rect(x, 1, an - 1, g.p(2.0).max(1), if act { c } else { mezclar(t.barra, c, 130) }); }
+            let foco = self.pestanas[i].foco;
+            let p = self.paneles.get(&self.pestanas[i].principal());
+            let ag = p.and_then(|p| p.agente.as_ref().map(|v| (v.agente, v.sit)).or(p.sesion.as_ref().filter(|_| p.viva.is_none()).map(|s| (s.0, Situacion::Listo))));
+            let sin_ver = { let v = self.pestanas[i].todas(); v.iter().any(|h| self.paneles.get(h).is_some_and(|p| p.sin_ver)) };
+            let (cx, cy) = ((x + g.p(18.0)) as f32, alto as f32 / 2.0);
+            match ag {
+                Some((a, s)) => { let a = &AGENTES[a as usize]; g.icono(l, a.icono, cx, cy, 14.0, a.color); punto_estado(l, g, cx + 7.0 * g.s, cy - 6.0 * g.s, s, if act { t.fondo } else { t.barra }); }
+                None => g.icono(l, if let Some(q) = p.and_then(|p| p.propia) { if q == Propia::Uso { Icono::Pulso } else { Icono::Ajustes } } else if p.is_some_and(|p| p.vista.as_ref().is_some_and(|v| v.sucio())) { Icono::Lapiz } else if p.is_some_and(|p| p.vista.is_some()) { Icono::Archivo } else { Icono::Terminal }, cx, cy, 14.0, if act { t.tenue } else { t.apagado }),
+            }
+            let cerrar = (en || act) && an > g.p(70.0);
+            let max = (an - g.p(if cerrar { 58.0 } else { 40.0 })) as f32;
+            let (tx, by) = ((x + g.p(31.0)) as f32, cy + 4.0 * g.s);
+            match &self.renombra {
+                Some((Renombre::Pestana(f), s)) if *f == foco => {
+                    l.redondo(x + g.p(27.0), (cy - 10.0 * g.s) as i32, max as i32 + g.p(6.0), g.p(20.0), 4.0 * g.s, t.sobre, 255);
+                    l.borde(x + g.p(27.0), (cy - 10.0 * g.s) as i32, max as i32 + g.p(6.0), g.p(20.0), 4.0 * g.s, t.acento, 255);
+                    g.txt_max(l, &format!("{s}▏"), tx, by, 12.0, max, t.texto);
+                }
+                _ => { let s = self.titulo_pestana(i); g.txt_max(l, &s, tx, by, 12.0, max, if act || sin_ver { t.texto } else { t.tenue }); }
+            }
+            if cerrar { let q = g.p(18.0); g.boton(l, Icono::Cerrar, (x + an - q - g.p(6.0), (alto - q) / 2, q, q), 11.0, false, Accion::CerrarPestana(i)); }
+            x += an;
+        }
+        g.boton(l, Icono::Mas, (x + g.p(6.0), ty, lado, lado), 15.0, false, Accion::NuevaPestana);
+        g.boton(l, Icono::Abajo, (x + g.p(6.0) + lado, ty, g.p(18.0), lado), 10.0, false, Accion::MenuNueva);
+        // La línea inferior se corta bajo la pestaña activa.
+        l.rect(bx, alto - 1, l.w - bx, 1, t.linea);
+        if let Some(x) = act_x { l.rect(x, alto - 1, an - 1, 1, t.fondo); }
+    }
+
+    // ── Barra izquierda ───────────────────────────────────────────────────────
+    fn pintar_barra(&mut self, l: &mut Lienzo, g: &mut Grafico, bw: i32, alto: i32) {
+        let t = g.t;
+        let h = l.h;
+        l.rect(0, alto, bw, h - alto, t.barra);
+        g.zona((0, alto, bw, h - alto), Accion::Nada);
+        l.rect(bw - 1, alto, 1, h - alto, t.linea);
+        // Archivos, sesiones y buscar; a la derecha, esconder la barra.
+        let (m, lado, hc) = (g.p(8.0), g.p(26.0), g.p(38.0));
+        let y = alto + (hc - lado) / 2;
+        g.boton(l, Icono::Carpeta, (m, y, lado, lado), 16.0, self.modo_archivos, Accion::Modo(true));
+        g.boton(l, Icono::Chat, (m + lado + g.p(4.0), y, lado, lado), 16.0, !self.modo_archivos, Accion::Modo(false));
+        g.boton(l, Icono::Buscar, (m + 2 * (lado + g.p(4.0)), y, lado, lado), 15.0, false, Accion::Paleta);
+        g.boton(l, Icono::Cerrar, (bw - m - lado, y, lado, lado), 13.0, false, Accion::AlternarBarra);
+        if self.modo_archivos { self.pintar_arbol(l, g, bw, alto + hc); } else { self.pintar_agentes(l, g, bw, alto + hc); }
+        let k = g.p(3.0);
+        if g.zona((bw - k, alto, 2 * k, h - alto), Accion::AnchoBarra) { l.rect(bw - 1, alto, 1, h - alto, t.acento); }
+    }
+
+    fn pintar_agentes(&mut self, l: &mut Lienzo, g: &mut Grafico, bw: i32, alto: i32) {
+        let t = g.t;
+        let m = g.p(10.0);
+        let an = bw - 2 * m;
+        let mut y = alto + g.p(4.0);
+        let hb = g.p(30.0);
+        let base = |y: i32, h: i32, g: &Grafico| (y + h / 2) as f32 + 4.2 * g.s;
+        // Nueva sesión; a la derecha, los demás agentes instalados.
+        l.redondo(m, y, an, hb, 7.0 * g.s, t.sobre, 255);
+        let en = g.zona((m, y, an, hb), Accion::NuevaSesion(0));
+        if en { l.redondo(m, y, an, hb, 7.0 * g.s, t.activo, 255); }
+        g.icono(l, Icono::Mas, (m + g.p(15.0)) as f32, (y + hb / 2) as f32, 14.0, t.texto);
+        g.txt(l, "Nueva sesión", (m + g.p(29.0)) as f32, base(y, hb, g), 12.5, t.texto);
+        let mut x = m + an - g.p(3.0);
+        for a in self.instalados.iter().rev().copied() {
+            let q = g.p(24.0);
+            x -= q;
+            if x < m + g.p(112.0) { break; }
+            let rr = (x, y + (hb - q) / 2, q, q);
+            if g.zona(rr, Accion::NuevaSesion(a)) { l.redondo(rr.0, rr.1, q, q, 5.0 * g.s, mezclar(t.activo, t.texto, 24), 255); }
+            let d = &AGENTES[a as usize];
+            g.icono(l, d.icono, (x + q / 2) as f32, (y + hb / 2) as f32, 13.5, d.color);
+        }
+        y += hb + g.p(6.0);
+        // Buscador
+        g.zona((m, y, an, hb), Accion::Buscador);
+        let foco = self.campo == Campo::Barra;
+        l.redondo(m, y, an, hb, 7.0 * g.s, t.fondo, 255);
+        l.borde(m, y, an, hb, 7.0 * g.s, if foco { t.acento } else { t.linea }, 255);
+        g.icono(l, Icono::Buscar, (m + g.p(15.0)) as f32, (y + hb / 2) as f32, 13.0, t.tenue);
+        let bx = (m + g.p(29.0)) as f32;
+        if self.buscador.is_empty() && !foco { g.txt(l, if self.historial { "Buscar en el historial" } else { "Buscar sesiones" }, bx, base(y, hb, g), 12.5, t.apagado); }
+        else {
+            let q = self.buscador.clone();
+            let fin = g.ancho(&q, 12.5).min((an - g.p(42.0)) as f32);
+            g.txt_max(l, &q, bx, base(y, hb, g), 12.5, (an - g.p(40.0)) as f32, t.texto);
+            if foco { l.rect((bx + fin + 1.0) as i32, y + g.p(8.0), g.p(1.0).max(1), hb - g.p(16.0), t.acento); }
+        }
+        y += hb + g.p(8.0);
+
+        // Pie: el historial completo.
+        let hp = g.p(PIE);
+        let pie = l.h - hp;
+        let hy = l.h - hp;
+        l.rect(0, hy, bw - 1, 1, t.linea);
+        let en = g.zona((0, hy, bw, hp), Accion::Historial);
+        if en || self.historial { l.rect(0, hy + 1, bw - 1, hp, t.sobre); }
+        g.icono(l, if self.historial { Icono::Volver } else { Icono::Historial }, (m + g.p(9.0)) as f32, (hy + hp / 2) as f32, 14.0, t.tenue);
+        g.txt(l, if self.historial { "Volver a los activos" } else { "Todo el historial" }, (m + g.p(24.0)) as f32, base(hy, hp, g), 12.0, t.tenue);
+        if !self.historial { let n = self.indice.sesiones.len().to_string(); g.der(l, &n, (bw - m - g.p(4.0)) as f32, base(hy, hp, g), 11.5, t.apagado); }
+
+        if self.historial { self.pintar_historial(l, g, bw, y, pie); return; }
+
+        struct Fila { marca: Option<(String, u32)>, proy: String, id: u32, ag: u8, nom: String, det: String, sit: Situacion, desde: u64, fuera: bool }
+        let mut v: Vec<Fila> = vec![];
+        for p in &self.pestanas {
+            let hs = p.todas();
+            for id in hs {
+                if let Some(a) = self.paneles.get(&id).and_then(|p| p.agente.as_ref()) {
+                    v.push(Fila { marca: p.grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g)).filter(|g| !g.carpetas.is_empty()).map(|g| (g.nombre.clone(), crate::proyectos::color_grupo(g))).or_else(|| self.proyecto_de(&self.cwd(id))), proy: corta(&self.cwd(id)), id, ag: a.agente, nom: if a.nombre.is_empty() { AGENTES[a.agente as usize].nombre.into() } else { a.nombre.clone() }, det: a.detalle.clone(), sit: a.sit, desde: a.desde, fuera: false });
+                }
+            }
+        }
+        // Lo de fuera de esta ventana, solo si es de la carpeta donde estás. Al buscar se ve todo.
+        let aqui = self.cwd(self.foco());
+        let todo = !self.buscador.is_empty() || aqui == home();
+        for f in self.externos.iter().filter(|f| todo || std::path::Path::new(&f.cwd).starts_with(&aqui)) {
+            let sit = match f.status.as_deref() { Some("busy" | "shell") => Situacion::Trabajando, Some("idle") | None => Situacion::Listo, _ => Situacion::Espera };
+            v.push(Fila { marca: self.proyecto_de(std::path::Path::new(&f.cwd)), proy: corta(std::path::Path::new(&f.cwd)), id: 0, ag: 0, nom: f.name.clone().unwrap_or_else(|| "Claude Code".into()), det: String::new(), sit, desde: f.status_updated_at.unwrap_or(0), fuera: true });
+        }
+        let q = self.buscador.to_lowercase();
+        v.retain(|f| q.is_empty() || f.nom.to_lowercase().contains(&q) || f.proy.to_lowercase().contains(&q));
+        // Lo que pide atención va primero; dentro de cada grupo, lo más reciente.
+        let grupo = |f: &Fila| match (f.fuera, f.sit) { (true, _) => 3, (_, Situacion::Espera) => 0, (_, Situacion::Trabajando) => 1, _ => 2 };
+        v.sort_by_key(|f| (grupo(f), std::cmp::Reverse(f.desde)));
+        let clip = l.recortar(0, y, bw - 1, pie - y);
+        let ini = y;
+        y -= self.desliza as i32;
+        let foco = self.foco();
+        let hi = g.p(46.0);
+        let der = (bw - m - g.p(3.0)) as f32;
+        let tx = (m + g.p(31.0)) as f32;
+        let cabeza = |l: &mut Lienzo, g: &mut Grafico, y: &mut i32, s: &str, n: usize, c: u32| {
+            *y += g.p(6.0);
+            let w = g.txt_b(l, s, (m + g.p(2.0)) as f32, (*y + g.p(16.0)) as f32, 11.0, c);
+            if n > 0 { g.txt(l, &n.to_string(), w + 7.0 * g.s, (*y + g.p(16.0)) as f32, 11.0, t.apagado); }
+            *y += g.p(25.0);
+        };
+        let (c0, c1) = (g.p(5.0), bw - g.p(11.0));
+        let caja = |y: i32| (c0, y, c1, hi);
+        for (k, (nombre, color)) in [("Te esperan", t.ambar), ("Trabajando", t.texto), ("Listos", t.tenue), ("En otras ventanas", t.tenue)].into_iter().enumerate() {
+            let n = v.iter().filter(|f| grupo(f) == k).count();
+            if n == 0 { continue; }
+            cabeza(l, g, &mut y, nombre, n, color);
+            for f in v.iter().filter(|f| grupo(f) == k) {
+                let r = caja(y);
+                let vis = y + hi > ini && y < pie;
+                let en = vis && !f.fuera && g.zona((r.0, y.max(ini), r.2, (y + hi).min(pie) - y.max(ini)), Accion::IrPanel(f.id));
+                if !f.fuera && f.id == foco { l.redondo(r.0, r.1, r.2, r.3, 8.0 * g.s, t.activo, 255); } else if en { l.redondo(r.0, r.1, r.2, r.3, 8.0 * g.s, t.sobre, 255); }
+                let d = &AGENTES[f.ag as usize];
+                let (cx, cy) = ((m + g.p(12.0)) as f32, (y + hi / 2) as f32);
+                g.icono(l, d.icono, cx, cy, 17.0, if f.fuera { mezclar(t.barra, d.color, 150) } else { d.color });
+                punto_estado(l, g, cx + 8.0 * g.s, cy - 7.5 * g.s, f.sit, if !f.fuera && f.id == foco { t.activo } else { t.barra });
+                let w = g.reloj(l, f.desde, der, (y + g.p(19.0)) as f32, 10.5, t.apagado);
+                g.txt_max(l, &f.nom, tx, (y + g.p(19.0)) as f32, 13.0, der - tx - w - 8.0 * g.s, if f.fuera { mezclar(t.barra, t.texto, 190) } else { t.texto });
+                // Segunda línea: el proyecto y qué está pasando.
+                let que = match f.sit { Situacion::Trabajando if !f.det.is_empty() => f.det.clone(), Situacion::Trabajando if f.fuera => "trabajando".into(), Situacion::Espera if f.fuera => "te espera".into(), _ => String::new() };
+                let by = (y + g.p(35.0)) as f32;
+                let mitad = if que.is_empty() { der - tx } else { (der - tx) * 0.5 };
+                let (s, c) = match &f.marca { Some((n, c)) => { marca(l, g, y, hi, *c); (n, mezclar(*c, t.texto, 40)) } None => (&f.proy, t.tenue) };
+                let w = g.ancho(s, 11.0).min(mitad);
+                g.txt_max(l, s, tx, by, 11.0, mitad, c);
+                // Dentro de un proyecto, en qué carpeta trabaja.
+                let que = if f.marca.as_ref().is_some_and(|m| m.0 != f.proy) && que.is_empty() { f.proy.clone() } else { que };
+                if !que.is_empty() { g.txt_max(l, &format!("·  {que}"), tx + w + 5.0 * g.s, by, 11.0, der - tx - w - 5.0 * g.s, if f.sit == Situacion::Espera { t.ambar } else { t.apagado }); }
+                y += hi + g.p(1.0);
+            }
+        }
+        // Lo último que cerraste, para retomarlo con un clic.
+        let abiertas: Vec<&str> = self.paneles.values().filter_map(|p| p.agente.as_ref()?.sesion.as_deref()).collect();
+        let rec: Vec<&Sesion> = self.historial_visible().into_iter().filter(|s| (todo || s.cwd.starts_with(&aqui)) && !self.indice.fuera.contains(&s.id) && !abiertas.contains(&s.id.as_str())).take(if q.is_empty() { 6 } else { 20 }).collect();
+        if !rec.is_empty() {
+            let s = if todo { "Recientes".into() } else { format!("Recientes en {}", corta(&aqui)) };
+            cabeza(l, g, &mut y, &s, 0, t.tenue);
+            for s in &rec {
+                let r = caja(y);
+                let vis = y + hi > ini && y < pie;
+                if vis && g.zona((r.0, y.max(ini), r.2, (y + hi).min(pie) - y.max(ini)), Accion::Retomar(s.id.clone())) { l.redondo(r.0, r.1, r.2, r.3, 8.0 * g.s, t.sobre, 255); }
+                let d = &AGENTES[s.agente as usize];
+                g.icono(l, d.icono, (m + g.p(12.0)) as f32, (y + hi / 2) as f32, 15.0, mezclar(t.barra, d.color, 110));
+                let w = g.reloj(l, s.t, der, (y + g.p(19.0)) as f32, 10.5, t.apagado);
+                g.txt_max(l, &s.titulo, tx, (y + g.p(19.0)) as f32, 12.5, der - tx - w - 8.0 * g.s, mezclar(t.barra, t.texto, 175));
+                match self.proyecto_de(&s.cwd) {
+                    Some((n, c)) => { marca(l, g, y, hi, mezclar(t.barra, c, 150)); let a = g.txt(l, &n, tx, (y + g.p(35.0)) as f32, 11.0, mezclar(t.barra, c, 190)); g.txt_max(l, &format!("·  {}", corta(&s.cwd)), a + 5.0 * g.s, (y + g.p(35.0)) as f32, 11.0, der - a - 5.0 * g.s, t.apagado); }
+                    None => g.txt_max(l, &corta(&s.cwd), tx, (y + g.p(35.0)) as f32, 11.0, der - tx, t.apagado),
+                }
+                y += hi + g.p(1.0);
+            }
+        }
+        if v.is_empty() && rec.is_empty() { g.txt(l, if q.is_empty() { "Aún no hay sesiones en esta carpeta" } else { "Sin resultados" }, (m + g.p(2.0)) as f32, (y + g.p(20.0)) as f32, 12.0, t.tenue); }
+        g.max_desliza = ((y + g.p(8.0) + self.desliza as i32 - pie).max(0)) as f32;
+        l.clip = clip;
+    }
+
+    fn pintar_historial(&mut self, l: &mut Lienzo, g: &mut Grafico, bw: i32, ini: i32, fin: i32) {
+        let t = g.t;
+        let (m, hi) = (g.p(10.0), g.p(40.0));
+        let clip = l.recortar(0, ini, bw - 1, fin - ini);
+        let v = self.historial_visible();
+        g.max_desliza = ((v.len() as i32 * hi - (fin - ini)).max(0)) as f32;
+        let des = self.desliza.min(g.max_desliza) as i32;
+        for (i, s) in v.iter().enumerate().skip((des / hi) as usize).take(((fin - ini) / hi + 2) as usize) {
+            let y = ini + i as i32 * hi - des;
+            let r = (g.p(5.0), y, bw - g.p(11.0), hi);
+            let fuera = self.indice.fuera.contains(&s.id) && !self.paneles.values().any(|p| p.agente.as_ref().is_some_and(|a| a.sesion.as_deref() == Some(&s.id)));
+            let en = g.zona((r.0, y.max(ini), r.2, (y + hi).min(fin) - y.max(ini)), if fuera { Accion::Nada } else { Accion::Retomar(s.id.clone()) });
+            if en && !fuera { l.redondo(r.0, r.1, r.2, r.3, 7.0 * g.s, t.sobre, 255); }
+            let d = &AGENTES[s.agente as usize];
+            g.icono(l, d.icono, (m + g.p(8.0)) as f32, (y + g.p(14.0)) as f32, 13.0, mezclar(t.barra, d.color, 200));
+            let tx = (m + g.p(24.0)) as f32;
+            let w = g.reloj(l, s.t, (bw - m - g.p(3.0)) as f32, (y + g.p(17.0)) as f32, 10.5, t.apagado);
+            g.txt_max(l, &s.titulo, tx, (y + g.p(17.0)) as f32, 12.0, (bw - m) as f32 - tx - w - 10.0 * g.s, t.texto);
+            let p = if fuera { "Abierta en otra ventana".into() } else { corta(&s.cwd) };
+            g.txt_max(l, &p, tx, (y + g.p(32.0)) as f32, 10.5, (bw - m) as f32 - tx, if fuera { t.ambar } else { t.apagado });
+        }
+        if v.is_empty() { g.txt(l, "Sin resultados", (m + g.p(2.0)) as f32, (ini + g.p(20.0)) as f32, 12.0, t.tenue); }
+        l.clip = clip;
+    }
+
+    fn pintar_arbol(&mut self, l: &mut Lienzo, g: &mut Grafico, bw: i32, alto: i32) {
+        // Siempre la carpeta de la terminal activa, también después de un «cd».
+        self.situar_arbol(false);
+        let t = g.t;
+        let m = g.p(10.0);
+        let ini = alto + g.p(2.0);
+        let clip = l.recortar(0, ini, bw - 1, l.h - ini);
+        let hf = g.p(23.0);
+        g.max_desliza = ((self.arbol.filas.len() as i32 * hf - (l.h - ini) + g.p(8.0)).max(0)) as f32;
+        let des = self.desliza.min(g.max_desliza) as i32;
+        for (i, f) in self.arbol.filas.iter().enumerate().skip((des / hf) as usize).take(((l.h - ini) / hf + 2) as usize) {
+            let y = ini + i as i32 * hf - des;
+            let en = g.zona((g.p(5.0), y.max(ini), bw - g.p(11.0), y + hf - y.max(ini)), Accion::Arbol(f.ruta.clone(), f.dir));
+            let abierto = !f.dir && self.panel().and_then(|p| p.vista.as_ref()).is_some_and(|v| v.ruta == f.ruta);
+            if en || abierto { l.redondo(g.p(5.0), y, bw - g.p(11.0), hf, 5.0 * g.s, if abierto { t.activo } else { t.sobre }, 255); }
+            let x = m + g.p(f.prof as f32 * 12.0);
+            let cy = (y + hf / 2) as f32;
+            let oculto = f.nombre.starts_with('.');
+            if f.dir { g.icono(l, if self.arbol.abierto(&f.ruta) { Icono::Abajo } else { Icono::Derecha }, (x + g.p(4.0)) as f32, cy, 10.0, t.apagado); }
+            g.icono(l, if f.dir { Icono::Carpeta } else { Icono::Archivo }, (x + g.p(18.0)) as f32, cy, 13.0, if f.dir { mezclar(t.barra, t.acento, if oculto { 120 } else { 210 }) } else { t.apagado });
+            let tx = (x + g.p(30.0)) as f32;
+            if f.prof == 0 { g.fuentes.texto_max(l, UI_B, 12.5 * g.s, &f.nombre, tx, cy + 4.2 * g.s, (bw - g.p(10.0)) as f32 - tx, t.texto); continue; }
+            g.txt_max(l, &f.nombre, tx, cy + 4.0 * g.s, 12.0, (bw - g.p(10.0)) as f32 - tx, if oculto { t.apagado } else if f.dir { t.texto } else { mezclar(t.barra, t.texto, 205) });
+        }
+        if self.arbol.filas.is_empty() { g.txt(l, "Carpeta vacía", (m + g.p(2.0)) as f32, (ini + g.p(16.0)) as f32, 12.0, t.apagado); }
+        l.clip = clip;
+    }
+
+    // ── Terminal ──────────────────────────────────────────────────────────────
+    fn pintar_panel(&mut self, l: &mut Lienzo, g: &mut Grafico, id: u32, r: Rect, foco: bool) {
+        let t = g.t;
+        let Some(p) = self.paneles.get(&id) else { return };
+        let Some(v) = &p.viva else {
+            if let Some(e) = &p.error { g.txt(l, e, (r.0 + g.pad.0) as f32, (r.1 + g.p(24.0)) as f32, 13.0, t.rojo); }
+            return;
+        };
+        if !g.parcial { v.comun.sucio.store(false, Relaxed); }
+        let mut term = v.term.lock();
+        // Al dibujar todo, lo que la terminal tenía apuntado como cambiado ya queda al día.
+        if !g.parcial { let _ = term.damage(); term.reset_damage(); }
+        let e = v.comun.estado.lock();
+        let c = term.renderable_content();
+        let (cw, ch, cb) = g.celda;
+        let (ox, oy) = (r.0 + g.pad.0, r.1 + g.pad.1);
+        let (cols, filas) = (term.columns(), term.screen_lines());
+        let off = c.display_offset as i32;
+        let alterna = c.mode.contains(TermMode::ALT_SCREEN);
+        let rejilla = term.grid();
+        let col = |x: Color, tenue: bool| -> u32 {
+            let v = match x {
+                Color::Spec(c) => (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32,
+                Color::Indexed(i) => c.colors[i as usize].map(|c| (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32).unwrap_or_else(|| t.indexado(i)),
+                Color::Named(n) => match c.colors[n].map(|c| (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32) {
+                    Some(v) => v,
+                    None => match n {
+                        NamedColor::Foreground | NamedColor::BrightForeground => t.texto,
+                        NamedColor::Background => t.fondo,
+                        NamedColor::Cursor => t.acento,
+                        NamedColor::DimForeground => mezclar(t.fondo, t.texto, 160),
+                        n if (n as usize) < 16 => t.base[n as usize],
+                        n => mezclar(t.fondo, t.base[(n as usize - NamedColor::DimBlack as usize) & 7], 160),
+                    },
+                },
+            };
+            if tenue { mezclar(t.fondo, v, 150) } else { v }
+        };
+
+        // Bloques visibles: (id, y inicial, y final, fila de la cabecera)
+        let mut bl: Vec<(u32, i32, i32, Option<i32>)> = vec![];
+        if !alterna {
+            if let Some(n) = terminal::bloque_en(&term, Line(-off)) { bl.push((n, r.1, r.1 + r.3, None)); }
+            for f in 0..filas as i32 {
+                if let Some((b'p', n)) = terminal::marca_fila(&term, Line(f - off)) {
+                    let y = oy + f * ch;
+                    match bl.last_mut() {
+                        Some(u) if u.0 == n => { if u.3.is_none() && (f == 0 || !matches!(terminal::marca_fila(&term, Line(f - off - 1)), Some((_, m)) if m == n)) { u.3 = Some(y); } }
+                        u => { let corte = y - ch / 2; if let Some(u) = u { u.2 = corte; } bl.push((n, corte, r.1 + r.3, Some(y))); }
+                    }
+                }
+            }
+        }
+        let info = |n: u32| e.bloques.iter().rev().find(|b| b.id == n);
+        for (i, &(n, y0, y1, _)) in bl.iter().enumerate() {
+            let falla = info(n).is_some_and(|b| b.dur.is_some() && b.salida != 0 && b.salida != 130);
+            if p.bloque == Some(n) { l.rect_a(r.0, y0, r.2, y1 - y0, t.acento, 38); l.rect(r.0, y0, g.p(3.0), y1 - y0, t.acento); }
+            else if falla { l.rect_a(r.0, y0, r.2, y1 - y0, t.rojo, 14); l.rect(r.0, y0, g.p(2.0), y1 - y0, t.rojo); }
+            if i > 0 || y0 > r.1 { l.rect(r.0, y0, r.2, 1, t.linea); }
+        }
+
+        // Celdas: primero los fondos y luego la tinta, para que ningún glifo quede cortado.
+        let sel_c = mezclar(t.fondo, t.acento, 92);
+        for f in 0..filas as i32 {
+            let ln = Line(f - off);
+            let fila = &rejilla[ln];
+            let y = oy + f * ch;
+            if y + 2 * ch <= l.clip.1 || y - ch >= l.clip.3 { continue; }
+            let mut q = 0;
+            while q < cols {
+                let cel = &fila[Column(q)];
+                let inv = cel.flags.contains(Flags::INVERSE);
+                let sel = c.selection.is_some_and(|s| s.contains(Point::new(ln, Column(q))));
+                let fondo = if sel { Some(sel_c) } else if inv { Some(col(cel.fg, false)) } else if cel.bg != Color::Named(NamedColor::Background) { Some(col(cel.bg, false)) } else { None };
+                if let Some(b) = fondo { l.rect(ox + q as i32 * cw, y, cw, ch, b); }
+                q += 1;
+            }
+            let mut salta = usize::MAX;
+            for q in 0..cols {
+                if q == salta { continue; }
+                let cel = &fila[Column(q)];
+                let fl = cel.flags;
+                let lineas = fl.intersects(Flags::ALL_UNDERLINES | Flags::STRIKEOUT);
+                if (cel.c == ' ' && !lineas) || fl.intersects(Flags::WIDE_CHAR_SPACER | Flags::HIDDEN | Flags::LEADING_WIDE_CHAR_SPACER) || cel.c == '\t' { continue; }
+                let color = if fl.contains(Flags::INVERSE) { col(cel.bg, false) } else { col(cel.fg, fl.contains(Flags::DIM)) };
+                let x = ox + q as i32 * cw;
+                let mut an = if fl.contains(Flags::WIDE_CHAR) { 2 * cw } else { cw };
+                // Banderas: dos letras regionales seguidas se dibujan como un solo emoji.
+                let sig = q + (an / cw) as usize;
+                if let Some(b) = (sig < cols).then(|| crate::fuentes::bandera(cel.c, fila[Column(sig)].c)).flatten() {
+                    an *= 2;
+                    salta = sig;
+                    g.fuentes.celda_glifo(l, MONO, g.px, b, x, y + cb, an, color);
+                    continue;
+                }
+                if cel.c != ' ' && !(cel.c as u32 >= 0x2500 && crate::cajas::dibujar(l, cel.c, x, y, an, ch, color)) {
+                    let est = MONO + fl.contains(Flags::BOLD) as u8 + 2 * fl.contains(Flags::ITALIC) as u8;
+                    g.fuentes.celda_glifo(l, est, g.px, cel.c, x, y + cb, an, color);
+                }
+                if lineas {
+                    let gr = (ch / 16).max(1);
+                    if fl.contains(Flags::STRIKEOUT) { l.rect(x, y + ch / 2, an, gr, color); }
+                    let uc = cel.underline_color().map(|c| col(c, false)).unwrap_or(color);
+                    let uy = (y + cb + 2 * gr).min(y + ch - gr);
+                    if fl.contains(Flags::DOUBLE_UNDERLINE) { l.rect(x, uy, an, gr, uc); l.rect(x, (uy - 2 * gr).max(y), an, gr, uc); }
+                    else if fl.contains(Flags::UNDERCURL) { for i in 0..an { l.rect(x + i, uy - ((x + i) / 2 % 2) * gr, 1, gr, uc); } }
+                    else if fl.intersects(Flags::DOTTED_UNDERLINE | Flags::DASHED_UNDERLINE) { let k = if fl.contains(Flags::DOTTED_UNDERLINE) { 1 } else { 3 }; for i in 0..an { if (x + i) / k % 2 == 0 { l.rect(x + i, uy, 1, gr, uc); } } }
+                    else if fl.contains(Flags::UNDERLINE) { l.rect(x, uy, an, gr, uc); }
+                }
+            }
+        }
+
+        // Cabecera de cada bloque: duración, error y botón de copiar.
+        let dx = r.0 + r.2;
+        for &(n, y0, y1, cab) in &bl {
+            if dentro(r, g.raton.0, g.raton.1) { g.tramos.push((y0, y1)); }
+            let (Some(y), Some(b)) = (cab, info(n)) else { continue };
+            let Some(d) = b.dur else { continue };
+            let base = (y + cb) as f32;
+            let mut x = (dx - g.pad.0) as f32;
+            let falla = b.salida != 0 && b.salida != 130;
+            let ms = d.as_millis() as u64;
+            let s = if ms < 60_000 { format!("{:.2} s", ms as f32 / 1000.0).replace('.', ",") } else { duracion(ms) };
+            let s = if falla { format!("error {} · {s}", b.salida) } else { s };
+            x -= g.der(l, &s, x, base, 10.5, if falla { t.rojo } else { t.apagado }) + 8.0 * g.s;
+            if dentro((r.0, y0, r.2, y1 - y0), g.raton.0, g.raton.1) {
+                let q = ch + g.p(4.0);
+                g.boton(l, Icono::Copiar, (x as i32 - q, y + (ch - q) / 2, q, q), 13.0, false, Accion::CopiarSalida(id, n));
+            }
+        }
+
+        // Sugerencia del historial, en gris después del cursor.
+        let cur = c.cursor;
+        let (cx, cy) = (ox + cur.point.column.0 as i32 * cw, oy + (cur.point.line.0 + off) * ch);
+        if foco { g.cursor = (cx, cy); }
+        if foco && !alterna {
+            if let Some(s) = Self::entrada(&term, &e).and_then(|s| self.sugerencia(&s, &e)) {
+                let mut x = cx;
+                for k in crate::fuentes::unir(&s).chars() {
+                    let an = cw * if crate::fuentes::es_bandera(k) { 2 } else { unicode_width::UnicodeWidthChar::width(k).unwrap_or(0) as i32 };
+                    if an == 0 { continue; }
+                    if x + an > dx - g.pad.0 { break; }
+                    g.fuentes.celda_glifo(l, MONO, g.px, k, x, cy + cb, an, t.apagado);
+                    x += an;
+                }
+            }
+        }
+        if cur.shape != CursorShape::Hidden && cur.point.line.0 + off < filas as i32 {
+            let an = if rejilla[cur.point].flags.contains(Flags::WIDE_CHAR) { 2 * cw } else { cw };
+            let gr = g.p(2.0).max(1);
+            if !(foco && self.enfocada) { l.borde(cx, cy, an, ch, 0.0, t.apagado, 255); }
+            else {
+                let r = (cx.max(0), cy.max(0), an.min(l.w - cx.max(0)), ch.min(l.h - cy.max(0)));
+                let bajo = copia(l.buf, l.w, r);
+                match cur.shape {
+                CursorShape::Beam => l.rect(cx, cy, gr, ch, t.acento),
+                CursorShape::Underline => l.rect(cx, cy + ch - gr, an, gr, t.acento),
+                CursorShape::HollowBlock => l.borde(cx, cy, an, ch, 0.0, t.acento, 255),
+                _ => { l.rect(cx, cy, an, ch, t.acento); let k = rejilla[cur.point].c; if k != ' ' { g.fuentes.celda_glifo(l, MONO, g.px, k, cx, cy + cb, an, t.fondo); } }
+                }
+                let sobre = copia(l.buf, l.w, r);
+                let desde = g.caret.as_ref().filter(|c| c.r == r && c.panel == id).map(|c| c.desde).unwrap_or_else(Instant::now);
+                g.nuevo = Some(Caret { r, panel: id, bajo, sobre, desde });
+            }
+        }
+        // Mientras la shell termina de cargar.
+        if e.fase == Fase::Arrancando && rejilla.cursor.point == Point::new(Line(0), Column(0)) { g.txt(l, "Abriendo la shell…", ox as f32, (oy + ch + cb) as f32, 12.0, t.apagado); }
+        // Al subir por una salida larga, su comando queda fijo arriba (clic: ir a su inicio).
+        if off > 0 && !alterna {
+            if let Some((n, _, y1, None)) = bl.first().copied() {
+                if let Some(b) = info(n).filter(|b| !b.cmd.is_empty()) {
+                    let al = ch + g.p(10.0);
+                    if y1 - r.1 > al {
+                        let en = g.zona((r.0, r.1, r.2, al), Accion::IrInicio(id, n));
+                        l.rect(r.0, r.1, r.2, al, if en { t.activo } else { t.sobre });
+                        l.rect(r.0, r.1 + al, r.2, 1, t.linea);
+                        let mut x = ox;
+                        for k in "❯ ".chars().chain(b.cmd.lines().next().unwrap_or("").chars()) {
+                            if x + 2 * cw > dx - g.pad.0 { break; }
+                            g.fuentes.celda_glifo(l, MONO + 1, g.px, k, x, r.1 + g.p(5.0) + cb, cw, if x == ox { t.acento } else { t.texto });
+                            x += cw;
+                        }
+                    }
+                }
+            }
+            let s = "Volver al final";
+            let (w, al) = (g.ancho(s, 12.0) as i32 + g.p(40.0), g.p(28.0));
+            let q = (r.0 + (r.2 - w) / 2, r.1 + r.3 - al - g.p(12.0), w, al);
+            let en = g.zona(q, Accion::AlFinal(id));
+            l.redondo(q.0, q.1, w, al, al as f32 / 2.0, if en { t.activo } else { t.sobre }, 255);
+            l.borde(q.0, q.1, w, al, al as f32 / 2.0, t.linea, 255);
+            g.txt(l, s, (q.0 + g.p(13.0)) as f32, (q.1 + al / 2) as f32 + 4.2 * g.s, 12.0, t.texto);
+            g.icono(l, Icono::Abajo, (q.0 + w - g.p(15.0)) as f32, (q.1 + al / 2) as f32, 11.0, t.tenue);
+        }
+        // Barra de desplazamiento
+        if off > 0 {
+            let tot = term.history_size() + filas;
+            let al = (r.3 as f32 * filas as f32 / tot as f32).max(20.0 * g.s);
+            let y = r.1 as f32 + (r.3 as f32 - al) * (1.0 - off as f32 / term.history_size() as f32);
+            l.redondo(dx - g.p(6.0), y as i32, g.p(4.0), al as i32, 2.0 * g.s, t.tenue, 130);
+        }
+    }
+
+    fn pintar_busqueda(&mut self, l: &mut Lienzo, g: &mut Grafico) {
+        let t = g.t;
+        let Some(b) = &self.busca else { return };
+        let z = self.panel().map(|p| p.zona).unwrap_or(g.contenido);
+        let (w, h) = (g.p(300.0).min(z.2 - g.p(16.0)), g.p(36.0));
+        let (x, y) = (z.0 + z.2 - w - g.p(10.0), z.1 + g.p(8.0));
+        g.zona((x, y, w, h), Accion::Nada);
+        l.redondo(x, y, w, h, 8.0 * g.s, t.sobre, 255);
+        l.borde(x, y, w, h, 8.0 * g.s, if b.hay { t.linea } else { t.rojo }, 255);
+        let cy = (y + h / 2) as f32;
+        g.icono(l, Icono::Buscar, (x + g.p(16.0)) as f32, cy, 13.0, t.tenue);
+        let (tx, max) = ((x + g.p(30.0)) as f32, (w - g.p(112.0)) as f32);
+        let s = b.texto.clone();
+        if s.is_empty() { g.txt(l, "Buscar", tx, cy + 4.0 * g.s, 12.5, t.apagado); } else { g.txt_max(l, &s, tx, cy + 4.0 * g.s, 12.5, max, t.texto); }
+        let fin = g.ancho(&s, 12.5).min(max);
+        if self.campo == Campo::Texto { l.rect((tx + fin + 1.0) as i32, y + g.p(10.0), g.p(1.0).max(1), h - g.p(20.0), t.acento); }
+        let q = g.p(24.0);
+        let mut bx = x + w - q - g.p(6.0);
+        for (i, a) in [(Icono::Cerrar, Accion::CerrarBusqueda), (Icono::Abajo, Accion::BuscarOtro(false)), (Icono::Mas, Accion::Nada)] {
+            if i == Icono::Mas { break; }
+            g.boton(l, i, (bx, y + (h - q) / 2, q, q), 12.0, false, a);
+            bx -= q + g.p(1.0);
+        }
+        // Flecha hacia arriba
+        let r = (bx, y + (h - q) / 2, q, q);
+        let en = g.zona(r, Accion::BuscarOtro(true));
+        if en { l.redondo(r.0, r.1, q, q, 6.0 * g.s, t.activo, 255); }
+        g.fuentes.texto(l, UI, 13.0 * g.s, "↑", (bx + q / 2) as f32 - 4.0 * g.s, cy + 4.5 * g.s, if en { t.texto } else { t.tenue });
+    }
+
+    fn pintar_menu(&mut self, l: &mut Lienzo, g: &mut Grafico) {
+        let t = g.t;
+        let Some(m) = &self.menu else { return };
+        let (hi, hs, pad) = (g.p(25.0), g.p(9.0), g.p(5.0));
+        let mut w: f32 = 0.0;
+        let mut h = 2 * pad;
+        for i in &m.items { match i { Item::Sep => h += hs, Item::Proyecto(i) => { h += hi; w = w.max(self.espacios.get(*i).map(|e| g.ancho(&e.nombre, 12.5)).unwrap_or(0.0) + 110.0 * g.s); } Item::Colores(_) => { h += g.p(30.0); w = w.max(130.0 * g.s); } Item::Op(n, a, ..) => { h += hi; let k = g.ancho(n, 12.5) + g.ancho(a, 11.0); w = w.max(k); } } }
+        let w = w as i32 + g.p(62.0);
+        let x = (m.x as i32).min(l.w - w - g.p(4.0)).max(0);
+        let y = if m.y as i32 + h > l.h { (m.y as i32 - h).max(g.p(4.0)).min(l.h - h).max(0) } else { m.y as i32 };
+        for i in 1..=8 { l.redondo(x - i, y - i + g.p(4.0), w + 2 * i, h + 2 * i, 8.0 * g.s + i as f32, 0, 12); }
+        g.zona((x, y, w, h), Accion::Nada);
+        l.redondo(x, y, w, h, 8.0 * g.s, mezclar(t.fondo, t.texto, 20), 255);
+        l.borde(x, y, w, h, 8.0 * g.s, t.activo, 255);
+        let mut yy = y + pad;
+        for i in &m.items {
+            match i {
+                Item::Colores(q) => {
+                    let act = self.grupos.iter().find(|x| x.id == *q).filter(|x| x.tono.is_none()).map(|x| x.color);
+                    let paso = (w - g.p(20.0)) as f32 / COLORES.len() as f32;
+                    for (i, c) in COLORES.iter().enumerate() {
+                        let (cx, cy) = (x as f32 + g.p(10.0) as f32 + paso * (i as f32 + 0.5), (yy + g.p(15.0)) as f32);
+                        let en = g.zona(((cx - paso / 2.0) as i32, yy, paso as i32, g.p(30.0)), Accion::Menu(Orden::Color(*q, i as u8)));
+                        if act == Some(i as u8) || en { l.circulo(cx, cy, 9.0 * g.s, t.texto); l.circulo(cx, cy, 7.6 * g.s, mezclar(t.fondo, t.texto, 20)); }
+                        l.circulo(cx, cy, 6.0 * g.s, *c);
+                    }
+                    yy += g.p(30.0);
+                }
+                Item::Proyecto(i) => {
+                    let Some(e) = self.espacios.get(*i) else { continue };
+                    let en = g.zona((x, yy, w, hi), Accion::Menu(Orden::Espacio(*i)));
+                    if en { l.redondo(x + pad, yy, w - 2 * pad, hi, 5.0 * g.s, t.activo, 255); }
+                    let cy = (yy + hi / 2) as f32;
+                    l.redondo(x + g.p(14.0), yy + hi / 2 - g.p(5.0), g.p(10.0), g.p(10.0), 3.0 * g.s, self.color_espacio(e), 255);
+                    g.txt(l, &e.nombre, (x + g.p(32.0)) as f32, cy + 4.2 * g.s, 12.5, t.texto);
+                    // Al pasar por encima sale el lápiz para editarlo.
+                    let abierto = self.grupo_de(&e.nombre).is_some();
+                    if en && abierto { g.der(l, if e.principal.orden.is_some() { "Nueva sesión" } else { "Nueva terminal" }, (x + w - g.p(36.0)) as f32, cy + 4.2 * g.s, 11.0, t.tenue); }
+                    if en { let q = g.p(21.0); g.boton(l, Icono::Lapiz, (x + w - q - g.p(9.0), yy + (hi - q) / 2, q, q), 12.5, false, Accion::Menu(Orden::EditarEspacio(*i))); }
+                    else if abierto { g.der(l, "abierto", (x + w - g.p(14.0)) as f32, cy + 4.2 * g.s, 11.0, self.color_espacio(e)); }
+                    else { let n = e.carpetas().len(); g.der(l, &format!("{n} carpeta{}", if n == 1 { "" } else { "s" }), (x + w - g.p(14.0)) as f32, cy + 4.2 * g.s, 11.0, t.apagado); }
+                    yy += hi;
+                }
+                Item::Sep => { l.rect(x + g.p(12.0), yy + hs / 2, w - g.p(24.0), 1, t.activo); yy += hs; }
+                Item::Op(n, a, o, ok) => {
+                    let en = *ok && g.zona((x, yy, w, hi), Accion::Menu(o.clone()));
+                    if en { l.redondo(x + pad, yy, w - 2 * pad, hi, 5.0 * g.s, t.acento, 255); }
+                    let claro = contraste(t.acento);
+                    let b = (yy + hi / 2) as f32 + 4.2 * g.s;
+                    g.txt(l, n, (x + g.p(14.0)) as f32, b, 12.5, if en { claro } else if *ok { t.texto } else { t.apagado });
+                    g.der(l, a, (x + w - g.p(14.0)) as f32, b, 11.0, if en { claro } else { t.apagado });
+                    yy += hi;
+                }
+            }
+        }
+    }
+
+    // ── Estadísticas ──────────────────────────────────────────────────────────
+    /// Ocupa la pestaña entera. Las medidas están pensadas para 1024×586 y crecen con ella.
+    fn pintar_uso(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect) {
+        let t = g.t;
+        let (w, h) = (z.2 as f32, z.3 as f32);
+        let fy = h / 586.0;
+        let k = (w / 1024.0).min(fy).clamp(0.8 * g.s, 1.7 * g.s);
+        // Tamaño de letra relativo: `txt` ya multiplica por la escala de la pantalla.
+        let e = k / g.s;
+        // px y py son posiciones dentro de la pestaña; lx y ly, solo medidas.
+        let (lx, ly) = (|v: f32| (v * w / 1024.0) as i32, |v: f32| (v * fy) as i32);
+        let (px, py) = (|v: f32| z.0 + lx(v), |v: f32| z.1 + ly(v));
+        let oy = z.1 as f32;
+        let (x0, x1) = (px(22.5), px(1002.0));
+        g.txt_b(l, "Uso de los agentes", x0 as f32, py(14.0) as f32 + 5.0 * k, 12.0 * e, t.texto);
+        // Rango de fechas
+        let ops = [(7, "7 días"), (30, "30 días"), (90, "90 días"), (0, "Todo")];
+        let hb = (22.0 * k) as i32;
+        let an: Vec<i32> = ops.iter().map(|o| (g.ancho(o.1, 11.5 * e) + 20.0 * k) as i32).collect();
+        let mut bx = x1 - an.iter().sum::<i32>();
+        let by = py(21.0) - hb / 2;
+        l.redondo(bx, by, an.iter().sum(), hb, 6.0 * k, t.barra, 255);
+        let dias = self.uso.as_ref().map(|u| u.dias);
+        for (o, a) in ops.iter().zip(&an) {
+            let en = g.zona((bx, by, *a, hb), Accion::RangoUso(o.0));
+            let act = dias == Some(o.0);
+            if act { l.redondo(bx, by + 1, *a, hb - 2, 5.0 * k, t.activo, 255); }
+            g.txt(l, o.1, bx as f32 + 10.0 * k, by as f32 + 15.0 * k, 11.5 * e, if act || en { t.texto } else { t.tenue });
+            bx += a;
+        }
+        let Some(u) = &self.uso else { g.txt(l, "Leyendo tus sesiones…", x0 as f32, py(80.0) as f32, 12.0 * e, t.tenue); return };
+        g.txt(l, &u.rango, x0 as f32, py(14.0) as f32 + 19.0 * k, 11.5 * e, t.tenue);
+
+        // Tarjetas
+        let sep = lx(12.5);
+        let cw = (x1 - x0 - 3 * sep) / 4;
+        let (cy, ch) = (py(52.0), ly(105.0));
+        let gris = mezclar(t.fondo, t.texto, 72);
+        let tarj = [
+            ("TOKENS DE ENTRADA", corto(u.entrada), format!("{} % desde la caché", u.cache * 100 / u.entrada.max(1)), 0usize),
+            ("TOKENS DE SALIDA", corto(u.salida), format!("{} por turno", corto(u.salida / u.turnos.max(1) as u64)), 1),
+            ("SESIONES", miles(u.tareas as u64), format!("{} turnos", miles(u.turnos as u64)), 2),
+            ("TIEMPO DE AGENTE", duracion(u.ms), format!("{} por día activo", duracion(u.ms / u.activos.max(1) as u64)), 3),
+        ];
+        for (i, (n, v, sub, q)) in tarj.iter().enumerate() {
+            let cx = x0 + (cw + sep) * i as i32;
+            l.redondo(cx, cy, cw, ch, 8.0 * k, t.barra, 255);
+            l.borde(cx, cy, cw, ch, 8.0 * k, mezclar(t.barra, t.texto, 10), 255);
+            let p = (11.0 * k) as i32;
+            let tx = (cx + p) as f32;
+            let mut max = (cw - 2 * p) as f32;
+            let y = cy as f32 + 17.5 * fy;
+            if let Some(d) = u.delta[*q] {
+                let s = if d > 999 { "+999%".into() } else { format!("{d:+}%") };
+                let c = if d >= 0 { t.verde } else { t.rojo };
+                let a = g.ancho(&s, 10.0 * e) + 9.0 * k;
+                l.redondo(cx + cw - p - a as i32, (y - 7.0 * k) as i32, a as i32, (14.0 * k) as i32, 7.0 * k, c, 36);
+                g.txt(l, &s, (cx + cw - p) as f32 - a + 4.5 * k, y + 3.6 * k, 10.0 * e, c);
+                max -= a + 4.0 * k;
+            }
+            g.txt_max(l, n, tx, y + 3.8 * k, 10.5 * e, max, t.tenue);
+            g.txt(l, v, tx - k, cy as f32 + 41.0 * fy + 9.0 * k, 26.0 * e, t.texto);
+            g.txt_max(l, sub, tx, cy as f32 + 62.5 * fy + 4.0 * k, 11.0 * e, (cw - 2 * p) as f32, t.tenue);
+            barras(l, (cx + p, cy + ly(75.0), cw - 2 * p, ly(19.0)), u.serie.iter().map(|s| s[*q]), gris);
+        }
+
+        // Tokens por día
+        let (dx, corte) = (px(605.0), px(575.0));
+        let ty = py(194.0);
+        let tot = if u.dias > 0 { format!("{} de {} días", u.activos, u.dias) } else { format!("{} días", u.activos) };
+        titulo(l, g, "TOKENS POR DÍA", &format!("{tot} con agentes · {}/día", corto(u.entrada / u.activos.max(1) as u64)), x0, ty, corte - x0, k);
+        let (gx, gy, gh) = (px(83.0), py(208.0), ly(92.0));
+        let gw = corte - gx;
+        let eje = gy + gh * 65 / 100;
+        let (me, ms) = (u.serie.iter().map(|s| s[0]).max().unwrap_or(0).max(1), u.serie.iter().map(|s| s[1]).max().unwrap_or(0).max(1));
+        g.txt(l, &corto(me), x0 as f32, gy as f32 + 10.0 * k, 11.0 * e, t.texto);
+        g.txt(l, "entrada", x0 as f32, gy as f32 + 23.0 * k, 11.0 * e, t.tenue);
+        g.txt(l, &corto(ms), x0 as f32, (gy + gh) as f32 - 15.0 * k, 11.0 * e, t.texto);
+        g.txt(l, "salida", x0 as f32, (gy + gh) as f32 - 2.0 * k, 11.0 * e, t.acento);
+        l.rect(gx, eje, gw, 1, t.linea);
+        let paso = gw as f32 / u.serie.len().max(1) as f32;
+        let hueco = (paso * 0.34).min(6.0 * k);
+        for (i, s) in u.serie.iter().enumerate() {
+            let (a, b) = ((gx as f32 + paso * i as f32 + hueco / 2.0).round() as i32, (gx as f32 + paso * (i + 1) as f32 - hueco / 2.0).round() as i32);
+            let an = (b - a).max(1);
+            let h1 = ((eje - gy) as f64 * s[0] as f64 / me as f64) as i32;
+            let h2 = ((gy + gh - eje) as f64 * s[1] as f64 / ms as f64) as i32;
+            if s[0] > 0 { l.rect(a, eje - h1.max(1), an, h1.max(1), gris); }
+            if s[1] > 0 { l.rect(a, eje + 1, an, h2.max(1), t.acento); }
+        }
+        let by = (gy + gh) as f32 + 15.0 * k;
+        g.txt(l, &u.primer_dia, gx as f32, by, 11.0 * e, t.tenue);
+        if u.serie.len() > 6 { let a = g.ancho(&u.medio_dia, 11.0 * e); g.txt(l, &u.medio_dia, gx as f32 + (gw as f32 - a) / 2.0, by, 11.0 * e, t.tenue); }
+        g.der(l, "hoy", corte as f32, by, 11.0 * e, t.tenue);
+
+        // Cuándo trabajan
+        let pico = (0..7).flat_map(|d| (0..24).map(move |h| (u.calor[d][h], d, h))).max().unwrap_or((0, 0, 0));
+        const DIA: [&str; 7] = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
+        titulo(l, g, "CUÁNDO TRABAJAN", &if pico.0 > 0 { format!("más activos {} {} h", DIA[pico.1], pico.2) } else { String::new() }, dx, ty, x1 - dx, k);
+        let kx = dx + (18.0 * k) as i32;
+        let (qw, qh) = ((x1 - kx) as f32 / 24.0, gh as f32 / 7.0);
+        let gap = (1.3 * k).round().max(1.0) as i32;
+        for d in 0..7 {
+            let (b0, b1) = ((gy as f32 + qh * d as f32).round() as i32, (gy as f32 + qh * (d + 1) as f32).round() as i32);
+            g.txt(l, ["L", "M", "X", "J", "V", "S", "D"][d], dx as f32, (b0 + b1) as f32 / 2.0 + 3.6 * k, 11.0 * e, t.tenue);
+            for h in 0..24 {
+                let v = u.calor[d][h];
+                let a = if v == 0 { 15 } else { 34 + ((v as f64 / pico.0 as f64).sqrt() * 190.0) as u32 };
+                let (a0, a1) = ((kx as f32 + qw * h as f32).round() as i32, (kx as f32 + qw * (h + 1) as f32).round() as i32);
+                l.redondo(a0, b0, a1 - a0 - gap, b1 - b0 - gap, 1.5 * k, t.texto, a);
+            }
+        }
+        for h in [0, 6, 12, 18] { g.txt(l, &h.to_string(), kx as f32 + qw * h as f32, by, 11.0 * e, t.tenue); }
+        let by = by + 15.0 * k;
+        let mut mx = x1 as f32 - g.der(l, "más", x1 as f32, by, 10.5 * e, t.tenue) - 5.0 * k;
+        for a in [224, 160, 100, 50] { mx -= 9.0 * k; l.redondo(mx as i32, (by - 8.0 * k) as i32, (8.0 * k) as i32, (8.0 * k) as i32, 1.5 * k, t.texto, a); }
+        g.der(l, "menos", mx - 5.0 * k, by, 10.5 * e, t.tenue);
+
+        // Modelos
+        let tono = [0xc96a4c, 0x4a7fd6, 0x2f9e7e, 0x8a72d6, 0xd0a03c, 0x7a7a80];
+        let (my, corte, dx) = (py(367.0), px(498.0), px(529.0));
+        let n = u.modelos.len();
+        titulo(l, g, "MODELOS", &format!("{n} modelo{}", if n == 1 { "" } else { "s" }), x0, my, corte - x0, k);
+        let total: u64 = u.modelos.iter().map(|q| q.1).sum::<u64>().max(1);
+        let hb = (5.0 * k).round() as i32;
+        let (sy, g2) = (py(384.0) - hb / 2, (2.0 * k) as i32);
+        let vis = u.modelos.iter().take(5).count() as i32;
+        let util = (corte - x0 - (vis - 1).max(0) * (g2 + hb)) as f64;
+        let (mut bx, mut ex) = (x0, x0 as f32);
+        for (i, m) in u.modelos.iter().take(5).enumerate() {
+            let a = (util * m.1 as f64 / total as f64) as i32 + if i > 0 { hb } else { 0 };
+            l.redondo(bx, sy, a.max(hb), hb, hb as f32 / 2.0, tono[i], 255);
+            bx += a.max(hb) + g2;
+            let p = m.1 as f64 * 100.0 / total as f64;
+            let s = format!("{} {}", m.0, if p < 1.0 { "<1 %".into() } else { format!("{p:.0} %") });
+            let a = g.ancho(&s, 11.0 * e);
+            if ex + a + 12.0 * k <= corte as f32 {
+                l.circulo(ex + 3.5 * k, py(399.0) as f32, 3.0 * k, tono[i]);
+                g.txt(l, &s, ex + 11.0 * k, py(399.0) as f32 + 4.0 * k, 11.0 * e, t.tenue);
+                ex += a + 24.0 * k;
+            }
+        }
+        let cols = |r: i32| [r as f32 - 114.0 * w / 1024.0, r as f32 - 57.0 * w / 1024.0, r as f32];
+        let (ci, cd) = (cols(corte), cols(x1));
+        for (q, n) in ["entrada", "salida", "sesiones"].iter().enumerate() { g.der(l, n, ci[q], py(420.0) as f32 + 4.0 * k, 11.0 * e, t.tenue); }
+        for (q, n) in ["entrada", "salida", "tiempo"].iter().enumerate() { g.der(l, n, cd[q], py(388.5) as f32 + 4.0 * k, 11.0 * e, t.tenue); }
+        let hf = 20.5 * fy;
+        let barra = |l: &mut Lienzo, x: i32, a: i32, y: f32, v: u64, max: u64, c: u32| {
+            let n = (a as f64 * v as f64 / max as f64) as i32;
+            // Lo que casi no se usa queda como una rayita, no como una barra falsa.
+            if n < 2 { l.rect(x, (y - 3.0 * k) as i32, (1.0 * k).max(1.0) as i32, (6.0 * k) as i32, c); } else { l.redondo(x, y as i32 - hb / 2, n.max(hb), hb, hb as f32 / 2.0, c, 255); }
+        };
+        let max = u.modelos.first().map(|q| q.1).unwrap_or(1).max(1);
+        let sitio = (((h - 14.0 * fy - 430.0 * fy) / hf) as usize).max(1);
+        let caben = if n > sitio { sitio - 1 } else { n };
+        for (i, m) in u.modelos.iter().take(caben).enumerate() {
+            let y = oy + 440.0 * fy + hf * i as f32;
+            let b = y + 4.2 * k;
+            let (ic, c) = if m.0.starts_with("gpt") { (Icono::Codex, t.texto) } else if m.0.starts_with("gemini") { (Icono::Gemini, 0x5a8dee) } else if m.0.starts_with("grok") { (Icono::Grok, t.texto) } else { (AGENTES[0].icono, AGENTES[0].color) };
+            g.icono(l, ic, x0 as f32 + 6.5 * k, y, 12.0 * e, c);
+            g.txt_max(l, &m.0, x0 as f32 + 20.0 * k, b, 12.0 * e, lx(148.0) as f32, t.texto);
+            barra(l, px(195.0), lx(124.0), y, m.1, max, tono[i.min(5)]);
+            g.der(l, &corto(m.1), ci[0], b, 12.0 * e, t.texto);
+            g.der(l, &corto(m.2), ci[1], b, 12.0 * e, t.texto);
+            g.der(l, &miles(m.3 as u64), ci[2], b, 12.0 * e, t.tenue);
+        }
+        if caben < n {
+            let r = &u.modelos[caben..];
+            let b = oy + 440.0 * fy + hf * caben as f32 + 4.2 * k;
+            g.txt(l, &format!("{} más", r.len()), x0 as f32 + 20.0 * k, b, 12.0 * e, t.tenue);
+            g.der(l, &corto(r.iter().map(|q| q.1).sum()), ci[0], b, 12.0 * e, t.tenue);
+            g.der(l, &corto(r.iter().map(|q| q.2).sum()), ci[1], b, 12.0 * e, t.tenue);
+        }
+
+        // Agentes
+        titulo(l, g, "AGENTES", if u.filtro.is_some() { "clic de nuevo para verlos todos" } else { "clic en uno para ver solo su uso" }, dx, my, x1 - dx, k);
+        let max = u.agentes.iter().map(|q| q.1).max().unwrap_or(1).max(1);
+        for (i, (a, en_, sa, ms, _)) in u.agentes.iter().take(8).enumerate() {
+            let y = oy + 409.0 * fy + hf * i as f32;
+            let b = y + 4.2 * k;
+            let ag = &AGENTES[*a as usize];
+            let act = u.filtro == Some(*a);
+            let m = (7.0 * k) as i32;
+            let r = (dx - m, (y - hf / 2.0) as i32, x1 - dx + 2 * m, hf as i32);
+            let en = g.zona(r, Accion::FiltroUso(if act { None } else { Some(*a) }));
+            if en || act { l.redondo(r.0, r.1, r.2, r.3, 5.0 * k, if act { t.activo } else { t.sobre }, 255); }
+            g.icono(l, ag.icono, dx as f32 + 6.5 * k, y, 12.0 * e, ag.color);
+            g.txt(l, ag.nombre, dx as f32 + 20.0 * k, b, 12.0 * e, t.texto);
+            barra(l, px(692.0), lx(134.0), y, *en_, max, mezclar(t.fondo, t.texto, 140));
+            let z = |v: u64| if *en_ == 0 { "—".to_string() } else { corto(v) };
+            g.der(l, &z(*en_), cd[0], b, 12.0 * e, t.texto);
+            g.der(l, &z(*sa), cd[1], b, 12.0 * e, t.texto);
+            g.der(l, &if *ms == 0 { "—".into() } else { duracion(*ms) }, cd[2], b, 12.0 * e, t.tenue);
+        }
+    }
+
+    /// Menú de Tab, debajo del cursor (o encima si no cabe).
+    fn pintar_completa(&mut self, l: &mut Lienzo, g: &mut Grafico) {
+        let Some(c) = &self.completa else { return };
+        let t = g.t;
+        let (cw, ch, _) = g.celda;
+        let (hi, m, pie) = (g.p(25.0), g.p(5.0), g.p(22.0));
+        let caben = c.ops.len().min(8);
+        let ini = (c.sel + 1).saturating_sub(caben);
+        let mut w = g.p(260.0) as f32;
+        for o in &c.ops { let a = g.fuentes.ancho(MONO, 12.0 * g.s, &o.muestra) + g.ancho(&o.detalle, 11.0).min(200.0 * g.s) + 62.0 * g.s; w = w.max(a); }
+        let w = (w as i32).min(g.p(560.0)).min(l.w - g.p(16.0));
+        let h = caben as i32 * hi + 2 * m + pie;
+        let quita = c.ops[c.sel].quita as i32;
+        let x = (g.cursor.0 - quita * cw - g.p(30.0)).clamp(g.p(8.0), l.w - w - g.p(8.0));
+        let y = if g.cursor.1 + ch + h + g.p(6.0) > l.h { g.cursor.1 - h - g.p(4.0) } else { g.cursor.1 + ch + g.p(4.0) };
+        for i in 1..=7 { l.redondo(x - i, y - i + g.p(3.0), w + 2 * i, h + 2 * i, 9.0 * g.s + i as f32, 0, 13); }
+        g.zona((x, y, w, h), Accion::Nada);
+        l.redondo(x, y, w, h, 9.0 * g.s, mezclar(t.fondo, t.texto, 18), 255);
+        l.borde(x, y, w, h, 9.0 * g.s, t.activo, 255);
+        for (i, o) in c.ops.iter().enumerate().skip(ini).take(caben) {
+            let r = (x + m, y + m + (i - ini) as i32 * hi, w - 2 * m, hi);
+            let en = g.zona(r, Accion::Completar(i));
+            if i == c.sel || en { l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if i == c.sel { t.activo } else { t.sobre }, 255); }
+            let cy = (r.1 + hi / 2) as f32;
+            let col = match o.icono { Icono::Carpeta => t.acento, Icono::Rama | Icono::Codigo => t.verde, Icono::Historial => t.ambar, _ => t.tenue };
+            g.icono(l, o.icono, (r.0 + g.p(13.0)) as f32, cy, 12.0, col);
+            let tx = (r.0 + g.p(27.0)) as f32;
+            let total = (r.2 - g.p(36.0)) as f32;
+            let a = g.fuentes.ancho(MONO, 12.0 * g.s, &o.muestra).min(total);
+            g.fuentes.texto_max(l, MONO, 12.0 * g.s, &o.muestra, tx, cy + 4.2 * g.s, total, if i == c.sel { t.texto } else { mezclar(t.fondo, t.texto, 205) });
+            let resto = total - a - 16.0 * g.s;
+            if resto > 40.0 * g.s && !o.detalle.is_empty() { let d = g.ancho(&o.detalle, 11.0).min(resto); g.txt_max(l, &o.detalle, (r.0 + r.2 - g.p(9.0)) as f32 - d, cy + 4.0 * g.s, 11.0, d + 1.0, t.apagado); }
+        }
+        l.rect(x + 1, y + h - pie, w - 2, 1, t.linea);
+        g.txt(l, "Tab o Enter elige  ·  ↑ ↓ mueve  ·  Esc cierra", (x + g.p(12.0)) as f32, (y + h) as f32 - 7.0 * g.s, 10.5, t.apagado);
+        if c.ops.len() > caben { let s = format!("{}/{}", c.sel + 1, c.ops.len()); g.der(l, &s, (x + w - g.p(12.0)) as f32, (y + h) as f32 - 7.0 * g.s, 10.5, t.apagado); }
+    }
+
+    // ── Paleta de comandos ────────────────────────────────────────────────────
+    fn pintar_paleta(&mut self, l: &mut Lienzo, g: &mut Grafico) {
+        let t = g.t;
+        let Some((q, sel)) = self.paleta.clone() else { return };
+        let v = self.entradas();
+        let (hq, hi, m) = (g.p(46.0), g.p(32.0), g.p(6.0));
+        let w = g.p(600.0).min(l.w - g.p(40.0));
+        let caben = (((l.h - g.p(150.0) - hq) / hi).clamp(3, 11)) as usize;
+        let n = v.len().min(caben).max(1) as i32;
+        let h = hq + n * hi + 2 * m;
+        let (x, y) = ((l.w - w) / 2, g.p(84.0));
+        l.rect_a(0, 0, l.w, l.h, 0, 110);
+        g.zonas.clear();
+        g.zona((0, 0, l.w, l.h), Accion::Paleta);
+        g.zona((x, y, w, h), Accion::Nada);
+        for i in 1..=10 { l.redondo(x - i, y - i + g.p(6.0), w + 2 * i, h + 2 * i, 11.0 * g.s + i as f32, 0, 12); }
+        l.redondo(x, y, w, h, 11.0 * g.s, mezclar(t.fondo, t.texto, 16), 255);
+        l.borde(x, y, w, h, 11.0 * g.s, t.activo, 255);
+        let cy = (y + hq / 2) as f32;
+        g.icono(l, Icono::Buscar, (x + g.p(22.0)) as f32, cy, 15.0, t.tenue);
+        let tx = (x + g.p(42.0)) as f32;
+        let max = (w - g.p(60.0)) as f32;
+        if q.is_empty() { g.txt(l, "Busca una acción, sesión, tema o comando", tx, cy + 5.0 * g.s, 14.0, t.apagado); } else { g.txt_max(l, &q, tx, cy + 5.0 * g.s, 14.0, max, t.texto); }
+        let fin = g.ancho(&q, 14.0).min(max);
+        l.rect((tx + fin + 1.0) as i32, y + g.p(14.0), g.p(1.5).max(1), hq - g.p(28.0), t.acento);
+        l.rect(x + 1, y + hq, w - 2, 1, t.linea);
+        let ini = (sel + 1).saturating_sub(caben);
+        for (i, e) in v.iter().enumerate().skip(ini).take(caben) {
+            let r = (x + m, y + hq + m + (i - ini) as i32 * hi, w - 2 * m, hi);
+            let en = g.zona(r, Accion::Elegir(i));
+            if i == sel || en { l.redondo(r.0, r.1, r.2, r.3, 7.0 * g.s, if i == sel { t.activo } else { t.sobre }, 255); }
+            let c = (r.1 + hi / 2) as f32;
+            g.icono(l, e.icono, (x + g.p(22.0)) as f32, c, 13.0, e.color.unwrap_or(t.tenue));
+            let a = g.der(l, &e.detalle, (x + w - g.p(18.0)) as f32, c + 4.0 * g.s, 11.0, t.apagado);
+            g.txt_max(l, &e.texto, tx, c + 4.5 * g.s, 13.0, (w - g.p(76.0)) as f32 - a, if i == sel { t.texto } else { mezclar(t.fondo, t.texto, 205) });
+        }
+        if v.is_empty() { g.txt(l, "Nada coincide con eso", tx, (y + hq + m + hi / 2) as f32 + 4.5 * g.s, 13.0, t.apagado); }
+    }
+
+    // ── Ajustes ───────────────────────────────────────────────────────────────
+    fn pintar_ajustes(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect) {
+        let t = g.t;
+        let (zx, zy, zw, zh) = z;
+        let pag = self.ajustes;
+        let m = g.p(24.0);
+        let x = zx + m;
+        let w = (zw - 2 * m).min(g.p(860.0));
+        let mut y = zy + g.p(18.0);
+        g.txt_b(l, "Ajustes", x as f32, (y + g.p(12.0)) as f32, 15.0, t.texto);
+        let hb = g.p(27.0);
+        let mut bx = x + g.p(84.0);
+        for (i, n) in ["Apariencia", "Atajos", "General"].iter().enumerate() {
+            let an = g.ancho(n, 12.5) as i32 + g.p(22.0);
+            let en = g.zona((bx, y - g.p(6.0), an, hb), Accion::Ajustes(i as u8));
+            if pag == i as u8 || en { l.redondo(bx, y - g.p(6.0), an, hb, 6.0 * g.s, if pag == i as u8 { t.activo } else { t.sobre }, 255); }
+            g.txt(l, n, (bx + g.p(11.0)) as f32, (y - g.p(6.0) + hb / 2) as f32 + 4.2 * g.s, 12.5, if pag == i as u8 { t.texto } else { t.tenue });
+            bx += an + g.p(4.0);
+        }
+        y += g.p(40.0);
+        let hf = g.p(38.0);
+        let fila = |l: &mut Lienzo, g: &mut Grafico, y: i32, a: &str, b: &str| {
+            g.txt(l, a, x as f32, (y + g.p(15.0)) as f32, 13.0, t.texto);
+            g.txt(l, b, x as f32, (y + g.p(30.0)) as f32, 11.0, t.apagado);
+        };
+        match pag {
+            0 => {
+                fila(l, g, y, "Tamaño del texto", "También con Ctrl + y Ctrl −");
+                let q = g.p(26.0);
+                let dx = x + w - q;
+                g.boton(l, Icono::Mas, (dx, y + g.p(4.0), q, q), 14.0, false, Accion::Tamano(1));
+                let s = self.cfg.tamano.to_string();
+                let an = g.ancho(&s, 13.0);
+                g.txt(l, &s, dx as f32 - g.p(20.0) as f32 - an / 2.0, (y + g.p(21.0)) as f32, 13.0, t.texto);
+                g.boton(l, Icono::Minimizar, (dx - g.p(40.0) - q, y + g.p(4.0), q, q), 14.0, false, Accion::Tamano(-1));
+                y += hf + g.p(6.0);
+                fila(l, g, y, "Cursor", "Se aplica a las terminales nuevas");
+                let mut bx = x + w;
+                for (i, (n, k)) in [("Barra", "barra"), ("Bloque", "bloque"), ("Línea", "linea")].iter().enumerate().rev() {
+                    let an = g.ancho(n, 12.0) as i32 + g.p(20.0);
+                    bx -= an;
+                    let act = self.cfg.cursor == *k;
+                    let en = g.zona((bx, y + g.p(4.0), an, hb), Accion::Cursor(i as u8));
+                    if act || en { l.redondo(bx, y + g.p(4.0), an, hb, 6.0 * g.s, if act { t.activo } else { t.sobre }, 255); }
+                    g.txt(l, n, (bx + g.p(10.0)) as f32, (y + g.p(4.0) + hb / 2) as f32 + 4.0 * g.s, 12.0, if act { t.texto } else { t.tenue });
+                }
+                y += hf + g.p(6.0);
+                fila(l, g, y, "Cursor animado", "Se encoge hacia el centro y vuelve cuando dejas de escribir");
+                g.interruptor(l, x + w - g.p(32.0), y + g.p(8.0), self.cfg.respira, Accion::Alternar(3));
+                y += hf + g.p(6.0);
+                fila(l, g, y, "Atenuar paneles", "Apaga un poco los que no estás usando");
+                g.interruptor(l, x + w - g.p(32.0), y + g.p(8.0), self.cfg.atenuar, Accion::Alternar(2));
+                y += hf + g.p(14.0);
+                g.txt(l, "Tema", x as f32, (y + g.p(8.0)) as f32, 13.0, t.texto);
+                g.der(l, "Acepta los temas .yaml de Warp en ~/.config/terminaluchi/temas", (x + w) as f32, (y + g.p(8.0)) as f32, 11.0, t.apagado);
+                y += g.p(20.0);
+                let sep = g.p(10.0);
+                let n = (w / g.p(170.0)).max(2);
+                let (cw, ch) = ((w - sep * (n - 1)) / n, g.p(84.0));
+                let clip = l.recortar(zx, y, zw, zy + zh - y);
+                for (i, (nom, k)) in self.temas.iter().enumerate() {
+                    let (cx, cy) = (x + (i as i32 % n) * (cw + sep), y + (i as i32 / n) * (ch + sep));
+                    if cy > zy + zh { break; }
+                    let act = *nom == self.cfg.tema;
+                    let en = g.zona((cx, cy, cw, ch), Accion::Tema(i));
+                    l.redondo(cx, cy, cw, ch, 8.0 * g.s, k.fondo, 255);
+                    l.borde(cx, cy, cw, ch, 8.0 * g.s, if act { t.acento } else if en { t.tenue } else { t.linea }, 255);
+                    if act { l.borde(cx + 1, cy + 1, cw - 2, ch - 2, 7.0 * g.s, t.acento, 255); }
+                    // Vista previa: un prompt y su paleta.
+                    let (px, tx) = (11.0 * g.s, (cx + g.p(12.0)) as f32);
+                    let e = g.fuentes.texto(l, MONO, px, "❯ ", tx, (cy + g.p(21.0)) as f32, k.acento);
+                    let e = g.fuentes.texto(l, MONO, px, "ls ", e, (cy + g.p(21.0)) as f32, k.texto);
+                    g.fuentes.texto(l, MONO, px, "src", e, (cy + g.p(21.0)) as f32, k.base[4]);
+                    for c in 0..7 { l.redondo(cx + g.p(12.0) + c * g.p(15.0), cy + g.p(32.0), g.p(11.0), g.p(11.0), 3.0 * g.s, k.base[c as usize + 1], 255); }
+                    g.txt_max(l, nom, tx, (cy + ch - g.p(12.0)) as f32, 11.5, (cw - g.p(24.0)) as f32, k.tenue);
+                }
+                l.clip = clip;
+            }
+            1 => {
+                g.txt(l, "Haz clic en un atajo y presiona la combinación nueva. Suprimir lo quita y Esc cancela.", x as f32, y as f32, 12.0, t.tenue);
+                y += g.p(16.0);
+                let n = atajos::TODOS.len() as i32;
+                let col = if w > g.p(620.0) { 2 } else { 1 };
+                let por = (n + col - 1) / col;
+                let hf = ((zy + zh - y - g.p(10.0)) / por).clamp(g.p(20.0), g.p(34.0));
+                let cw = (w - g.p(28.0) * (col - 1)) / col;
+                for (i, a) in atajos::TODOS.iter().enumerate() {
+                    let (cx, cy) = (x + (i as i32 / por) * (cw + g.p(28.0)), y + (i as i32 % por) * hf);
+                    let b = (cy + hf / 2) as f32 + 4.2 * g.s;
+                    let graba = self.grabando == Some(i);
+                    let c = &self.cfg.atajos.0[i];
+                    let choca = !c.is_empty() && self.cfg.atajos.0.iter().filter(|x| *x == c).count() > 1;
+                    g.txt_max(l, a.2, cx as f32, b, 12.5, (cw - g.p(160.0)) as f32, t.texto);
+                    let s = if graba { "Presiona…".into() } else { atajos::bonito(c) };
+                    let an = g.ancho(&s, 11.5) as i32 + g.p(16.0);
+                    let q = g.p(22.0);
+                    let r = (cx + cw - an - q - g.p(2.0), cy + (hf - q) / 2, an, q);
+                    let en = g.zona(r, Accion::CambiarAtajo(i));
+                    l.redondo(r.0, r.1, r.2, r.3, 5.0 * g.s, if en || graba { t.activo } else { t.sobre }, 255);
+                    l.borde(r.0, r.1, r.2, r.3, 5.0 * g.s, if graba { t.acento } else if choca { t.rojo } else { t.linea }, 255);
+                    g.txt(l, &s, (r.0 + g.p(8.0)) as f32, b, 11.5, if graba { t.acento } else if choca { t.rojo } else { t.texto });
+                    if c != a.3 { g.boton(l, Icono::Restablecer, (cx + cw - q, r.1, q, q), 12.0, false, Accion::RestablecerAtajo(i)); }
+                    l.rect(cx, cy + hf - 1, cw, 1, t.barra);
+                }
+            }
+            _ => {
+                for (i, (a, b, v)) in [("Avisos de agentes", "Cuando un agente termina o te espera, o acaba un comando largo que no estás viendo", self.cfg.avisos), ("Preguntar antes de cerrar", "Si hay comandos o agentes en marcha, te los muestra antes de cerrar", self.cfg.confirmar), ("Volver a abrir las pestañas", "Al iniciar, recupera las pestañas, carpetas y sesiones de la última vez", self.cfg.restaurar)].iter().enumerate() {
+                    fila(l, g, y, a, b);
+                    g.interruptor(l, x + w - g.p(32.0), y + g.p(8.0), *v, Accion::Alternar([0, 4, 1][i]));
+                    y += hf + g.p(10.0);
+                }
+                fila(l, g, y, "Archivo de configuración", "~/.config/terminaluchi/config.toml: fuente, historial y todo lo demás");
+                let an = g.ancho("Editar", 12.0) as i32 + g.p(24.0);
+                let r = (x + w - an, y + g.p(4.0), an, hb);
+                let en = g.zona(r, Accion::AbrirConfig);
+                l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if en { t.activo } else { t.sobre }, 255);
+                l.borde(r.0, r.1, r.2, r.3, 6.0 * g.s, t.linea, 255);
+                g.txt(l, "Editar", (r.0 + g.p(12.0)) as f32, (r.1 + hb / 2) as f32 + 4.0 * g.s, 12.0, t.texto);
+                y += hf + g.p(22.0);
+                g.txt(l, &format!("Terminaluchi {} · sin cuenta, sin nube y sin telemetría", env!("CARGO_PKG_VERSION")), x as f32, y as f32, 11.5, t.apagado);
+            }
+        }
+    }
+}
+
+pub fn contraste(c: u32) -> u32 { if (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255) > 1500 { 0x101012 } else { 0xffffff } }
+
+/// Verde: listo. Ámbar: te espera. Anillo de puntos que gira: trabajando.
+/// Franja del color del proyecto, a la izquierda de cada sesión.
+fn marca(l: &mut Lienzo, g: &Grafico, y: i32, h: i32, c: u32) { l.redondo(g.p(1.0), y + g.p(9.0), g.p(3.0), h - g.p(18.0), 1.5 * g.s, c, 255); }
+fn punto_estado(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32, s: Situacion, fondo: u32) {
+    l.circulo(x, y, 5.0 * g.s, fondo);
+    if s == Situacion::Trabajando {
+        let k = 4.35 * g.s + 0.5;
+        let (x0, y0) = (((x - k) as i32).max(l.clip.0), ((y - k) as i32).max(l.clip.1));
+        let r = (x0, y0, ((x + k) as i32 + 1).min(l.clip.2) - x0, ((y + k) as i32 + 1).min(l.clip.3) - y0);
+        if r.2 <= 0 || r.3 <= 0 { return; }
+        let bajo = copia(l.buf, l.w, r);
+        anillo(l, x, y, g.s, fondo, g.t.texto, g.ms);
+        let sobre = copia(l.buf, l.w, r);
+        g.giros.push(Giro { r, x, y, fondo, bajo, sobre });
+    } else { l.circulo(x, y, 3.0 * g.s, if s == Situacion::Espera { g.t.ambar } else { g.t.verde }); }
+}
+fn titulo(l: &mut Lienzo, g: &mut Grafico, a: &str, b: &str, x: i32, y: i32, w: i32, k: f32) {
+    let (t, e, base) = (g.t, k / g.s, y as f32 + 4.0 * k);
+    let fin = (g.txt(l, a, x as f32, base, 10.5 * e, t.tenue) + 8.0 * k) as i32;
+    let q = (g.der(l, b, (x + w) as f32, base, 11.0 * e, t.tenue) + 8.0 * k) as i32;
+    if x + w - q > fin { l.rect(fin, y, x + w - q - fin, 1, t.linea); }
+}
+fn barras(l: &mut Lienzo, r: Rect, v: impl Iterator<Item = u64> + Clone, c: u32) {
+    let max = v.clone().max().unwrap_or(0).max(1);
+    let n = v.clone().count().max(1) as f32;
+    let paso = r.2 as f32 / n;
+    for (i, q) in v.enumerate() {
+        let h = (r.3 as f64 * q as f64 / max as f64) as i32;
+        l.rect(r.0 + (paso * i as f32) as i32, r.1 + r.3 - h, ((paso * 0.76) as i32).max(1), h, c);
+    }
+    l.rect_a(r.0, r.1 + r.3, r.2, 1, c, 150);
+}
+
+#[cfg(feature = "pruebas")]
+fn guardar_png(ruta: &str, b: &[u32], w: u32, h: u32) {
+    let d: Vec<u8> = b.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
+    let mut e = png::Encoder::new(std::fs::File::create(ruta).unwrap(), w, h);
+    e.set_color(png::ColorType::Rgb);
+    e.write_header().unwrap().write_image_data(&d).unwrap();
+}

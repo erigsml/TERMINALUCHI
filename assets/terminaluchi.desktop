@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Terminaluchi
+GenericName=Terminal
+Comment=Terminal ligera para trabajar con agentes
+Exec=terminaluchi
+Icon=terminaluchi
+Categories=System;TerminalEmulator;
+Keywords=terminal;consola;shell;bash;claude;
+StartupWMClass=terminaluchi

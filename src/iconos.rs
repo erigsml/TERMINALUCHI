@@ -1,0 +1,79 @@
+//! Iconos vectoriales. Los de marcas vienen de simple-icons (CC0); los demás son trazos propios.
+use crate::lienzo::Lienzo;
+use std::collections::HashMap;
+use zeno::{Cap, Join, Mask, Stroke, Transform};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Icono {
+    Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode,
+    Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso,
+    Historial, Derecha, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
+}
+use Icono::*;
+
+fn trazo(i: Icono) -> (&'static str, bool) {
+    // (camino en una rejilla de 24×24, ¿relleno?)
+    match i {
+        Claude => (include_str!("../assets/icons/claude.path"), true),
+        Copilot => (include_str!("../assets/icons/githubcopilot.path"), true),
+        Codex => (include_str!("../assets/icons/openai.path"), true),
+        Gemini => (include_str!("../assets/icons/googlegemini.path"), true),
+        Cursor => (include_str!("../assets/icons/cursor.path"), true),
+        OpenCode => (include_str!("../assets/icons/opencode.path"), true),
+        Antigravity => ("M3 21C7 20 8.5 4 12 4C15.5 4 17 20 21 21C17 21.5 15.5 14 12 14C8.5 14 7 21.5 3 21Z", true),
+        Grok => ("M12 4A8 8 0 1 0 20 12M20.5 3.5L8 16", false),
+        Mas => ("M12 5V19M5 12H19", false),
+        Cerrar => ("M6 6L18 18M18 6L6 18", false),
+        Minimizar => ("M6 12H18", false),
+        Maximizar => ("M6.5 6.5H17.5V17.5H6.5Z", false),
+        Barra => ("M5 4H19A2 2 0 0 1 21 6V18A2 2 0 0 1 19 20H5A2 2 0 0 1 3 18V6A2 2 0 0 1 5 4ZM9 4V20", false),
+        Buscar => ("M11 4A7 7 0 1 0 11 18A7 7 0 1 0 11 4ZM16 16L21 21", false),
+        Carpeta => ("M3 7A2 2 0 0 1 5 5H9L11.5 7.5H19A2 2 0 0 1 21 9.5V17A2 2 0 0 1 19 19H5A2 2 0 0 1 3 17Z", false),
+        Archivo => ("M6 3H14L19 8V21H6ZM14 3V8H19", false),
+        Chat => ("M5 4H19A2 2 0 0 1 21 6V15A2 2 0 0 1 19 17H11L6 21V17H5A2 2 0 0 1 3 15V6A2 2 0 0 1 5 4Z", false),
+        Pulso => ("M3 12H7L10 4L14 20L17 12H21", false),
+        Historial => ("M12 4A8 8 0 1 1 4.6 9M4 4V9H9M12 8V12.5L15 14.5", false),
+        Derecha => ("M9 6L15 12L9 18", false),
+        Abajo => ("M6 9L12 15L18 9", false),
+        Copiar => ("M9 9H20V20H9ZM5 15H4V4H15V5", false),
+        Nuevo => ("M12 4H6A2 2 0 0 0 4 6V18A2 2 0 0 0 6 20H18A2 2 0 0 0 20 18V12M18.5 3.5L20.5 5.5L12 14H10V12Z", false),
+        Terminal => ("M5 7L10 12L5 17M12 18H19", false),
+        Ajustes => ("M4 7H12M17 7H20M4 17H7M12 17H20M14.5 4.5A2.5 2.5 0 1 1 14.5 9.5A2.5 2.5 0 1 1 14.5 4.5ZM9.5 14.5A2.5 2.5 0 1 1 9.5 19.5A2.5 2.5 0 1 1 9.5 14.5Z", false),
+        Persona => ("M12 4A3.7 3.7 0 1 1 12 11.4A3.7 3.7 0 1 1 12 4ZM4.5 20C4.5 16.5 7.5 14.6 12 14.6C16.5 14.6 19.5 16.5 19.5 20", false),
+        Codigo => ("M8 7L3 12L8 17M16 7L21 12L16 17", false),
+        LadoALado => ("M4 5H20V19H4ZM12 5V19", false),
+        UnoSobreOtro => ("M4 5H20V19H4ZM4 12H20", false),
+        Visto => ("M5 12.5L10 17.5L19 7", false),
+        Lapiz => ("M4 20L5 15.5L16 4.5L19.5 8L8.5 19ZM14 6.5L17.5 10", false),
+        Enchufe => ("M9 3V8M15 3V8M6 8H18V11A6 6 0 0 1 6 11ZM12 17V21", false),
+        Mundo => ("M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3ZM3 12H21M12 3C7.5 8 7.5 16 12 21M12 3C16.5 8 16.5 16 12 21", false),
+        Campana => ("M6 10A6 6 0 0 1 18 10C18 15 20 16.5 20 16.5H4C4 16.5 6 15 6 10ZM10 20A2.2 2.2 0 0 0 14 20", false),
+        Rama => ("M7 8.5V15.5M7 8.5A2.3 2.3 0 1 0 7 3.9A2.3 2.3 0 1 0 7 8.5ZM7 20.1A2.3 2.3 0 1 0 7 15.5A2.3 2.3 0 1 0 7 20.1ZM17 8.5A2.3 2.3 0 1 0 17 3.9A2.3 2.3 0 1 0 17 8.5ZM17 8.5C17 13 8 11 7 15.5", false),
+        Restablecer => ("M5 9H14A5 5 0 0 1 14 19H9M5 9L9 5M5 9L9 13", false),
+        Volver => ("M19 12H5M11 6L5 12L11 18", false),
+    }
+}
+
+#[derive(Default)]
+pub struct Iconos(HashMap<(Icono, u16), (Vec<u8>, i32)>);
+impl Iconos {
+    /// Dibuja el icono centrado en (cx, cy) con el lado indicado.
+    pub fn dibujar(&mut self, l: &mut Lienzo, i: Icono, cx: f32, cy: f32, lado: f32, color: u32) {
+        let (m, n) = self.0.entry((i, (lado * 4.0) as u16)).or_insert_with(|| {
+            let n = lado.ceil() as u32 + 2;
+            let (d, relleno) = trazo(i);
+            let e = lado / 24.0;
+            let t = Transform::scale(e, e).then_translate(1.0, 1.0);
+            let mut s = Stroke::new((1.35 / e).max(1.3));
+            s.cap(Cap::Round).join(Join::Round);
+            let mut b = vec![0u8; (n * n) as usize];
+            let mut k = Mask::new(d.trim());
+            k.size(n, n).transform(Some(t));
+            if !relleno { k.style(s); }
+            k.render_into(&mut b, None);
+            (b, n as i32)
+        });
+        let n = *n;
+        l.mascara((cx - n as f32 / 2.0).round() as i32, (cy - n as f32 / 2.0).round() as i32, n, n, m, color);
+    }
+}
