@@ -311,7 +311,13 @@ fn remarcar<L>(t: &mut Term<L>, e: &Estado) {
     let mut faltan: Vec<(u32, Option<&str>)> = e.bloques.iter().rev().map(|b| (b.id, Some(b.cmd.lines().next().unwrap_or("")))).collect();
     if prompt { faltan.insert(0, (e.actual, None)); }
     let mut i = 0;
-    for l in (0..=t.grid().cursor.point.line.0).rev().map(Line) {
+    let cur = t.grid().cursor.point.line;
+    // El prompt de ahora solo vale en la línea donde se escribe (que puede ocupar varias filas): más arriba,
+    // o si algo escribió debajo, una «❯» puede ser salida de un programa y acabaría en el historial.
+    let mut escribe = cur;
+    while escribe > Line(0) && t.grid()[escribe - 1i32][t.last_column()].flags.contains(Flags::WRAPLINE) { escribe -= 1i32; }
+    for l in (0..=cur.0).rev().map(Line) {
+        if l < escribe && faltan.get(i).is_some_and(|f| f.1.is_none()) { i += 1; }
         if let Some((_, n)) = marca_fila(t, l) { while faltan.get(i).is_some_and(|f| f.0 >= n) { i += 1; } continue; }
         let fila = &t.grid()[l];
         if t.columns() < 3 || fila[Column(0)].c != '❯' || fila[Column(1)].c != ' ' { continue; }
@@ -319,8 +325,7 @@ fn remarcar<L>(t: &mut Term<L>, e: &Estado) {
         let llena = !txt.ends_with(' ');
         let txt = txt.trim_end();
         let va = |f: &(u32, Option<&str>)| match f.1 { None => true, Some(c) => !txt.is_empty() && (c.trim_end() == txt || llena && c.starts_with(txt)) };
-        // El prompt de ahora es siempre el primero que aparece.
-        let Some(k) = (if faltan.get(i).is_some_and(|f| f.1.is_none()) { Some(i) } else { (i..faltan.len()).find(|k| va(&faltan[*k])) }) else { continue };
+        let Some(k) = (if faltan.get(i).is_some_and(|f| f.1.is_none()) { (l == escribe).then_some(i) } else { (i..faltan.len()).find(|k| va(&faltan[*k])) }) else { continue };
         let (n, cmd) = faltan[k];
         i = k + 1;
         let enlace = EnlaceCelda::new(Some(n), format!("{}p:{n}", interno()));
@@ -431,6 +436,18 @@ mod pruebas_marcas {
         assert!(!sin_marca(&t, &e));
         let v: Vec<_> = (0..14).filter_map(|l| marca_fila(&t, Line(l)).map(|(k, n)| (l, k as char, n))).collect();
         assert_eq!(v, [(1, 'p', 2), (2, 'p', 2), (6, 'p', 3), (7, 'p', 3), (8, 'c', 3), (11, 'p', 4), (12, 'p', 4)]);
+        // Una flecha que escribió un programa no pasa por el prompt: el cursor está más abajo.
+        for falso in ["❯ ec\r\n❯ falso\r\n", "❯ ec\r\n❯ falso\r\nalgo"] {
+            let mut t = Term::new(CfgTerm::default(), &Medida { cols: 18, filas: 14 }, VoidListener);
+            p.advance(&mut t, falso.as_bytes());
+            remarcar(&mut t, &e);
+            assert!((0..14).all(|l| marca_fila(&t, Line(l)).is_none()), "{falso:?}");
+        }
+        // Un comando partido en varias filas sí se reconoce.
+        let mut l = Term::new(CfgTerm::default(), &Medida { cols: 18, filas: 14 }, VoidListener);
+        p.advance(&mut l, "~/a\r\n❯ echo una-linea-que-no-cabe".as_bytes());
+        remarcar(&mut l, &e);
+        assert_eq!(marca_fila(&l, Line(1)), Some((b'p', 4)));
         // Repetirlo no cambia nada.
         remarcar(&mut t, &e);
         assert_eq!((0..14).filter(|l| marca_fila(&t, Line(*l)).is_some()).count(), 7);
