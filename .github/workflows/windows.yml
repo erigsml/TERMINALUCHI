@@ -14,6 +14,11 @@ jobs:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v4
+      # Tarda segundos: si Git Bash no se entiende con la integración, se sabe antes de compilar.
+      - name: Integración con Git Bash
+        run: |
+          & "C:\Program Files\Git\bin\bash.exe" --noprofile --norc shell/probar-gitbash.sh
+          exit $LASTEXITCODE
       - run: rustup update stable --no-self-update
       - uses: actions/cache/restore@v4
         with:

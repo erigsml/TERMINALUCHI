@@ -5,6 +5,9 @@
 # Clave de esta terminal: solo valen las marcas que la llevan. No pasa a los programas que abras.
 __tlu_k=${TLU_CLAVE:+k=$TLU_CLAVE;}
 unset TLU_CLAVE TLU_RC
+# Git Bash dice msys o cygwin, según su versión.
+__tlu_win=
+[[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && __tlu_win=1
 
 # `ng completion script` tarda más de un segundo en cada shell nueva: se guarda en caché
 # y se renueva en segundo plano una vez por semana.
@@ -38,8 +41,8 @@ __tlu_rama() {
             if [[ -f $g ]]; then 
                 IFS= read -r h <"$g"; g=${h#gitdir: }
                 # En Windows, abrir una ruta de red manda tus credenciales a ese servidor.
-                [[ $OSTYPE == msys* && ( $g == [/\\][/\\]* || $g == [/\\]\?\?* ) ]] && return
-                [[ $g == /* || $OSTYPE == msys* && $g == [a-zA-Z]:* ]] || g=$d/$g
+                [[ -n $__tlu_win && ( $g == [/\\][/\\]* || $g == [/\\]\?\?* ) ]] && return
+                [[ $g == /* || -n $__tlu_win && $g == [a-zA-Z]:* ]] || g=$d/$g
             fi
             if [[ -r $g/HEAD ]] && IFS= read -r h <"$g/HEAD"; then
                 if [[ $h == ref:* ]]; then __tlu_git="  ${h#ref: refs/heads/}"; else __tlu_git="  ${h:0:7}"; fi
@@ -54,7 +57,7 @@ __tlu_rama() {
 # y Git Bash da la ruta de Windows cuando la suya es inventada (/tmp, /home).
 __tlu_lugar() {
     __tlu_pwd=$PWD
-    if [[ $OSTYPE == msys* ]]; then [[ $PWD == /[a-zA-Z] || $PWD == /[a-zA-Z]/* ]] || __tlu_pwd=$(pwd -W)
+    if [[ -n $__tlu_win ]]; then [[ $PWD == /[a-zA-Z] || $PWD == /[a-zA-Z]/* ]] || __tlu_pwd=$(pwd -W)
     elif [[ -n $WSL_DISTRO_NAME ]]; then __tlu_pwd="wsl://$WSL_DISTRO_NAME$PWD"; fi
 }
 __tlu_antes() { local s=$?; printf '\e]133;%sD;%s\a' "$__tlu_k" "$s"; return "$s"; }
