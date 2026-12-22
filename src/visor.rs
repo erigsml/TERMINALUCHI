@@ -75,23 +75,29 @@ pub fn ancho(c: char, col: usize) -> usize { if c == '\t' { 4 - col % 4 } else {
 fn git_de_red(dir: &Path) -> bool {
     let leer = |p: PathBuf| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     // Git también prueba si cada carpeta es ella misma un repositorio, y entonces sigue su «commondir».
-    if dir.ancestors().any(|d| d.join("commondir").exists() && d.join("HEAD").exists()) { return true; }
+    // Se pregunta sin seguir enlaces: seguir uno ya sería abrir la ruta a la que apunta.
+    let hay = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+    let enlace = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
+    let raros = |g: &Path| ["", "HEAD", "config", "config.worktree", "commondir", "index", "refs", "packed-refs", "info", "objects", "objects/info", "objects/pack"].iter().any(|n| enlace(&if n.is_empty() { g.to_path_buf() } else { g.join(n) }));
+    if dir.ancestors().any(|d| hay(&d.join("commondir"))) { return true; }
     // Todos los que haya hacia arriba: si el más cercano no vale, git sigue con el siguiente.
-    dir.ancestors().map(|d| (d, d.join(".git"))).filter(|(_, g)| g.exists()).any(|(d, mut g)| {
+    dir.ancestors().map(|d| (d, d.join(".git"))).filter(|(_, g)| hay(g)).any(|(d, mut g)| {
+        if raros(&g) { return true; }
         if g.is_file() {
             let t = leer(g);
             // Solo la forma exacta que escribe git: si él la leyera distinto, no serviría de nada revisarla.
             let Some(r) = t.strip_prefix("gitdir: ").and_then(limpia) else { return true };
             if de_red(r) { return true; }
             g = d.join(r);
-            if !g.join("HEAD").is_file() { return true; }
+            if raros(&g) || !g.join("HEAD").is_file() { return true; }
         }
         let comun = leer(g.join("commondir"));
         let Some(comun) = limpia(&comun) else { return true };
         if de_red(comun) { return true; }
         let base = g.join(comun);
+        if raros(&base) { return true; }
         // Un almacén prestado puede a su vez apuntar a otro: no se siguen.
-        base.join("objects/info/alternates").exists() || [g.join("config"), g.join("config.worktree"), base.join("config")].into_iter().any(|p| config_de_red(&leer(p)))
+        hay(&base.join("objects/info/alternates")) || [g.join("config"), g.join("config.worktree"), base.join("config")].into_iter().any(|p| config_de_red(&leer(p)))
     })
 }
 /// Una ruta relativa, sin disco ni equipo.
@@ -247,6 +253,14 @@ mod pruebas_abrir {
         std::fs::create_dir_all(d.join("s/x")).unwrap();
         for f in ["HEAD", "commondir"] { assert!(!git_de_red(&d.join("s/x"))); std::fs::write(d.join("s").join(f), "//h/x\n").unwrap(); }
         assert!(git_de_red(&d.join("s/x")));
+        #[cfg(unix)]
+        for f in ["HEAD", "config", "objects"] {
+            let g = d.join(format!("e-{f}/.git"));
+            std::fs::create_dir_all(&g).unwrap();
+            assert!(!git_de_red(g.parent().unwrap()));
+            std::os::unix::fs::symlink("//h/x", g.join(f)).unwrap();
+            assert!(git_de_red(g.parent().unwrap()), "{f}");
+        }
         // Un .git que no sirve no tapa al de más arriba.
         std::fs::create_dir_all(d.join("a/b/.git")).unwrap();
         std::fs::write(d.join("a/.git"), "gitdir: //h/x\n").unwrap();
