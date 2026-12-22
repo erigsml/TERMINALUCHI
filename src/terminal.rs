@@ -399,7 +399,7 @@ mod pruebas {
             t.escribir(b"\r");
             espera(&format!("{n}: primer bloque"), &t, |g, e| e.fase == Fase::Prompt && e.bloques.back().is_some_and(|b| b.cmd == "echo hola" && b.salida == 0 && b.dur.is_some() && salida_de(g, b.id) == "hola"));
             t.escribir(b"cd ..\r");
-            espera(&format!("{n}: carpeta"), &t, |_, e| e.fase == Fase::Prompt && e.bloques.len() == 2 && e.cwd.is_dir() && dir.starts_with(&e.cwd) && e.cwd != dir);
+            espera(&format!("{n}: carpeta"), &t, |_, e| e.fase == Fase::Prompt && e.bloques.len() == 2 && e.cwd.canonicalize().ok().as_deref() == dir.canonicalize().unwrap().parent());
             // Como el historial: se vacía la línea y se escribe otra encima.
             t.escribir(b"no-existe-xyz");
             espera(&format!("{n}: segunda entrada"), &t, escrito("no-existe-xyz"));
