@@ -40,6 +40,23 @@ jobs:
           python herramientas\licencias.py x86_64-pc-windows-msvc Terminaluchi\LICENCIAS-DE-TERCEROS.txt
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Compress-Archive Terminaluchi Terminaluchi-Windows.zip
+      - name: Instalador
+        run: |
+          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(.+?)"').Groups[1].Value
+          "VERSION=$v" >> $env:GITHUB_ENV
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$v" herramientas\instalador.iss
+          exit $LASTEXITCODE
+      - name: Probar el instalador
+        run: ./herramientas/probar-instalador.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Fotos-Windows
+          path: fotos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Terminaluchi-Instalador
+          path: Terminaluchi-Instalador.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Terminaluchi-Windows

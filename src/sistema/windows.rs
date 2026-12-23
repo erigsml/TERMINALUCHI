@@ -26,6 +26,9 @@ fn abrir(pid: i32, permisos: u32) -> Option<Asa> {
 pub fn preparar() {
     // Las DLL no se buscan en la carpeta actual, que puede ser la de un repositorio ajeno.
     unsafe { SetDllDirectoryW([0u16].as_ptr()); }
+    // Mientras exista, el instalador sabe que está abierta y no la cierra. Windows lo suelta al salir.
+    let abierta: Vec<u16> = "Terminaluchi-abierta\0".encode_utf16().collect();
+    unsafe { CreateMutexW(std::ptr::null(), 0, abierta.as_ptr()); }
     // Las shells heredan nuestro entorno: fuera el rastro de la terminal o del agente que nos abrió.
     for (k, _) in std::env::vars_os() {
         if crate::pty::sobra(&k.to_string_lossy()) { unsafe { std::env::remove_var(&k); } }

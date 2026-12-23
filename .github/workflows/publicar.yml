@@ -42,7 +42,7 @@ jobs:
           (bash herramientas/notas.sh "$v"; echo; echo "Cómo instalarla: [README](https://github.com/$GITHUB_REPOSITORY#instalación).") > notas.md
           cat notas.md
           cd descargas
-          test -s Terminaluchi-Windows.zip && test -s Terminaluchi-Linux.tar.gz
+          test -s Terminaluchi-Instalador.exe && test -s Terminaluchi-Windows.zip && test -s Terminaluchi-Linux.tar.gz
           sha256sum Terminaluchi-* | tee SHA256SUMS.txt
       - name: Publicar
         if: github.ref_type == 'tag'
