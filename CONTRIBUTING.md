@@ -30,6 +30,6 @@ Lo que envíes queda bajo la [licencia MIT](LICENSE).
 
 1. Pon el número nuevo en `Cargo.toml` y corre `cargo build` para que cambie también `Cargo.lock`.
 2. En `CHANGELOG.md`, cambia «Sin publicar» por el número y la fecha.
-3. Súbelo a `main` y crea la etiqueta: `git tag v0.5.0` y `git push origin v0.5.0`.
+3. Súbelo a `main` y crea la etiqueta: `git tag v0.5.0` y `git push origin v0.5.0`. El último commit no puede llevar `[skip ci]`: GitHub tampoco publicaría la etiqueta.
 
 GitHub prueba, empaqueta y publica las dos descargas. Para ensayarlo sin publicar nada, abre **Actions → Publicar → Run workflow**.
