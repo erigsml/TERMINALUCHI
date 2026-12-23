@@ -1,16 +1,16 @@
 # Cómo ayudar
 
-Gracias por querer mejorar Terminaluchi. 💜
+Gracias por querer mejorar Terminaluchi.
 
 ## Avisar de un error o proponer algo
 
 Abre un [issue](https://github.com/erigsml/TERMINALUCHI/issues/new/choose). Antes de pegar una captura o la salida de un comando, revisa que no tenga contraseñas ni datos privados.
 
-Si es un problema de seguridad, no lo publiques: escribe en privado desde [el perfil de erigsml](https://github.com/erigsml).
+Si es un problema de seguridad, no lo publiques: infórmalo en privado desde la pestaña [Security](https://github.com/erigsml/TERMINALUCHI/security/advisories/new).
 
 ## Cambiar el código
 
-Necesitas lo mismo que para [instalar desde el código](README.md#-instalación).
+Necesitas lo mismo que para [instalar desde el código](README.md#desde-el-código).
 
 ```bash
 cargo run --release      # abrirla
