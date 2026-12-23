@@ -15,6 +15,7 @@ pub fn preparar() {
 /// El escritorio conserva lo que se le entregó: aquí no hace falta.
 pub fn pide_pintar(_: &winit::window::Window) -> bool { false }
 pub fn soltar_memoria() { unsafe { libc::malloc_trim(0); } }
+pub fn datos_locales() -> Option<std::path::PathBuf> { None }
 pub fn sin_prisa() { unsafe { libc::nice(10); } }
 pub fn bytes_al_azar(b: &mut [u8]) -> std::io::Result<()> { std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, b) }
 

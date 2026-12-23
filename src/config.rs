@@ -150,8 +150,8 @@ pub fn home() -> PathBuf {
 }
 fn xdg(var: &str, def: &str) -> PathBuf {
     // En Windows todo va en %LOCALAPPDATA%\Terminaluchi, menos la configuración, que está donde en Linux.
-    if let Some(d) = std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows) && def != ".config") {
-        let p = PathBuf::from(d).join("Terminaluchi").join(if def == ".cache" { "cache" } else { "datos" });
+    if let Some(d) = crate::sistema::datos_locales().filter(|_| def != ".config") {
+        let p = d.join("Terminaluchi").join(if def == ".cache" { "cache" } else { "datos" });
         let _ = std::fs::create_dir_all(&p);
         return p;
     }

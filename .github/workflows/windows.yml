@@ -48,6 +48,19 @@ jobs:
           exit $LASTEXITCODE
       - name: Probar el instalador
         run: ./herramientas/probar-instalador.ps1
+      - name: Paquete para Microsoft Store
+        run: |
+          ./herramientas/tienda.ps1 $env:VERSION
+          mkdir tienda | Out-Null
+          copy Terminaluchi.msix tienda\
+      # Con la version de pruebas, que acepta un guion.
+      - run: cargo build --release --locked --features pruebas
+      - name: Probar el paquete de la tienda
+        run: ./herramientas/probar-tienda.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tienda
+          path: tienda
       - uses: actions/upload-artifact@v4
         if: always()
         with:

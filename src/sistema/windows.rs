@@ -41,6 +41,19 @@ pub fn pide_pintar(v: &winit::window::Window) -> bool {
     unsafe { windows_sys::Win32::Graphics::Gdi::GetUpdateRect(h.hwnd.get() as _, std::ptr::null_mut(), 0) != 0 }
 }
 pub fn soltar_memoria() {}
+/// Dónde guardar lo nuestro. A una aplicación de Microsoft Store, Windows le aparta su propia copia de AppData y las shells
+/// no la ven: por eso se usa la ruta real de esa copia, la misma para todos.
+pub fn datos_locales() -> Option<PathBuf> {
+    static D: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    D.get_or_init(|| {
+        let d = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+        let mut n = [0u16; 256];
+        let mut l = n.len() as u32;
+        let r = unsafe { windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName(&mut l, n.as_mut_ptr()) };
+        if r != 0 { return Some(d); }
+        Some(d.join("Packages").join(String::from_utf16_lossy(&n[..(l as usize).saturating_sub(1)])).join(r"LocalCache\Local"))
+    }).clone()
+}
 pub fn sin_prisa() { unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); } }
 pub fn bytes_al_azar(b: &mut [u8]) -> std::io::Result<()> {
     #[link(name = "advapi32")]

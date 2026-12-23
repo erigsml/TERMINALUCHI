@@ -7,6 +7,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 ### Novedades
 
 - Instalador para Windows: la deja en el menú Inicio, no pide ser administrador y se desinstala como cualquier programa.
+- Preparada para Microsoft Store.
 
 ## [0.4.1] - 2026-12-23
 

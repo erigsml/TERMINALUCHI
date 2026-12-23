@@ -1,0 +1,32 @@
+name: Certificar
+on: { push: { branches: [tienda] } }
+permissions: { contents: read }
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: { RUSTFLAGS: -C target-feature=+crt-static }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-${{ hashFiles('Cargo.lock') }}-
+      - run: cargo build --release --locked
+      - run: |
+          mkdir Terminaluchi
+          copy target\release\terminaluchi.exe Terminaluchi\
+          copy assets\NotoColorEmoji.ttf Terminaluchi\
+      - run: |
+          ./herramientas/tienda.ps1 0.5.0
+          & "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe" reset | Out-Null
+          & "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe" test -appxpackagepath "$PWD\Terminaluchi.msix" -reportoutputpath "$PWD\informe.xml" | Select-Object -Last 15
+          [xml]$x = Get-Content informe.xml
+          "GENERAL: $($x.REPORT.OVERALL_RESULT)"
+          $x.SelectNodes('//TEST') | ForEach-Object { "$($_.RESULT.InnerText)`t$($_.NAME)`topcional=$($_.OPTIONAL)"; if ($_.RESULT.InnerText -ne 'PASS') { $_.MESSAGES.MESSAGE | ForEach-Object { "      $($_.TEXT)" } } }
+        timeout-minutes: 15
