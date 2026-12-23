@@ -33,11 +33,17 @@ pub fn propias() -> Vec<PathBuf> {
     v
 }
 
+const LADO: u32 = 16_384;
 fn abrir(p: &Path) -> Result<DynamicImage, String> {
     let e = |e: image::ImageError| e.to_string();
     let mut d = ImageReader::open(p).and_then(|r| r.with_guessed_format()).map_err(|_| "No se encuentra la foto".to_string())?.into_decoder().map_err(e)?;
     // Las del celular suelen venir giradas y lo dicen aparte.
     let giro = d.orientation().map_err(e)?;
+    // Un archivo diminuto puede decir que mide millones de píxeles: se mira antes de pedir la memoria.
+    let mut lim = image::Limits::default();
+    (lim.max_image_width, lim.max_image_height) = (Some(LADO), Some(LADO));
+    lim.reserve(d.total_bytes()).map_err(|_| "La foto es demasiado grande")?;
+    d.set_limits(lim).map_err(|_| "La foto es demasiado grande")?;
     let mut i = DynamicImage::from_decoder(d).map_err(e)?;
     i.apply_orientation(giro);
     Ok(i)
@@ -144,6 +150,21 @@ mod pruebas {
             let mut v = vec![0xffffff, 0x123456];
             mezcla(&mut v, &t, 0.0, false);
             assert_eq!(v, [t.fondo; 2]);
+        }
+    }
+    #[test]
+    fn no_abre_fotos_trucadas() {
+        // Un BMP de 54 bytes que dice medir 30000×30000, y otro de 16000×16000.
+        for (n, lado) in [30_000u32, 16_000].into_iter().enumerate() {
+            let mut b = b"BM".to_vec();
+            b.extend([54u32, 0, 54, 40, lado, lado].iter().flat_map(|v| v.to_le_bytes()));
+            b.extend([1, 0, 24, 0]);
+            b.resize(54, 0);
+            let p = std::env::temp_dir().join(format!("tlu-trucada-{}-{n}.bmp", std::process::id()));
+            std::fs::write(&p, b).unwrap();
+            let r = abrir(&p);
+            let _ = std::fs::remove_file(&p);
+            assert_eq!(r.err().as_deref(), Some("La foto es demasiado grande"));
         }
     }
     #[test]

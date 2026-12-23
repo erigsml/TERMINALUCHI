@@ -92,6 +92,12 @@ pub fn leer_yaml(t: &str) -> Option<Tema> {
     }
     Some(Tema { foto, ..Tema::nuevo(fondo?, texto?, acento?, base).derivar() })
 }
+/// Dónde está la foto de un tema. Un tema puede venir de internet: si la foto apunta a la red no se toca,
+/// porque en Windows solo mirarla ya le manda tus credenciales a ese equipo.
+fn ruta_foto(tema: &std::path::Path, foto: &str) -> Option<PathBuf> {
+    let f = crate::config::expandir(foto);
+    (!crate::visor::de_red(foto) && !crate::visor::de_red(&f.to_string_lossy())).then(|| tema.with_file_name(f))
+}
 /// Los temas se releen a menudo: cada ruta se guarda una sola vez.
 fn fija(s: String) -> &'static str {
     static V: parking_lot::Mutex<Vec<&'static str>> = parking_lot::Mutex::new(vec![]);
@@ -115,7 +121,7 @@ pub fn todos() -> Vec<(String, Tema)> {
             let Ok(txt) = std::fs::read_to_string(&p) else { continue };
             let Some(mut t) = leer_yaml(&txt) else { continue };
             // La ruta de la foto puede ser relativa a la carpeta del tema.
-            t.foto = t.foto.map(|f| (fija(p.with_file_name(crate::config::expandir(f.0)).to_string_lossy().into_owned()), f.1));
+            t.foto = t.foto.and_then(|f| Some((fija(ruta_foto(&p, f.0)?.to_string_lossy().into_owned()), f.1)));
             // Si el archivo trae nombre se usa ese; si no, el del archivo.
             let propio = txt.lines().find_map(|l| l.strip_prefix("name:")).map(|n| n.trim().trim_matches(['"', '\'']).to_string()).filter(|n| !n.is_empty());
             let n: String = if let Some(n) = propio { n } else { p.file_stem().unwrap_or_default().to_string_lossy().split(['_', '-']).map(|w| { let mut c = w.chars(); c.next().map(|x| x.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }).collect::<Vec<_>>().join(" ") };
@@ -125,4 +131,19 @@ pub fn todos() -> Vec<(String, Tema)> {
     leer(dir_temas(), 0, &mut v);
     leer(crate::config::home().join(".local/share/warp-terminal/themes"), 0, &mut v);
     v
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn foto_de_un_tema() {
+        let y = "background: '#000000'\naccent: '#61413d'\nforeground: '#ffffff'\nbackground_image:\n  path: a b.jpg\n  opacity: 45\n";
+        assert_eq!(leer_yaml(y).unwrap().foto, Some(("a b.jpg", 45)));
+        let r = |f| ruta_foto(std::path::Path::new("/t/x.yaml"), f);
+        assert_eq!(r("a.jpg"), Some("/t/a.jpg".into()));
+        assert_eq!(r("/f/a.jpg"), Some("/f/a.jpg".into()));
+        for f in ["//h/x.jpg", r"\\h\x.jpg", r"/\h\x.jpg", r"\??\UNC\h\x.jpg", " //h/x.jpg"] { assert_eq!(r(f), None, "{f}"); }
+        assert!(r("~///h/x.jpg").is_none_or(|p| !crate::visor::de_red(&p.to_string_lossy())));
+    }
 }

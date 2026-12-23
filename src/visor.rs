@@ -107,7 +107,7 @@ fn limpia(s: &str) -> Option<&str> {
     let s = s.trim_end_matches(['\r', '\n']);
     (s == s.trim() && !s.contains(|c: char| c.is_control() || c == char::REPLACEMENT_CHARACTER)).then_some(s)
 }
-fn de_red(s: &str) -> bool { let mut c = s.trim_start().chars(); matches!((c.next(), c.next()), (Some('/' | '\\'), Some('/' | '\\' | '?'))) }
+pub fn de_red(s: &str) -> bool { let mut c = s.trim_start().chars(); matches!((c.next(), c.next()), (Some('/' | '\\'), Some('/' | '\\' | '?'))) }
 fn config_de_red(t: &str) -> bool {
     t.lines().any(|l| {
         // Las comillas pueden ir en cualquier parte del valor.
