@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/erigsml/TERMINALUCHI/blob/main/LICENSE"><img src="https://img.shields.io/github/license/erigsml/TERMINALUCHI?label=licencia&amp;labelColor=333&amp;color=666" alt="Licencia MIT"></a>
+  <a href="https://github.com/erigsml/TERMINALUCHI/blob/main/LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-666?labelColor=333" alt="Licencia MIT"></a>
   <a href="https://github.com/erigsml/TERMINALUCHI/releases"><img src="https://img.shields.io/github/downloads/erigsml/TERMINALUCHI/total?label=descargas&amp;labelColor=333&amp;color=666" alt="Descargas"></a>
   <a href="https://github.com/erigsml/TERMINALUCHI/stargazers"><img src="https://img.shields.io/github/stars/erigsml/TERMINALUCHI?style=social&amp;label=Estrellas" alt="Estrellas"></a>
   <a href="https://github.com/erigsml/TERMINALUCHI/releases/latest"><img src="https://img.shields.io/github/v/release/erigsml/TERMINALUCHI?label=versi%C3%B3n&amp;labelColor=333&amp;color=666" alt="Última versión"></a>
