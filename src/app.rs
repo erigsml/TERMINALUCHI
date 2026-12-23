@@ -1944,7 +1944,9 @@ impl ApplicationHandler<Aviso> for App {
         #[cfg(windows)]
         let at = {
             use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
-            at.with_undecorated_shadow(true).with_window_icon(winit::window::Icon::from_resource(1, None).ok())
+            // Windows usa dos: el chico en la ventana y el grande en la barra de tareas y Alt+Tab.
+            let icono = winit::window::Icon::from_resource(1, None).ok();
+            at.with_undecorated_shadow(true).with_window_icon(icono.clone()).with_taskbar_icon(icono)
         };
         #[cfg(unix)]
         let at = winit::platform::wayland::WindowAttributesExtWayland::with_name(at, "terminaluchi", "terminaluchi");
