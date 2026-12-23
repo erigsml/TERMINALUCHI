@@ -3,7 +3,7 @@ $ErrorActionPreference = "Continue"; $PSStyle.OutputRendering = "PlainText"
 New-Item -ItemType Directory -Force fotos | Out-Null
 $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1 -ExpandProperty FullName
 $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=D566DD46-EC1C-48CF-B458-697139729F20' -CertStoreLocation Cert:\CurrentUser\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
-Export-Certificate $c -FilePath c.cer | Out-Null; Import-Certificate c.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null; Import-Certificate c.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+Export-Certificate -Cert $c -FilePath c.cer | Out-Null; Import-Certificate c.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 $man = 'herramientas\tienda\AppxManifest.xml'; $orig = [IO.File]::ReadAllText("$PWD\$man")
 foreach ($var in 'normal', 'sinvirtual') {
   foreach ($sh in 'powershell', 'gitbash') {
