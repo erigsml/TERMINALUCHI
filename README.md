@@ -136,7 +136,15 @@ Terminaluchi es para Linux, con Windows en pruebas, y no trae IA propia: le deja
 
 ### 🐧 Linux
 
-Necesitas [Rust](https://rustup.rs), un compilador de C y fontconfig:
+**Con el paquete** (x86_64; Ubuntu 22.04, Debian 12, Fedora 36 o más nuevos). Baja `Terminaluchi-Linux.tar.gz` de
+[**Releases**](https://github.com/erigsml/TERMINALUCHI/releases) y, en la carpeta donde quedó:
+
+```bash
+tar xzf Terminaluchi-Linux.tar.gz
+bash Terminaluchi-Linux/instalar.sh
+```
+
+**Desde el código.** Necesitas [Rust](https://rustup.rs), un compilador de C y fontconfig:
 
 ```bash
 # Fedora
