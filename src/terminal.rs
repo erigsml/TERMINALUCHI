@@ -40,6 +40,10 @@ pub enum Aviso {
     Historia(Shell, Vec<u8>),
     Git(std::path::PathBuf, Option<crate::visor::Repo>),
     Vista(u32, u32, Box<crate::visor::Parte>),
+    /// Se guardó config.toml.
+    Config,
+    /// El escritorio está en modo oscuro (o claro).
+    Oscuro(bool),
 }
 pub type Proxy = winit::event_loop::EventLoopProxy<Aviso>;
 
@@ -118,6 +122,8 @@ pub fn ahora_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+fn opciones(historial: usize, cursor: CursorShape) -> CfgTerm { CfgTerm { scrolling_history: historial, kitty_keyboard: true, default_cursor_style: CursorStyle { shape: cursor, blinking: false }, ..Default::default() } }
+
 pub struct Arranque<'a> {
     pub id: u32,
     pub shell: Shell,
@@ -146,8 +152,7 @@ impl Terminal {
             tam: Mutex::new(WindowSize { num_lines: a.medida.filas as u16, num_cols: a.medida.cols as u16, cell_width: a.celda.0 as u16, cell_height: a.celda.1 as u16 }),
             proxy,
         });
-        let cfg = CfgTerm { scrolling_history: a.historial, kitty_keyboard: true, default_cursor_style: CursorStyle { shape: a.cursor, blinking: false }, ..Default::default() };
-        let term = Arc::new(Mutex::new(Term::new(cfg, &a.medida, Oyente(comun.clone()))));
+        let term = Arc::new(Mutex::new(Term::new(opciones(a.historial, a.cursor), &a.medida, Oyente(comun.clone()))));
         let (t, c) = (term.clone(), comun.clone());
         std::thread::Builder::new().name("terminal".into()).stack_size(256 << 10).spawn(move || {
             hilo(&t, &c, lazo);
@@ -157,6 +162,8 @@ impl Terminal {
     }
 
     /// Convierte la shell de reserva en una pestaña de verdad.
+    /// Cambia el historial y el cursor de una terminal ya abierta.
+    pub fn configurar(&self, historial: usize, cursor: CursorShape) { self.term.lock().set_options(opciones(historial, cursor)); }
     pub fn activar(&mut self, cwd: &Path, pendiente: Option<String>) {
         // La shell responde en cuanto recibe su carpeta: el estado tiene que estar listo antes.
         let mut e = self.comun.estado.lock();

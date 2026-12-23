@@ -34,16 +34,18 @@ pub const TODOS: &[(Atajo, &str, &str, &str)] = &[
     (Historial, "historial", "Historial de sesiones", "ctrl+shift+h"),
     (Uso, "estadisticas", "Estadísticas de uso", "ctrl+shift+u"),
     (Ajustes, "ajustes", "Ajustes", "ctrl+,"),
-    (Mas, "texto_mas", "Agrandar el texto", "ctrl++"),
-    (Menos, "texto_menos", "Achicar el texto", "ctrl+-"),
-    (TamanoNormal, "texto_normal", "Tamaño normal", "ctrl+0"),
+    (Mas, "texto_mas", "Agrandar todo", "ctrl++"),
+    (Menos, "texto_menos", "Achicar todo", "ctrl+-"),
+    (TamanoNormal, "texto_normal", "Zoom normal", "ctrl+0"),
     (Completa, "pantalla_completa", "Pantalla completa", "f11"),
 ];
 
+#[derive(Clone, PartialEq)]
 pub struct Atajos(pub Vec<String>);
 impl Default for Atajos { fn default() -> Self { Atajos(TODOS.iter().map(|a| a.3.to_string()).collect()) } }
 impl Atajos {
-    pub fn poner(&mut self, clave: &str, combo: &str) { if let Some(i) = TODOS.iter().position(|a| a.1 == clave) { self.0[i] = combo.to_lowercase(); } }
+    /// `false` si ese atajo no existe.
+    pub fn poner(&mut self, clave: &str, combo: &str) -> bool { let i = TODOS.iter().position(|a| a.1 == clave); if let Some(i) = i { self.0[i] = combo.to_lowercase(); } i.is_some() }
     pub fn de(&self, combo: &str) -> Option<Atajo> { if combo.is_empty() { return None; } self.0.iter().position(|c| c == combo).map(|i| TODOS[i].0) }
     pub fn bonito(&self, a: Atajo) -> String { TODOS.iter().position(|x| x.0 == a).map(|i| bonito(&self.0[i])).unwrap_or_default() }
 }

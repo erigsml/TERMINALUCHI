@@ -30,3 +30,6 @@ pub fn buscar(familia: &str, peso: i32, cursiva: bool, ch: Option<char>) -> Opti
         None => d.faces().find_map(|f| lugar(f.id)),
     }
 }
+
+/// Nombres de las letras instaladas; con `fijas`, solo las de ancho fijo.
+pub fn familias(fijas: bool) -> Vec<String> { todas().faces().filter(|f| !fijas || f.monospaced).filter_map(|f| f.families.first()).map(|f| f.0.clone()).collect() }

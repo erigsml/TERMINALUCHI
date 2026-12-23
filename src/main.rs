@@ -2,6 +2,7 @@
 // En Windows, que no abra además una ventana de consola.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod agentes;
+mod ajustes;
 mod app;
 mod archivos;
 mod atajos;

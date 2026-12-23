@@ -30,18 +30,24 @@ impl Shell {
 }
 
 static INSTALADAS: std::sync::OnceLock<Vec<Shell>> = std::sync::OnceLock::new();
-static PREFERIDA: std::sync::OnceLock<Shell> = std::sync::OnceLock::new();
+/// Posición en `TODAS`; fuera de rango es que no se ha elegido ninguna.
+static PREFERIDA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 /// Las que se ofrecen en el menú. Preguntarle a WSL tarda: hasta que conteste, no sale.
 pub fn disponibles() -> Vec<Shell> { INSTALADAS.get().cloned().unwrap_or_else(|| vec![preferida()]) }
 /// Con la que se abren las terminales nuevas.
-pub fn preferida() -> Shell { PREFERIDA.get().copied().unwrap_or(if cfg!(windows) { Shell::PowerShell } else { Shell::Bash }) }
-/// Toma la de la configuración, si está instalada, y busca las demás sin hacer esperar.
-pub fn preparar(clave: &str) {
+pub fn preferida() -> Shell { TODAS.get(PREFERIDA.load(std::sync::atomic::Ordering::Relaxed)).copied().unwrap_or(if cfg!(windows) { Shell::PowerShell } else { Shell::Bash }) }
+/// Usa la que pide la configuración, si está instalada.
+pub fn preferir(clave: &str) {
     #[cfg(unix)]
     let _ = clave;
     #[cfg(windows)]
+    if let Some(s) = Shell::de(clave).filter(|s| programa(*s).is_some()) { PREFERIDA.store(s as usize, std::sync::atomic::Ordering::Relaxed); }
+}
+/// Toma la de la configuración y busca las demás sin hacer esperar.
+pub fn preparar(clave: &str) {
+    preferir(clave);
+    #[cfg(windows)]
     {
-        if let Some(s) = Shell::de(clave).filter(|s| programa(*s).is_some()) { let _ = PREFERIDA.set(s); }
         std::thread::spawn(|| { let _ = INSTALADAS.set([Shell::PowerShell, Shell::GitBash, Shell::Wsl].into_iter().filter(|s| programa(*s).is_some() && (*s != Shell::Wsl || hay_linux())).collect()); });
     }
 }

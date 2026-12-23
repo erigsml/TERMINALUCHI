@@ -59,6 +59,19 @@ pub fn abrir_fuera(que: &str) {
 /// Lo que hay en tu perfil ya es solo tuyo por los permisos de la carpeta.
 pub fn privado(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions { o }
 
+/// Llama a `avisa` cada vez que cambia ese archivo. Se mira la fecha una vez por segundo.
+pub fn vigilar(ruta: PathBuf, avisa: impl Fn() + Send + 'static) {
+    let _ = std::thread::Builder::new().name("vigia".into()).stack_size(64 << 10).spawn(move || {
+        let ver = || std::fs::metadata(&ruta).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+        let mut antes = ver();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let ya = ver();
+            if ya.is_some() && ya != antes { antes = ya; avisa(); }
+        }
+    });
+}
+
 /// (día local desde 1970, día de la semana con lunes = 0, hora, mes, día del mes)
 pub fn local(ts: u32) -> (i32, usize, usize, u32, u32) {
     let n = (ts as u64 + 11_644_473_600) * 10_000_000;

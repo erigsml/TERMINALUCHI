@@ -11,6 +11,7 @@ use swash::{CacheKey, FontRef};
 #[cfg_attr(windows, path = "fuentes/windows.rs")]
 mod buscador;
 use buscador::buscar;
+pub use buscador::familias;
 
 struct Cara { datos: Mmap, offset: u32, key: CacheKey, peso: f32 }
 impl Cara {
@@ -97,11 +98,11 @@ impl Fuentes {
     }
 
     /// (ancho, alto, línea base) de la celda de la terminal.
-    pub fn celda(&self, px: f32) -> (i32, i32, i32) {
+    pub fn celda(&self, px: f32, aire: f32) -> (i32, i32, i32) {
         let f = self.caras[0].fr();
         let m = f.metrics(&[]).scale(px);
         let av = f.glyph_metrics(&[]).scale(px).advance_width(f.charmap().map('M'));
-        let alto = ((m.ascent + m.descent) * 1.02).ceil();
+        let alto = ((m.ascent + m.descent) * 1.02 * aire).ceil();
         let base = ((alto - m.ascent - m.descent) / 2.0 + m.ascent).round();
         (av.round().max(1.0) as i32, alto as i32, base as i32)
     }

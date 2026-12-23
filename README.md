@@ -196,6 +196,20 @@ Como el programa no está firmado, Windows puede avisarte al abrirlo.
 
 Todos se cambian desde Ajustes o en `~/.config/terminaluchi/config.toml`.
 
+## Configuración
+
+`Ctrl+,` abre los Ajustes, con secciones y un buscador. `Ctrl +`, `Ctrl −`, `Ctrl 0` y Ctrl + rueda cambian el zoom de **toda** la ventana; el tamaño del texto de la terminal va aparte.
+
+Todo se guarda en `~/.config/terminaluchi/config.toml`, que también puedes editar a mano: los cambios se aplican al guardar, sin reiniciar, y si algo está mal te dice en qué línea.
+
+```toml
+zoom = 110
+tamano = 13
+tema_sistema = true        # claro u oscuro, según tu escritorio
+copiar_al_seleccionar = true
+atajo.barra = "ctrl+b"
+```
+
 ## 💜 Créditos
 
 - Inspirada en [midudev](https://midu.dev) y en lo bien que se siente [Warp](https://www.warp.dev).

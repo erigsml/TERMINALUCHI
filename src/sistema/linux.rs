@@ -14,6 +14,41 @@ pub fn abrir_fuera(que: &str) { let mut c = Command::new("xdg-open"); c.arg(que)
 /// Solo lo puede leer su dueño.
 pub fn privado(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions { std::os::unix::fs::OpenOptionsExt::mode(o, 0o600) }
 
+/// Llama a `avisa` cada vez que se guarda ese archivo. Duerme hasta que el sistema la despierta: no gasta nada mientras tanto.
+pub fn vigilar(ruta: PathBuf, avisa: impl Fn() + Send + 'static) {
+    let _ = std::thread::Builder::new().name("vigia".into()).stack_size(64 << 10).spawn(move || unsafe {
+        use std::os::unix::ffi::OsStrExt;
+        let fd = libc::inotify_init1(libc::IN_CLOEXEC);
+        if fd < 0 { return; }
+        // Se mira la carpeta, porque muchos editores guardan creando otro archivo. Y si es un enlace, también la del archivo de verdad.
+        let v = [Some(ruta.clone()), ruta.canonicalize().ok().filter(|r| *r != ruta)];
+        for d in v.iter().flatten().filter_map(|r| r.parent()) {
+            if let Ok(c) = std::ffi::CString::new(d.as_os_str().as_bytes()) { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO); }
+        }
+        let nombres: Vec<&[u8]> = v.iter().flatten().filter_map(|r| r.file_name()).map(|n| n.as_bytes()).collect();
+        let mut b = [0u8; 4096];
+        loop {
+            let n = libc::read(fd, b.as_mut_ptr() as _, b.len());
+            if n <= 0 { if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted { continue; } return; }
+            let (mut i, mut toca) = (0usize, false);
+            while i + 16 <= n as usize {
+                let l = u32::from_ne_bytes(b[i + 12..i + 16].try_into().unwrap()) as usize;
+                let nom = b[i + 16..(i + 16 + l).min(n as usize)].split(|c| *c == 0).next().unwrap_or(&[]);
+                toca |= nombres.contains(&nom);
+                i += 16 + l;
+            }
+            if toca { std::thread::sleep(std::time::Duration::from_millis(40)); avisa(); }
+        }
+    });
+}
+/// ¿Está el escritorio en modo oscuro? `None` si no lo dice.
+pub fn oscuro() -> Option<bool> {
+    let o = Command::new("gdbus").args(["call", "--session", "--timeout", "3", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.Read", "org.freedesktop.appearance", "color-scheme"]).output().ok()?;
+    let t = String::from_utf8_lossy(&o.stdout);
+    // 1 es oscuro, 2 claro y 0 «sin preferencia», que los escritorios usan para el claro.
+    t.split("uint32 ").nth(1)?.chars().next().map(|c| c == '1')
+}
+
 /// (día local desde 1970, día de la semana con lunes = 0, hora, mes, día del mes)
 pub fn local(ts: u32) -> (i32, usize, usize, u32, u32) {
     unsafe {

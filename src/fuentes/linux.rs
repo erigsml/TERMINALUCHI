@@ -49,3 +49,11 @@ pub fn buscar(familia: &str, peso: i32, cursiva: bool, ch: Option<char>) -> Opti
         res
     }
 }
+
+/// Nombres de las letras instaladas; con `fijas`, solo las de ancho fijo.
+pub fn familias(fijas: bool) -> Vec<String> {
+    let o = std::process::Command::new("fc-list").args(["-f", "%{fontformat}|%{color}|%{family}\n", if fijas { ":spacing=100" } else { ":lang=es" }]).output();
+    let t = o.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    // Fuera las que no se pueden dibujar (Type 1) y las de emojis. En «Inter,Inter Medium», la familia es lo primero.
+    t.lines().filter_map(|l| { let mut p = l.splitn(3, '|'); let (f, c, n) = (p.next()?, p.next()?, p.next()?); (matches!(f, "TrueType" | "CFF") && c != "True").then(|| n.split(',').next().unwrap_or(n).trim().replace('\\', "")) }).collect()
+}

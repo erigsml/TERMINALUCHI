@@ -47,7 +47,7 @@ pub enum Accion {
     NuevaSesion(u8), Buscador, IrPanel(u32), Retomar(String), Historial,
     Uso, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
-    Ajustes(u8), VerAjustes, Tema(usize), Tamano(i8), Alternar(u8), Cursor(u8), Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Detalles, GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
+    Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Detalles, GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
     Arbol(PathBuf, bool), Menu(Orden), BuscarOtro(bool), CerrarBusqueda,
 }
 /// Opciones de los menús.
@@ -165,7 +165,7 @@ enum GNodo { Hoja { cwd: PathBuf, #[serde(default)] shell: String, nombre: Strin
 struct Guardado { pestanas: Vec<GNodo>, activa: usize, barra: bool, ancho: f32, tam: (u32, u32), maximizada: bool, #[serde(default)] normal: Option<(u32, u32)>, #[serde(default)] grupos: Vec<Grupo>, #[serde(default)] marcas: Vec<(Option<u32>, String)>, #[serde(default)] abajo: Vec<Option<GAbajo>> }
 
 #[derive(PartialEq, Clone, Copy)]
-pub enum Campo { Ninguno, Barra, Texto, Paleta }
+pub enum Campo { Ninguno, Barra, Texto, Paleta, Ajustes }
 #[derive(Clone)]
 pub enum Destino { Atajo(Atajo), Panel(u32), Sesion(String), Tema(usize), Comando(String), Espacio(usize) }
 /// Una fila de la paleta de comandos.
@@ -198,7 +198,7 @@ pub struct App {
     pub activa: usize,
     pub paneles: HashMap<u32, Panel>,
     sig: u32,
-    reserva: Option<Terminal>,
+    pub reserva: Option<Terminal>,
     pedir_reserva: Option<Instant>,
     pub mods: ModifiersState,
     pub raton: (f32, f32),
@@ -231,6 +231,9 @@ pub struct App {
     pub temas: Vec<(String, crate::tema::Tema)>,
     /// Atajo que está esperando su nueva combinación.
     pub grabando: Option<usize>,
+    pub hoja: crate::ajustes::Hoja,
+    /// ¿El escritorio está en modo oscuro? Solo se mira si el tema sigue al sistema.
+    pub oscuro: bool,
     historia_lista: bool,
     /// El historial de WSL se pide una vez, al abrir la primera.
     #[cfg(windows)]
@@ -279,9 +282,6 @@ impl App {
     pub fn new(proxy: Proxy, inicio: Instant, carpeta: Option<PathBuf>) -> Self {
         let cfg = Config::cargar();
         crate::shell::preparar(&cfg.shell);
-        let temas = crate::tema::todos();
-        crate::tema::poner(temas.iter().find(|t| t.0 == cfg.tema).unwrap_or(&temas[0]).1);
-        drop(temas);
         // Solo la primera ventana guarda y restaura las pestañas.
         let dueno = std::fs::File::create(config::dir_estado().join("bloqueo")).ok()
             .filter(|f| f.try_lock().is_ok());
@@ -289,7 +289,7 @@ impl App {
             proxy, win: None, g: None, pestanas: vec![], activa: 0, paneles: HashMap::new(), sig: 1, reserva: None, pedir_reserva: None,
             mods: ModifiersState::empty(), raton: (-1.0, -1.0), sobre: usize::MAX, arrastre: Arrastre::Nada, clics: (inicio, (0.0, 0.0), 0), movio: false,
             menu: None, barra: true, modo_archivos: false, historial: false, buscador: String::new(), campo: Campo::Ninguno, paleta: None, grupos: vec![], espacios: vec![], renombra: None, toque: (inicio, 0), desliza: 0.0,
-            arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, historia_lista: false,
+            arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
             busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, respiro: None, repo: Default::default(), repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
@@ -317,6 +317,11 @@ impl App {
             }
         }
         if carpeta.is_some() || a.pestanas.is_empty() { a.nueva_pestana(carpeta.unwrap_or_else(home), None); }
+        a.poner_tema();
+        a.mirar_sistema();
+        a.avisar_errores();
+        let px = a.proxy.clone();
+        crate::sistema::vigilar(config::ruta(), move || { let _ = px.send_event(Aviso::Config); });
         a
     }
 
@@ -378,9 +383,10 @@ impl App {
         self.insertar_pestana(id);
     }
     fn insertar_pestana(&mut self, id: u32) {
-        let en = if self.pestanas.is_empty() { 0 } else { self.activa + 1 };
+        let fin = self.cfg.nueva_pestana == "al_final";
+        let en = if self.pestanas.is_empty() { 0 } else if fin { self.pestanas.len() } else { self.activa + 1 };
         // Como en Warp: la pestaña nueva nace en el grupo de la que estabas usando.
-        let grupo = self.pestanas.get(self.activa).and_then(|p| p.grupo);
+        let grupo = self.pestanas.get(if fin { en.saturating_sub(1) } else { self.activa }).and_then(|p| p.grupo);
         self.pestanas.insert(en, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo, nombre: String::new(), abajo: None });
         self.activar(en);
         self.guardar();
@@ -487,7 +493,7 @@ impl App {
         self.repintar();
     }
     pub fn foco(&self) -> u32 { self.pestanas.get(self.activa).map(|p| p.foco).unwrap_or(0) }
-    fn panel_de(&self, q: Propia) -> Option<u32> { self.paneles.iter().find(|p| p.1.propia == Some(q)).map(|p| *p.0) }
+    pub fn panel_de(&self, q: Propia) -> Option<u32> { self.paneles.iter().find(|p| p.1.propia == Some(q)).map(|p| *p.0) }
     /// Abre Estadísticas o Ajustes en su pestaña; si ya existe, va a ella y devuelve `false`.
     fn abrir_propia(&mut self, q: Propia) -> bool {
         if let Some(id) = self.panel_de(q) { self.ir_a(id); return false; }
@@ -501,6 +507,7 @@ impl App {
         let Some(p) = self.paneles.get(&id) else { return home() };
         p.viva.as_ref().map(|t| t.comun.estado.lock().cwd.clone()).unwrap_or_else(|| p.cwd.clone())
     }
+    fn carpeta_nueva(&self) -> PathBuf { if self.cfg.carpeta_nueva == "inicio" { home() } else { self.cwd(self.foco()) } }
     /// Nombre que se ve en la pestaña.
     pub fn titulo(&self, id: u32) -> String {
         let Some(p) = self.paneles.get(&id) else { return String::new() };
@@ -525,7 +532,7 @@ impl App {
             t.activar(&p.cwd, p.pendiente.take());
             Ok(t)
         } else {
-            Terminal::abrir(Arranque { id, shell: p.shell, cwd: &p.cwd, medida: m, celda, historial: self.cfg.historial, programa: p.programa.as_deref(), pendiente: p.pendiente.take(), reserva: false, cursor: forma_cursor(&self.cfg.cursor) }, self.proxy.clone())
+            Terminal::abrir(Arranque { id, shell: p.shell, cwd: &p.cwd, medida: m, celda, historial: self.cfg.historial as usize, programa: p.programa.as_deref(), pendiente: p.pendiente.take(), reserva: false, cursor: forma_cursor(&self.cfg.cursor) }, self.proxy.clone())
         };
         #[cfg(windows)]
         if p.shell == Shell::Wsl && !std::mem::replace(&mut self.wsl_leida, true) {
@@ -818,6 +825,7 @@ impl App {
     fn cual(&self) -> usize { self.panel().map_or(crate::shell::preferida(), |p| p.shell) as usize }
     /// Sugerencia del historial: lo que falta para completar lo escrito.
     pub fn sugerencia(&self, escrito: &str, e: &terminal::Estado) -> Option<String> {
+        if !self.cfg.sugerencias && !self.completa.as_ref().is_some_and(|c| c.historia) { return None; }
         // Con el historial abierto, en gris va lo elegido.
         if let Some(c) = self.completa.as_ref().filter(|c| c.historia) { return c.ops.get(c.sel)?.texto.strip_prefix(escrito).filter(|r| !r.is_empty()).map(String::from); }
         let n = self.cual();
@@ -835,12 +843,14 @@ impl App {
     fn tabular(&mut self, menu: bool) -> bool {
         let Some((s, c, p)) = self.prompt() else { return false };
         let n = self.cual();
-        if !menu {
+        if !menu && self.cfg.sugerencias {
             if let Some(x) = self.memoria[n].fantasma(&s, &c, &p, &self.historia[n]) {
                 self.teclear(crate::sugerir::trozo(&x).as_bytes());
                 return true;
             }
         }
+        // Sin el menú, Tab es de la shell.
+        if !menu && !self.cfg.menu_tab { return false; }
         // En una línea vacía, bash ofrecería los miles de programas instalados.
         if s.trim().is_empty() { return true; }
         let ops = self.memoria[n].completar(&s, &c, &p, &self.historia[n]);
@@ -922,7 +932,7 @@ impl App {
                 self.guardar();
             }
             Orden::NuevaTerminal => self.accion(Accion::NuevaPestana, el),
-            Orden::NuevaCon(s) => { let c = self.cwd(self.foco()); self.nueva_pestana(c, None); let f = self.foco(); if let Some(p) = self.paneles.get_mut(&f) { p.shell = s; } self.guardar(); }
+            Orden::NuevaCon(s) => { let c = self.carpeta_nueva(); self.nueva_pestana(c, None); let f = self.foco(); if let Some(p) = self.paneles.get_mut(&f) { p.shell = s; } self.guardar(); }
             Orden::NuevaSesion(a) => self.accion(Accion::NuevaSesion(a), el),
             Orden::NuevoProyecto => self.editar_proyecto(None, None),
             Orden::EditarEspacio(i) => { let e = self.espacios.get(i).cloned(); self.editar_proyecto(e, None) }
@@ -1020,7 +1030,7 @@ impl App {
     fn accion(&mut self, a: Accion, el: &ActiveEventLoop) {
         let w = self.win.as_ref().map(|w| w.v.clone());
         self.fin_renombre(true);
-        if !matches!(a, Accion::Buscador) && self.campo == Campo::Barra { self.campo = Campo::Ninguno; }
+        if !matches!(a, Accion::Buscador) && self.campo == Campo::Barra || !matches!(a, Accion::BuscaAjustes) && self.campo == Campo::Ajustes { self.campo = Campo::Ninguno; }
         match a {
             Accion::Nada | Accion::Panel(_) => {}
             Accion::Mover => if let Some(w) = w {
@@ -1038,7 +1048,9 @@ impl App {
             }
             Accion::Grupo(g) => { if let Some(g) = self.grupos.iter_mut().find(|x| x.id == g) { g.plegado = !g.plegado; } self.guardar(); }
             Accion::CerrarPestana(i) => self.pedir_cierre(Cierre::Pestanas(vec![self.pestanas[i].foco]), el),
-            Accion::NuevaPestana => { let c = self.cwd(self.foco()); self.nueva_pestana(c, None) }
+            Accion::NuevaPestana => { let c = self.carpeta_nueva(); self.nueva_pestana(c, None) }
+            // En Ajustes no hay barra que mostrar.
+            Accion::AlternarBarra if self.en_ajustes() => {}
             Accion::AlternarBarra => { self.barra = !self.barra; self.guardar(); }
             Accion::Modo(arch) => {
                 self.modo_archivos = arch; self.desliza = 0.0; self.buscador.clear(); self.historial = false; self.barra = true;
@@ -1079,7 +1091,7 @@ impl App {
             Accion::Campana => self.notas.abierta = !self.notas.abierta,
             Accion::IrNota(n) => {
                 self.notas.abierta = false;
-                if let Some(p) = self.notas.v.iter_mut().find(|x| x.id == n).map(|x| { x.leida = true; x.panel }) { self.ir_a(p); }
+                if let Some(p) = self.notas.v.iter_mut().find(|x| x.id == n).map(|x| { x.leida = true; x.panel }) { if p == avisos::CONFIG { self.accion(Accion::VerAjustes, el); } else { self.ir_a(p); } }
                 self.notas.quitar_tarjeta(n);
             }
             Accion::CerrarNota(n) => self.notas.quitar_tarjeta(n),
@@ -1097,18 +1109,16 @@ impl App {
                 self.temas = crate::tema::todos();
                 self.abrir_propia(Propia::Ajustes);
             }
-            Accion::Ajustes(p) => { self.ajustes = p; self.grabando = None; }
-            Accion::Tema(i) => if let Some((n, t)) = self.temas.get(i) { crate::tema::poner(*t); self.cfg.tema = n.clone(); config::guardar_clave("tema", &format!("\"{n}\"")); },
-            Accion::Tamano(d) => self.tamano(d as f32),
-            Accion::Alternar(k) => {
-                let (n, v) = match k { 0 => ("avisos", &mut self.cfg.avisos), 1 => ("restaurar", &mut self.cfg.restaurar), 3 => ("respira", &mut self.cfg.respira), 4 => ("confirmar", &mut self.cfg.confirmar), _ => ("atenuar", &mut self.cfg.atenuar) };
-                *v = !*v;
-                config::guardar_clave(n, if *v { "true" } else { "false" });
-            }
-            Accion::Cursor(k) => { self.cfg.cursor = ["barra", "bloque", "linea"][k as usize].into(); config::guardar_clave("cursor", &format!("\"{}\"", self.cfg.cursor)); }
+            Accion::Ajustes(p) => self.ir_a_seccion(p),
+            Accion::BuscaAjustes => self.campo = Campo::Ajustes,
+            Accion::Tema(i) => self.elegir_tema(i),
+            Accion::Opcion(k, i) => self.mover_opcion(k, i),
+            Accion::AbrirOpcion(k) => self.desplegar(k),
+            Accion::ValorOpcion(k, v) => self.poner_opcion(k, &v),
+            Accion::RestablecerOpcion(k) => { let v = config::fabrica().escrito(k); self.poner_opcion(k, v.trim_matches('"')); }
             Accion::CambiarAtajo(i) => self.grabando = if self.grabando == Some(i) { None } else { Some(i) },
             Accion::RestablecerAtajo(i) => { self.grabando = None; self.poner_atajo(i, TODOS[i].3.into()); }
-            Accion::AbrirConfig => { let p = config::dir_config().join("config.toml"); self.ejecutar(Orden::Editar(p), 0, el); }
+            Accion::AbrirConfig => { config::completar(); self.ejecutar(Orden::Editar(config::ruta()), 0, el); }
             Accion::Divisor(d) => self.arrastre = Arrastre::Divisor(d),
             Accion::CopiarSalida(p, b) => self.ejecutar(Orden::CopiarSalida(b), p, el),
             Accion::Arbol(p, dir) => if dir { self.arbol.alternar(&p) } else { let fijo = self.clics.2 == 2; self.ver_archivo(p, None, fijo) },
@@ -1208,7 +1218,10 @@ impl App {
             self.repintar();
             return;
         }
+        // En Ajustes, escribir busca.
+        if self.campo == Campo::Ninguno && !ct && !al && self.panel().is_some_and(|p| p.propia == Some(Propia::Ajustes)) && texto.is_some_and(|t| !t.trim().is_empty() && !t.chars().any(|c| c.is_control())) { self.campo = Campo::Ajustes; }
         if self.campo != Campo::Ninguno {
+            if esc && self.campo == Campo::Ajustes { self.hoja.busca.clear(); self.hoja.desliza = 0.0; self.campo = Campo::Ninguno; self.repintar(); return; }
             if esc { if self.campo == Campo::Texto { self.busca = None; } else { self.buscador.clear(); } self.campo = Campo::Ninguno; self.repintar(); return; }
             let enter = *k == Key::Named(NamedKey::Enter);
             if self.campo == Campo::Texto && enter { self.buscar(!sh); self.repintar(); return; }
@@ -1216,7 +1229,7 @@ impl App {
                 if self.historial { if let Some(s) = self.historial_visible().first().map(|s| s.id.clone()) { self.retomar(&s); } }
                 return;
             }
-            let v = if self.campo == Campo::Barra { &mut self.buscador } else { &mut self.busca.as_mut().unwrap().texto };
+            let v = match self.campo { Campo::Barra => &mut self.buscador, Campo::Ajustes => &mut self.hoja.busca, _ => &mut self.busca.as_mut().unwrap().texto };
             if *k == Key::Named(NamedKey::Backspace) { if ct { v.clear() } else { v.pop(); } }
             else if let Some(t) = texto.filter(|t| !ct && !al && !t.chars().any(|c| c.is_control())) { v.push_str(t); }
             if self.campo == Campo::Texto {
@@ -1226,7 +1239,7 @@ impl App {
                 b.regex = if e.is_empty() { None } else { RegexSearch::new(&format!("(?i){e}")).ok() };
                 if let Some(t) = self.panel().and_then(|p| p.viva.as_ref()) { t.term.lock().selection = None; }
                 self.buscar(true);
-            } else { self.desliza = 0.0; }
+            } else if self.campo == Campo::Ajustes { self.hoja.desliza = 0.0; } else { self.desliza = 0.0; }
             self.repintar();
             return;
         }
@@ -1269,7 +1282,7 @@ impl App {
                 _ => {}
             }
         } else if *k == Key::Named(NamedKey::Tab) && m.is_empty() && self.tabular(false) { return; }
-        else if *k == Key::Named(NamedKey::ArrowUp) && m.is_empty() && self.recordar() { return; }
+        else if *k == Key::Named(NamedKey::ArrowUp) && m.is_empty() && self.cfg.menu_flecha && self.recordar() { return; }
         else if *k == Key::Named(NamedKey::Space) && ct && !sh && !al && self.tabular(true) { return; }
         let Some(p) = self.paneles.get(&panel) else { return };
         let Some(t) = &p.viva else { return };
@@ -1298,13 +1311,6 @@ impl App {
     fn poner_atajo(&mut self, i: usize, combo: String) {
         config::guardar_clave(&format!("atajo.{}", TODOS[i].1), &format!("\"{combo}\""));
         self.cfg.atajos.0[i] = combo;
-    }
-    /// `d` = 0 vuelve al tamaño normal.
-    fn tamano(&mut self, d: f32) {
-        self.cfg.tamano = if d == 0.0 { 13.0 } else { (self.cfg.tamano + d).clamp(7.0, 40.0) };
-        if let Some(g) = &mut self.g { g.fuentes.olvidar(); g.medir(self.cfg.tamano); }
-        config::guardar_clave("tamano", &self.cfg.tamano.to_string());
-        self.repintar();
     }
     fn atajo(&mut self, a: Atajo, panel: u32, el: &ActiveEventLoop) {
         let n = self.pestanas.len();
@@ -1337,9 +1343,9 @@ impl App {
             Atajo::Historial => { self.barra = true; self.modo_archivos = false; self.accion(Accion::Historial, el) }
             Atajo::Uso => self.accion(Accion::Uso, el),
             Atajo::Ajustes => self.accion(Accion::VerAjustes, el),
-            Atajo::Mas => self.tamano(1.0),
-            Atajo::Menos => self.tamano(-1.0),
-            Atajo::TamanoNormal => self.tamano(0.0),
+            Atajo::Mas => self.acercar(1),
+            Atajo::Menos => self.acercar(-1),
+            Atajo::TamanoNormal => self.acercar(0),
             Atajo::Completa => if let Some(w) = &self.win { w.v.set_fullscreen(if w.v.fullscreen().is_some() { None } else { Some(Fullscreen::Borderless(None)) }) },
         }
     }
@@ -1460,6 +1466,9 @@ impl App {
                 if q(self, antes) != q(self, (x, y)) { self.informar_raton(id, 3, true, true); }
             }
         }
+        if self.cfg.foco_raton && self.menu.is_none() && self.paleta.is_none() && self.completa.is_none() && self.renombra.is_none() && self.campo == Campo::Ninguno {
+            if let Some((Accion::Panel(id), _)) = self.zona_en(x, y) { if id != self.foco() && self.pestanas[self.activa].visibles().contains(&id) { self.pestanas[self.activa].foco = id; self.repintar(); } }
+        }
         self.mirar_enlace();
         // Solo se repinta si el ratón cambió de zona.
         let z = self.zona_en(x, y);
@@ -1471,7 +1480,7 @@ impl App {
                 (Some(d), _) => d.into(),
                 (_, Some(Accion::Panel(_))) if self.en_enlace.is_some() && self.mods.control_key() => CursorIcon::Pointer,
                 (_, Some(Accion::Panel(id))) => if self.modo(*id).intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() { CursorIcon::Default } else { CursorIcon::Text },
-                (_, Some(Accion::Buscador)) => CursorIcon::Text,
+                (_, Some(Accion::Buscador | Accion::BuscaAjustes)) => CursorIcon::Text,
                 (_, Some(Accion::AnchoBarra)) => CursorIcon::EwResize,
                 (_, Some(Accion::Divisor(d))) => if self.g.as_ref().is_some_and(|g| g.divs.iter().any(|q| q.0 == *d && q.1)) { CursorIcon::EwResize } else { CursorIcon::NsResize },
                 (_, None | Some(Accion::Mover | Accion::Nada)) => CursorIcon::Default,
@@ -1548,7 +1557,7 @@ impl App {
                         self.arrastre = Arrastre::Seleccion(id);
                         self.repintar();
                     }
-                    1 => self.pegar(true),
+                    1 => if self.cfg.clic_central { self.pegar(true) },
                     _ => self.menu_panel(id, x, y),
                 }
             }
@@ -1569,7 +1578,8 @@ impl App {
             t.term.lock().selection_to_string().filter(|s| !s.is_empty())
         };
         if let Some(s) = sel {
-            if let Some(c) = &mut self.primario { let _ = c.set_contents(s); }
+            if let Some(c) = &mut self.primario { let _ = c.set_contents(s.clone()); }
+            if self.cfg.copiar_al_seleccionar { self.copiar(s); }
             self.paneles.get_mut(&id).unwrap().bloque = None;
             self.repintar();
             return;
@@ -1701,10 +1711,18 @@ impl App {
     }
 
     fn girar(&mut self, lineas: f32) {
+        // Ctrl + rueda agranda o achica todo; sobre una imagen, la acerca.
+        let imagen = matches!(self.zona_en(self.raton.0, self.raton.1), Some((Accion::Panel(id), _)) if self.paneles.get(&id).and_then(|p| p.vista.as_ref()).is_some_and(|v| v.es_imagen()));
+        if self.mods.control_key() && !imagen {
+            self.rueda += lineas / 3.0;
+            let n = self.rueda.trunc();
+            if n != 0.0 { self.rueda -= n; self.acercar(n as i32); }
+            return;
+        }
         if self.editor.is_some() { self.girar_editor(lineas); return; }
         let (x, y) = self.raton;
         let s = self.g.as_ref().map(|g| g.s).unwrap_or(1.0);
-        if self.barra && x < self.cfg.ancho_barra * s {
+        if self.con_barra() && x < self.cfg.ancho_barra * s {
             let max = self.g.as_ref().map(|g| g.max_desliza).unwrap_or(0.0);
             self.desliza = (self.desliza - lineas * 18.0 * s).clamp(0.0, max);
             self.repintar();
@@ -1713,14 +1731,7 @@ impl App {
         if let Some(a) = &mut self.asoma { if dentro(a.zona, x, y) { a.v.girar(lineas, x, y); self.repintar(); return; } self.asoma = None; self.repintar(); }
         self.espera = None;
         let z = self.zona_en(x, y).map(|z| z.0);
-        // Ctrl + rueda cambia el tamaño del texto; sobre una imagen, la acerca.
-        let imagen = matches!(z, Some(Accion::Panel(id)) if self.paneles.get(&id).and_then(|p| p.vista.as_ref()).is_some_and(|v| v.es_imagen()));
-        if self.mods.control_key() && !imagen {
-            self.rueda += lineas / 3.0;
-            let n = self.rueda.trunc();
-            if n != 0.0 { self.rueda -= n; self.tamano(n); }
-            return;
-        }
+        if self.girar_ajustes(lineas) { return; }
         if let Some(Accion::Panel(id) | Accion::Vista(id, _)) = z {
             if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.girar(lineas, x, y); self.repintar(); return; }
         }
@@ -1734,11 +1745,13 @@ impl App {
             return;
         }
         let Some(Accion::Panel(id)) = z else { return };
-        self.rueda += lineas;
+        let m = self.modo(id);
+        // A los programas les llegan los pasos tal cual; la velocidad es para el historial de la terminal.
+        let propio = m.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() || m.contains(TermMode::ALT_SCREEN);
+        self.rueda += if propio { lineas } else { lineas * self.cfg.rueda / 3.0 };
         let n = self.rueda.trunc() as i32;
         if n == 0 { return; }
         self.rueda -= n as f32;
-        let m = self.modo(id);
         if m.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() {
             for _ in 0..(n.abs() + 2) / 3 { self.informar_raton(id, if n > 0 { 64 } else { 65 }, true, false); }
         } else if m.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
@@ -1838,8 +1851,8 @@ impl App {
                 "titulo" => eprintln!("src/ título: {:?} {:?}", self.titulo(self.foco()), self.panel().and_then(|p| p.viva.as_ref()?.comun.estado.lock().bloques.back().map(|b| b.cmd.clone()))),
                 "escribe" => self.teclear(r.replace("\\n", "\r").as_bytes()),
                 "tecla" => {
-                    let mut p: Vec<&str> = r.split('+').collect();
-                    let k = p.pop().unwrap();
+                    let (m, k) = match r.strip_suffix("++") { Some(m) => (m, "+"), None => r.rsplit_once('+').unwrap_or(("", r)) };
+                    let p: Vec<&str> = m.split('+').filter(|x| !x.is_empty()).collect();
                     self.mods = p.iter().fold(ModifiersState::empty(), |m, x| m | match *x { "ctrl" => ModifiersState::CONTROL, "shift" => ModifiersState::SHIFT, _ => ModifiersState::ALT });
                     let k: Key = match k { "enter" => Key::Named(NamedKey::Enter), "esc" => Key::Named(NamedKey::Escape), "der" => Key::Named(NamedKey::ArrowRight), "arriba" => Key::Named(NamedKey::ArrowUp), "abajo" => Key::Named(NamedKey::ArrowDown), "space" => Key::Named(NamedKey::Space), "fin" => Key::Named(NamedKey::End), "tab" => Key::Named(NamedKey::Tab), "borrar" => Key::Named(NamedKey::Backspace), k => Key::Character(k.into()) };
                     let t = match &k { Key::Character(s) => Some(s.to_string()), _ => None };
@@ -1860,7 +1873,7 @@ impl App {
     }
 }
 
-fn forma_cursor(c: &str) -> alacritty_terminal::vte::ansi::CursorShape {
+pub fn forma_cursor(c: &str) -> alacritty_terminal::vte::ansi::CursorShape {
     use alacritty_terminal::vte::ansi::CursorShape::*;
     match c { "bloque" => Block, "linea" => Underline, _ => Beam }
 }
@@ -1968,7 +1981,7 @@ impl ApplicationHandler<Aviso> for App {
             if !self.historia_lista { self.historia_lista = true; self.leer_historia(); self.cargar_proyectos(); }
             if self.indice.sesiones.is_empty() { self.mirar_externos(); self.indexar(); }
             if cfg!(unix) && self.reserva.is_none() {
-                self.reserva = Terminal::abrir(Arranque { id: 0, shell: crate::shell::preferida(), cwd: &home(), medida: Medida { cols: 100, filas: 30 }, celda: (8, 17), historial: self.cfg.historial, programa: None, pendiente: None, reserva: true, cursor: forma_cursor(&self.cfg.cursor) }, self.proxy.clone()).ok();
+                self.reserva = Terminal::abrir(Arranque { id: 0, shell: crate::shell::preferida(), cwd: &home(), medida: Medida { cols: 100, filas: 30 }, celda: (8, 17), historial: self.cfg.historial as usize, programa: None, pendiente: None, reserva: true, cursor: forma_cursor(&self.cfg.cursor) }, self.proxy.clone()).ok();
             }
         }
     }
@@ -1987,6 +2000,8 @@ impl ApplicationHandler<Aviso> for App {
                 if self.reserva.as_ref().is_some_and(|r| r.comun.id.load(Relaxed) == id) { self.reserva = None; }
                 else if self.paneles.contains_key(&id) { self.cerrar_panel(id, el); }
             }
+            Aviso::Config => self.releer_cfg(),
+            Aviso::Oscuro(o) => if self.oscuro != o { self.oscuro = o; self.poner_tema(); self.repintar(); },
             Aviso::Portapapeles(t) => self.copiar(t),
             Aviso::Mensaje(id, t) => {
                 let ve = self.enfocada && self.pestanas[self.activa].visibles().contains(&id);
@@ -2010,7 +2025,7 @@ impl ApplicationHandler<Aviso> for App {
                 let ve = self.enfocada && self.pestanas.get(self.activa).is_some_and(|p| p.visibles().contains(&id));
                 if !ve && self.paneles.get(&id).is_some_and(|p| p.agente.is_none()) {
                     let u = self.paneles.get(&id).and_then(|p| p.viva.as_ref()).and_then(|t| { let e = t.comun.estado.lock(); let b = e.bloques.back()?; Some((b.cmd.lines().next().unwrap_or("").to_string(), corta(&b.cwd), b.dur?.as_millis() as u64, b.salida)) });
-                    if let Some((c, d, ms, s)) = u.filter(|u| u.2 >= 20_000 && u.3 != 130) { self.avisar(id, None, c, d, avisos::texto_comando(ms, s), if s == 0 { Tipo::Termino } else { Tipo::Error }); }
+                    if let Some((c, d, ms, s)) = u.filter(|u| u.2 >= self.cfg.comando_largo as u64 * 1000 && u.3 != 130) { self.avisar(id, None, c, d, avisos::texto_comando(ms, s), if s == 0 { Tipo::Termino } else { Tipo::Error }); }
                 }
                 if !self.repo.0.as_os_str().is_empty() { self.mirar_repo(self.repo.0.clone()); }
                 self.puertos_en(400);
@@ -2029,7 +2044,7 @@ impl ApplicationHandler<Aviso> for App {
             }
             Aviso::IrDesdeAviso(id, ficha) => {
                 if let (Some(f), Some(w)) = (ficha, &self.win) { avisos::al_frente(&w.v, f); }
-                self.ir_a(id);
+                if id == avisos::CONFIG { self.accion(Accion::VerAjustes, el); } else { self.ir_a(id); }
             }
             Aviso::Vista(crate::parche::ASOMA, n, p) => { if let Some(a) = &mut self.asoma { a.v.recibir(n, *p, crate::parche::ASOMA, &self.proxy); self.repintar(); } }
             Aviso::Vista(id, n, p) => { if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.recibir(n, *p, id, &self.proxy); self.repintar(); } }
@@ -2049,10 +2064,11 @@ impl ApplicationHandler<Aviso> for App {
                 self.repintar();
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => { self.g = Some(Grafico::new(&self.cfg, scale_factor as f32)); self.repintar(); }
+            WindowEvent::ThemeChanged(_) => self.mirar_sistema(),
             WindowEvent::ModifiersChanged(m) => { self.mods = m.state(); if self.en_enlace.is_some() { if let Some(w) = &self.win { w.v.set_cursor(if self.mods.control_key() { CursorIcon::Pointer } else { CursorIcon::Text }); } self.repintar(); } }
             WindowEvent::Focused(f) => {
                 self.enfocada = f;
-                if f { self.puertos_en(300); if !self.repo.0.as_os_str().is_empty() { self.mirar_repo(self.repo.0.clone()); } self.notas.de_vuelta(); self.mirar_externos(); self.al_enfocar(); }
+                if f { self.mirar_sistema(); self.puertos_en(300); if !self.repo.0.as_os_str().is_empty() { self.mirar_repo(self.repo.0.clone()); } self.notas.de_vuelta(); self.mirar_externos(); self.al_enfocar(); }
                 if let Some(t) = self.panel().and_then(|p| p.viva.as_ref()) { if t.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) { t.escribir(if f { b"\x1b[I" } else { b"\x1b[O" }); } }
                 self.repintar();
             }

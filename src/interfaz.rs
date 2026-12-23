@@ -2,7 +2,6 @@
 //! si solo cambió texto de una terminal o avanzó una animación, `pintar` retoca nada más esa parte.
 use crate::agentes::{AGENTES, Situacion};
 use crate::app::{Accion, App, COLORES, Campo, Grupo, Orden, Propia, Renombre, Item, Rect, corta, dentro};
-use crate::atajos;
 use crate::config::{Config, home};
 use crate::fuentes::{Fuentes, MONO, UI, UI_B};
 use crate::iconos::{Icono, Iconos};
@@ -22,7 +21,9 @@ use std::time::{Duration, Instant};
 pub struct Grafico {
     pub fuentes: Fuentes,
     ic: Iconos,
+    /// Píxeles por unidad: la escala de la pantalla por el zoom.
     pub s: f32,
+    pantalla: f32,
     pub px: f32,
     pub celda: (i32, i32, i32),
     pub pad: (i32, i32),
@@ -50,14 +51,18 @@ pub struct Grafico {
     relojes: Vec<u64>,
 }
 impl Grafico {
-    pub fn new(cfg: &Config, s: f32) -> Self {
-        let mut g = Grafico { fuentes: Fuentes::new(&cfg.fuente, &cfg.fuente_ui), ic: Iconos::default(), s, px: 0.0, celda: (8, 17, 13), pad: (0, 0), cursor: (0, 0), caret: None, nuevo: None, zonas: vec![], contenido: (0, 0, 0, 0), divs: vec![], max_desliza: 0.0, raton: (-1.0, -1.0), tramos: vec![], t: tema::actual(), terms: vec![], varias: false, parcial: false, giros: vec![], ms: 0, relojes: vec![] };
-        g.medir(cfg.tamano);
+    pub fn new(cfg: &Config, pantalla: f32) -> Self {
+        let mut g = Grafico { fuentes: Fuentes::new(&cfg.fuente, &cfg.fuente_ui), ic: Iconos::default(), s: 1.0, pantalla, px: 0.0, celda: (8, 17, 13), pad: (0, 0), cursor: (0, 0), caret: None, nuevo: None, zonas: vec![], contenido: (0, 0, 0, 0), divs: vec![], max_desliza: 0.0, raton: (-1.0, -1.0), tramos: vec![], t: tema::actual(), terms: vec![], varias: false, parcial: false, giros: vec![], ms: 0, relojes: vec![] };
+        g.ajustar(cfg);
         g
     }
-    pub fn medir(&mut self, tam: f32) {
-        self.px = tam * self.s;
-        self.celda = self.fuentes.celda(self.px);
+    /// Vuelve a medir todo con el zoom y la letra de la configuración.
+    pub fn ajustar(&mut self, cfg: &Config) {
+        self.s = self.pantalla * cfg.zoom / 100.0;
+        self.fuentes.olvidar();
+        self.ic = Iconos::default();
+        self.px = cfg.tamano * self.s;
+        self.celda = self.fuentes.celda(self.px, cfg.alto_linea);
         self.pad = ((12.0 * self.s) as i32, (4.0 * self.s) as i32);
     }
     pub fn fila_bloque(&self, y: f32) -> usize { self.tramos.iter().position(|t| y >= t.0 as f32 && y < t.1 as f32).unwrap_or(usize::MAX) }
@@ -88,7 +93,7 @@ impl Grafico {
         let c = if activo || en { self.t.texto } else { self.t.tenue };
         self.icono(l, i, r.0 as f32 + r.2 as f32 / 2.0, r.1 as f32 + r.3 as f32 / 2.0, lado, c);
     }
-    fn interruptor(&mut self, l: &mut Lienzo, x: i32, y: i32, si: bool, a: Accion) {
+    pub fn interruptor(&mut self, l: &mut Lienzo, x: i32, y: i32, si: bool, a: Accion) {
         let (w, h) = (self.p(32.0), self.p(18.0));
         self.zona((x, y, w, h), a);
         l.redondo(x, y, w, h, h as f32 / 2.0, if si { self.t.acento } else { self.t.activo }, 255);
@@ -401,7 +406,7 @@ impl App {
         if self.asoma.as_ref().is_some_and(|a| dentro(a.zona, raton.0, raton.1)) { g.raton = (-1.0, -1.0); }
         l.rect(0, 0, w, h, g.t.fondo);
         let alto = g.p(38.0);
-        let bx = if self.barra { g.p(self.cfg.ancho_barra).min(w - g.p(200.0)) } else { 0 };
+        let bx = if self.con_barra() { g.p(self.cfg.ancho_barra).min(w - g.p(200.0)) } else { 0 };
         self.pintar_pestanas(l, g, 0, alto);
         let pie = g.p(PIE);
         g.contenido = (bx, alto, w - bx, h - alto - pie);
@@ -446,7 +451,7 @@ impl App {
             }
             if self.busca.is_some() { self.pintar_busqueda(l, g); }
         }
-        if self.barra { self.pintar_barra(l, g, bx, alto); }
+        if self.con_barra() { self.pintar_barra(l, g, bx, alto); }
         if !libre { l.borde(0, 0, w, h, 0.0, g.t.linea, 255); }
         g.raton = self.raton;
         self.pintar_completa(l, g);
@@ -1487,130 +1492,6 @@ impl App {
             g.txt_max(l, &e.texto, tx, c + 4.5 * g.s, 13.0, (w - g.p(76.0)) as f32 - a, if i == sel { t.texto } else { mezclar(t.fondo, t.texto, 205) });
         }
         if v.is_empty() { g.txt(l, "Nada coincide con eso", tx, (y + hq + m + hi / 2) as f32 + 4.5 * g.s, 13.0, t.apagado); }
-    }
-
-    // ── Ajustes ───────────────────────────────────────────────────────────────
-    fn pintar_ajustes(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect) {
-        let t = g.t;
-        let (zx, zy, zw, zh) = z;
-        let pag = self.ajustes;
-        let m = g.p(24.0);
-        let x = zx + m;
-        let w = (zw - 2 * m).min(g.p(860.0));
-        let mut y = zy + g.p(18.0);
-        g.txt_b(l, "Ajustes", x as f32, (y + g.p(12.0)) as f32, 15.0, t.texto);
-        let hb = g.p(27.0);
-        let mut bx = x + g.p(84.0);
-        for (i, n) in ["Apariencia", "Atajos", "General"].iter().enumerate() {
-            let an = g.ancho(n, 12.5) as i32 + g.p(22.0);
-            let en = g.zona((bx, y - g.p(6.0), an, hb), Accion::Ajustes(i as u8));
-            if pag == i as u8 || en { l.redondo(bx, y - g.p(6.0), an, hb, 6.0 * g.s, if pag == i as u8 { t.activo } else { t.sobre }, 255); }
-            g.txt(l, n, (bx + g.p(11.0)) as f32, (y - g.p(6.0) + hb / 2) as f32 + 4.2 * g.s, 12.5, if pag == i as u8 { t.texto } else { t.tenue });
-            bx += an + g.p(4.0);
-        }
-        y += g.p(40.0);
-        let hf = g.p(38.0);
-        let fila = |l: &mut Lienzo, g: &mut Grafico, y: i32, a: &str, b: &str| {
-            g.txt(l, a, x as f32, (y + g.p(15.0)) as f32, 13.0, t.texto);
-            g.txt(l, b, x as f32, (y + g.p(30.0)) as f32, 11.0, t.apagado);
-        };
-        match pag {
-            0 => {
-                fila(l, g, y, "Tamaño del texto", "También con Ctrl + y Ctrl −");
-                let q = g.p(26.0);
-                let dx = x + w - q;
-                g.boton(l, Icono::Mas, (dx, y + g.p(4.0), q, q), 14.0, false, Accion::Tamano(1));
-                let s = self.cfg.tamano.to_string();
-                let an = g.ancho(&s, 13.0);
-                g.txt(l, &s, dx as f32 - g.p(20.0) as f32 - an / 2.0, (y + g.p(21.0)) as f32, 13.0, t.texto);
-                g.boton(l, Icono::Minimizar, (dx - g.p(40.0) - q, y + g.p(4.0), q, q), 14.0, false, Accion::Tamano(-1));
-                y += hf + g.p(6.0);
-                fila(l, g, y, "Cursor", "Se aplica a las terminales nuevas");
-                let mut bx = x + w;
-                for (i, (n, k)) in [("Barra", "barra"), ("Bloque", "bloque"), ("Línea", "linea")].iter().enumerate().rev() {
-                    let an = g.ancho(n, 12.0) as i32 + g.p(20.0);
-                    bx -= an;
-                    let act = self.cfg.cursor == *k;
-                    let en = g.zona((bx, y + g.p(4.0), an, hb), Accion::Cursor(i as u8));
-                    if act || en { l.redondo(bx, y + g.p(4.0), an, hb, 6.0 * g.s, if act { t.activo } else { t.sobre }, 255); }
-                    g.txt(l, n, (bx + g.p(10.0)) as f32, (y + g.p(4.0) + hb / 2) as f32 + 4.0 * g.s, 12.0, if act { t.texto } else { t.tenue });
-                }
-                y += hf + g.p(6.0);
-                fila(l, g, y, "Cursor animado", "Se encoge hacia el centro y vuelve cuando dejas de escribir");
-                g.interruptor(l, x + w - g.p(32.0), y + g.p(8.0), self.cfg.respira, Accion::Alternar(3));
-                y += hf + g.p(6.0);
-                fila(l, g, y, "Atenuar paneles", "Apaga un poco los que no estás usando");
-                g.interruptor(l, x + w - g.p(32.0), y + g.p(8.0), self.cfg.atenuar, Accion::Alternar(2));
-                y += hf + g.p(14.0);
-                g.txt(l, "Tema", x as f32, (y + g.p(8.0)) as f32, 13.0, t.texto);
-                g.der(l, "Acepta los temas .yaml de Warp en ~/.config/terminaluchi/temas", (x + w) as f32, (y + g.p(8.0)) as f32, 11.0, t.apagado);
-                y += g.p(20.0);
-                let sep = g.p(10.0);
-                let n = (w / g.p(170.0)).max(2);
-                let (cw, ch) = ((w - sep * (n - 1)) / n, g.p(84.0));
-                let clip = l.recortar(zx, y, zw, zy + zh - y);
-                for (i, (nom, k)) in self.temas.iter().enumerate() {
-                    let (cx, cy) = (x + (i as i32 % n) * (cw + sep), y + (i as i32 / n) * (ch + sep));
-                    if cy > zy + zh { break; }
-                    let act = *nom == self.cfg.tema;
-                    let en = g.zona((cx, cy, cw, ch), Accion::Tema(i));
-                    l.redondo(cx, cy, cw, ch, 8.0 * g.s, k.fondo, 255);
-                    l.borde(cx, cy, cw, ch, 8.0 * g.s, if act { t.acento } else if en { t.tenue } else { t.linea }, 255);
-                    if act { l.borde(cx + 1, cy + 1, cw - 2, ch - 2, 7.0 * g.s, t.acento, 255); }
-                    // Vista previa: un prompt y su paleta.
-                    let (px, tx) = (11.0 * g.s, (cx + g.p(12.0)) as f32);
-                    let e = g.fuentes.texto(l, MONO, px, "❯ ", tx, (cy + g.p(21.0)) as f32, k.acento);
-                    let e = g.fuentes.texto(l, MONO, px, "ls ", e, (cy + g.p(21.0)) as f32, k.texto);
-                    g.fuentes.texto(l, MONO, px, "src", e, (cy + g.p(21.0)) as f32, k.base[4]);
-                    for c in 0..7 { l.redondo(cx + g.p(12.0) + c * g.p(15.0), cy + g.p(32.0), g.p(11.0), g.p(11.0), 3.0 * g.s, k.base[c as usize + 1], 255); }
-                    g.txt_max(l, nom, tx, (cy + ch - g.p(12.0)) as f32, 11.5, (cw - g.p(24.0)) as f32, k.tenue);
-                }
-                l.clip = clip;
-            }
-            1 => {
-                g.txt(l, "Haz clic en un atajo y presiona la combinación nueva. Suprimir lo quita y Esc cancela.", x as f32, y as f32, 12.0, t.tenue);
-                y += g.p(16.0);
-                let n = atajos::TODOS.len() as i32;
-                let col = if w > g.p(620.0) { 2 } else { 1 };
-                let por = (n + col - 1) / col;
-                let hf = ((zy + zh - y - g.p(10.0)) / por).clamp(g.p(20.0), g.p(34.0));
-                let cw = (w - g.p(28.0) * (col - 1)) / col;
-                for (i, a) in atajos::TODOS.iter().enumerate() {
-                    let (cx, cy) = (x + (i as i32 / por) * (cw + g.p(28.0)), y + (i as i32 % por) * hf);
-                    let b = (cy + hf / 2) as f32 + 4.2 * g.s;
-                    let graba = self.grabando == Some(i);
-                    let c = &self.cfg.atajos.0[i];
-                    let choca = !c.is_empty() && self.cfg.atajos.0.iter().filter(|x| *x == c).count() > 1;
-                    g.txt_max(l, a.2, cx as f32, b, 12.5, (cw - g.p(160.0)) as f32, t.texto);
-                    let s = if graba { "Presiona…".into() } else { atajos::bonito(c) };
-                    let an = g.ancho(&s, 11.5) as i32 + g.p(16.0);
-                    let q = g.p(22.0);
-                    let r = (cx + cw - an - q - g.p(2.0), cy + (hf - q) / 2, an, q);
-                    let en = g.zona(r, Accion::CambiarAtajo(i));
-                    l.redondo(r.0, r.1, r.2, r.3, 5.0 * g.s, if en || graba { t.activo } else { t.sobre }, 255);
-                    l.borde(r.0, r.1, r.2, r.3, 5.0 * g.s, if graba { t.acento } else if choca { t.rojo } else { t.linea }, 255);
-                    g.txt(l, &s, (r.0 + g.p(8.0)) as f32, b, 11.5, if graba { t.acento } else if choca { t.rojo } else { t.texto });
-                    if c != a.3 { g.boton(l, Icono::Restablecer, (cx + cw - q, r.1, q, q), 12.0, false, Accion::RestablecerAtajo(i)); }
-                    l.rect(cx, cy + hf - 1, cw, 1, t.barra);
-                }
-            }
-            _ => {
-                for (i, (a, b, v)) in [("Avisos de agentes", "Cuando un agente termina o te espera, o acaba un comando largo que no estás viendo", self.cfg.avisos), ("Preguntar antes de cerrar", "Si hay comandos o agentes en marcha, te los muestra antes de cerrar", self.cfg.confirmar), ("Volver a abrir las pestañas", "Al iniciar, recupera las pestañas, carpetas y sesiones de la última vez", self.cfg.restaurar)].iter().enumerate() {
-                    fila(l, g, y, a, b);
-                    g.interruptor(l, x + w - g.p(32.0), y + g.p(8.0), *v, Accion::Alternar([0, 4, 1][i]));
-                    y += hf + g.p(10.0);
-                }
-                fila(l, g, y, "Archivo de configuración", "~/.config/terminaluchi/config.toml: fuente, historial y todo lo demás");
-                let an = g.ancho("Editar", 12.0) as i32 + g.p(24.0);
-                let r = (x + w - an, y + g.p(4.0), an, hb);
-                let en = g.zona(r, Accion::AbrirConfig);
-                l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if en { t.activo } else { t.sobre }, 255);
-                l.borde(r.0, r.1, r.2, r.3, 6.0 * g.s, t.linea, 255);
-                g.txt(l, "Editar", (r.0 + g.p(12.0)) as f32, (r.1 + hb / 2) as f32 + 4.0 * g.s, 12.0, t.texto);
-                y += hf + g.p(22.0);
-                g.txt(l, &format!("Terminaluchi {} · sin cuenta, sin nube y sin telemetría", env!("CARGO_PKG_VERSION")), x as f32, y as f32, 11.5, t.apagado);
-            }
-        }
     }
 }
 
