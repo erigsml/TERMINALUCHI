@@ -10,7 +10,7 @@ Si es un problema de seguridad, no lo publiques: infórmalo en privado desde la 
 
 ## Cambiar el código
 
-Necesitas lo mismo que para [instalar desde el código](README.md#desde-el-código).
+Necesitas lo mismo que para [instalar desde el código](README.md#instalación).
 
 ```bash
 cargo run --release      # abrirla
