@@ -1,9 +1,9 @@
 if (-not $env:GITHUB_ACTIONS) { throw 'solo GitHub' }
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = "Continue"; $PSStyle.OutputRendering = "PlainText"
 New-Item -ItemType Directory -Force fotos | Out-Null
 $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1 -ExpandProperty FullName
-$c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=D566DD46-EC1C-48CF-B458-697139729F20' -CertStoreLocation Cert:\CurrentUser\My
-Export-Certificate $c -FilePath c.cer | Out-Null; Import-Certificate c.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+$c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=D566DD46-EC1C-48CF-B458-697139729F20' -CertStoreLocation Cert:\CurrentUser\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
+Export-Certificate $c -FilePath c.cer | Out-Null; Import-Certificate c.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null; Import-Certificate c.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 $man = 'herramientas\tienda\AppxManifest.xml'; $orig = [IO.File]::ReadAllText("$PWD\$man")
 foreach ($var in 'normal', 'sinvirtual') {
   foreach ($sh in 'powershell', 'gitbash') {
@@ -16,7 +16,7 @@ foreach ($var in 'normal', 'sinvirtual') {
     ./herramientas/tienda.ps1 0.5.0
     & $sdk sign /q /fd SHA256 /sha1 $c.Thumbprint Terminaluchi.msix
     Remove-Item "$env:LOCALAPPDATA\Terminaluchi", "$env:LOCALAPPDATA\tlu-*", "$env:APPDATA\tlu-*" -Recurse -Force -ErrorAction SilentlyContinue
-    Add-AppxPackage Terminaluchi.msix
+    Add-AppxPackage Terminaluchi.msix; if (-not $?) { exit 1 }
     $pfn = (Get-AppxPackage Soerig.Terminaluchi).PackageFamilyName; "PFN $pfn"
     $cfg = "$env:USERPROFILE\.config\terminaluchi"; New-Item -ItemType Directory -Force $cfg | Out-Null
     [IO.File]::WriteAllText("$cfg\config.toml", "shell = ""$sh""`n")
