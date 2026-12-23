@@ -4,6 +4,8 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 
 ## [Sin publicar]
 
+## [0.4.1] - 2026-12-23
+
 ### Novedades
 
 - Terminaluchi ahora tiene licencia MIT. Las descargas traen la suya y las de los proyectos que usa.
