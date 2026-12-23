@@ -8,7 +8,7 @@ pub enum Icono {
     Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode,
     Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso,
     Historial, Derecha, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
-    Contraste, Teclado, Info, Encender,
+    Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux,
 }
 use Icono::*;
 
@@ -47,6 +47,12 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         Contraste => ("M12 3A9 9 0 1 1 12 21A9 9 0 1 1 12 3ZM12 3V21M12 8H19.5M12 12H21M12 16H19.5", false),
         Teclado => ("M5 6H19A2 2 0 0 1 21 8V16A2 2 0 0 1 19 18H5A2 2 0 0 1 3 16V8A2 2 0 0 1 5 6ZM7 10H7.5M11.5 10H12M16 10H16.5M8 14H16", false),
         Info => ("M12 3A9 9 0 1 1 12 21A9 9 0 1 1 12 3ZM12 11V16.5M12 7.5V8", false),
+        Subir => ("M12 19V5M6 11L12 5L18 11", false),
+        Node => ("M12 2.5L20.5 7.3V16.7L12 21.5L3.5 16.7V7.3ZM9 15.5V8.8L15 15.2V8.5", false),
+        Cambios => ("M12 4V14M7 9H17M7 19H17", false),
+        PowerShell => ("M7 4H22L17 20H2ZM8.5 8L12 12L6.5 16M12 16H15", false),
+        GitBash => ("M12 2.5L21.5 12L12 21.5L2.5 12ZM12 8V16M12 10L15 13", false),
+        Linux => ("M12 2.5L20.5 7.3V16.7L12 21.5L3.5 16.7V7.3ZM3.5 7.3L12 12L20.5 7.3M12 12V21.5", false),
         Encender => ("M12 3V11M7.5 6A8 8 0 1 0 16.5 6", false),
         Visto => ("M5 12.5L10 17.5L19 7", false),
         Lapiz => ("M4 20L5 15.5L16 4.5L19.5 8L8.5 19ZM14 6.5L17.5 10", false),

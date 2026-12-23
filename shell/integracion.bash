@@ -68,7 +68,7 @@ __tlu_despues() {
     __tlu_rama
     __tlu_lugar
     printf '\e]7;%s\a' "$__tlu_pwd"
-    PS1='\[\e]133;${__tlu_k}A\a\]\n\[\e[0;38;5;245m\]\w\[\e[38;5;240m\]${__tlu_git}\[\e[0m\]\n\[\e]133;${__tlu_k}A\a\e[38;5;75m\]❯\[\e[0m\] \[\e]133;${__tlu_k}B\a\]'
+    PS1='\[\e]133;${__tlu_k}A\a\]\n\[\e[0;36m\]\w\[\e[35m\]${__tlu_git}\[\e[0m\]\n\[\e]133;${__tlu_k}A\a\e[38;5;75m\]❯\[\e[0m\] \[\e]133;${__tlu_k}B\a\]'
     PS2='\[\e[38;5;240m\]·\[\e[0m\] '
     return "$s"
 }

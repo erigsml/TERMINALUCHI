@@ -47,7 +47,7 @@ pub enum Accion {
     NuevaSesion(u8), Buscador, IrPanel(u32), Retomar(String), Historial,
     Uso, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
-    Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Detalles, GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
+    Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Detalles, GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), ElegirCarpeta(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
     Arbol(PathBuf, bool), Menu(Orden), BuscarOtro(bool), CerrarBusqueda,
 }
 /// Opciones de los menús.
@@ -179,6 +179,8 @@ pub struct Ventana {
     pub sup: softbuffer::Surface<Rc<Window>, Rc<Window>>,
     /// Huella de cada fila de píxeles, para saber cuáles cambiaron.
     pub filas: Vec<u64>,
+    /// Toca entregar la ventana completa, haya cambiado o no.
+    pub entera: bool,
     /// Franja que cambió en los últimos cuadros, del más nuevo al más viejo; `None` = la ventana entera.
     pub danos: std::collections::VecDeque<Option<(i32, i32)>>,
     pub firma: u64,
@@ -269,6 +271,10 @@ pub struct App {
     memoria: [Memoria; 4],
     /// Menú de Tab abierto sobre el prompt.
     pub completa: Option<Completa>,
+    /// Lista de carpetas abierta desde el prompt.
+    pub selector: Option<crate::etiquetas::Selector>,
+    /// Versión de Node de la carpeta de `repo`.
+    pub node: Option<String>,
     dueno: Option<std::fs::File>,
     rueda: f32,
     inicio: Instant,
@@ -293,7 +299,7 @@ impl App {
             arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
-            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, respiro: None, repo: Default::default(), repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
+            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, respiro: None, repo: Default::default(), node: None, selector: None, repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
             #[cfg(feature = "pruebas")]
             guion: (std::env::var("TLU_GUION").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default().lines().map(String::from).collect(), inicio),
             #[cfg(feature = "pruebas")]
@@ -730,11 +736,11 @@ impl App {
     }
     /// Lee la rama y los cambios en otro hilo. Si ya hay una lectura en curso, repite al terminar.
     pub fn mirar_repo(&mut self, d: PathBuf) {
-        if self.repo.0 != d { self.repo = (d.clone(), None); }
+        if self.repo.0 != d { self.repo = (d.clone(), None); self.node = None; }
         if self.repo_pide.0 { self.repo_pide.1 = true; return; }
         self.repo_pide = (true, false);
         let p = self.proxy.clone();
-        let _ = std::thread::Builder::new().name("repo".into()).spawn(move || { let r = crate::visor::leer_repo(&d); let _ = p.send_event(Aviso::Git(d, r)); });
+        let _ = std::thread::Builder::new().name("repo".into()).spawn(move || { let (r, n) = (crate::visor::leer_repo(&d), crate::etiquetas::version_node(&d)); let _ = p.send_event(Aviso::Git(d, r, n)); });
     }
     fn mirar_externos(&mut self) {
         let mios: Vec<i32> = self.paneles.values().filter_map(|p| p.agente.as_ref().map(|v| v.pid)).collect();
@@ -778,7 +784,7 @@ impl App {
         }
     }
     /// Manda bytes al programa del panel enfocado, como si se hubieran escrito.
-    fn teclear(&mut self, b: &[u8]) {
+    pub fn teclear(&mut self, b: &[u8]) {
         let f = self.foco();
         let Some(p) = self.paneles.get_mut(&f) else { return };
         p.ultima_tecla = ahora_ms();
@@ -833,7 +839,7 @@ impl App {
         self.memoria[n].fantasma(escrito, &e.cwd, e.bloques.back().map(|b| b.cmd.as_str()).unwrap_or(""), &self.historia[n])
     }
     /// Lo escrito en el prompt del panel activo, su carpeta y el comando anterior.
-    fn prompt(&self) -> Option<(String, PathBuf, String)> {
+    pub fn prompt(&self) -> Option<(String, PathBuf, String)> {
         let t = self.panel()?.viva.as_ref()?;
         let g = t.term.lock();
         let e = t.comun.estado.lock();
@@ -1072,6 +1078,8 @@ impl App {
             Accion::AbajoCerrar(i) => if let Some(id) = self.pestanas[self.activa].abajo.as_ref().and_then(|a| a.ids.get(i).copied()) { self.pedir_cierre(Cierre::Panel(id), el); },
             Accion::BordeAbajo => self.arrastre = Arrastre::Abajo,
             Accion::Completar(i) => self.aplicar(i, false),
+            Accion::Carpetas(id) => self.abrir_selector(id),
+            Accion::ElegirCarpeta(i) => self.elegir_carpeta(i),
             Accion::Dividir(l) => { let f = self.foco(); self.ejecutar(Orden::Dividir(l), f, el) }
             Accion::VerCambios => {
                 let r = self.repo.0.join(crate::visor::CAMBIOS);
@@ -1170,6 +1178,7 @@ impl App {
         if self.confirma.is_some() { if esc { self.responder_cierre(false, el); } else if *k == Key::Named(NamedKey::Enter) { if self.hay_sucios() { self.guardar_y_cerrar(el) } else { self.responder_cierre(true, el) } } return; }
         if esc && self.puertos.abierto { self.puertos.abierto = false; self.repintar(); return; }
         if self.menu.is_some() { self.menu = None; self.repintar(); if esc { return; } }
+        if self.teclear_selector(k, texto, ct || al) { return; }
         let c = match base { Key::Character(s) => s.to_lowercase(), _ => String::new() };
         let panel = self.foco();
         let combo = atajos::combo(k, base, m);
@@ -1471,7 +1480,7 @@ impl App {
                 if q(self, antes) != q(self, (x, y)) { self.informar_raton(id, 3, true, true); }
             }
         }
-        if self.cfg.foco_raton && self.menu.is_none() && self.paleta.is_none() && self.completa.is_none() && self.renombra.is_none() && self.campo == Campo::Ninguno {
+        if self.cfg.foco_raton && self.menu.is_none() && self.paleta.is_none() && self.completa.is_none() && self.selector.is_none() && self.renombra.is_none() && self.campo == Campo::Ninguno {
             if let Some((Accion::Panel(id), _)) = self.zona_en(x, y) { if id != self.foco() && self.pestanas[self.activa].visibles().contains(&id) { self.pestanas[self.activa].foco = id; self.repintar(); } }
         }
         self.mirar_enlace();
@@ -1537,6 +1546,7 @@ impl App {
         if n == 0 { if let (Some(d), Some(w)) = (self.borde(x, y), &self.win) { let _ = w.v.drag_resize_window(d); return; } }
         let z = self.zona_en(x, y).map(|z| z.0);
         if self.menu.is_some() && !matches!(z, Some(Accion::Menu(_) | Accion::Nada)) { self.menu = None; self.repintar(); return; }
+        if self.selector.is_some() && !matches!(z, Some(Accion::ElegirCarpeta(_) | Accion::Carpetas(_) | Accion::Nada)) { self.selector = None; self.repintar(); return; }
         if self.puertos.abierto && !matches!(z, Some(Accion::Puerto(..) | Accion::OtrosPuertos | Accion::Puertos | Accion::Nada)) { self.puertos.abierto = false; self.repintar(); return; }
         self.espera = None;
         if self.asoma.as_ref().is_some_and(|a| !dentro(a.zona, x, y)) { self.asoma = None; self.repintar(); if !matches!(z, Some(Accion::Vista(_, Boton::Ver(_)))) && n == 0 { return; } }
@@ -1742,6 +1752,13 @@ impl App {
         if let Some(Accion::Panel(id) | Accion::Vista(id, _)) = z {
             if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.girar(lineas, x, y); self.repintar(); return; }
         }
+        if self.selector.is_some() {
+            self.rueda += lineas;
+            let n = self.rueda.trunc();
+            self.rueda -= n;
+            if matches!(z, Some(Accion::ElegirCarpeta(_))) { self.girar_selector(n as i32); }
+            return;
+        }
         // Sobre el historial de la flecha, la rueda recorre la lista.
         if matches!(z, Some(Accion::Completar(_))) {
             self.rueda += lineas;
@@ -1838,6 +1855,11 @@ impl App {
                 "cambios" => self.accion(Accion::VerCambios, el),
                 "escribe_ed" => if self.editor.is_some() { self.teclear_editor(&Key::Character("a".into()), Some(r), false) } else { for c in r.chars() { let s = c.to_string(); self.tecla(&Key::Character(s.as_str().into()), &Key::Character(s.as_str().into()), Some(&s), el); } },
                 "clic_detalles" => { let z = self.g.as_ref().and_then(|g| g.zonas.iter().find(|z| matches!(z.1, Accion::Detalles)).map(|z| z.0)); if let Some(z) = z { self.mover(z.0 as f32 + 5.0, z.1 as f32 + 5.0); self.boton(true, MouseButton::Left, el); self.boton(false, MouseButton::Left, el); } }
+                "clic_en" => {
+                    let es = |a: &Accion| match r { "carpeta" => matches!(a, Accion::Carpetas(_)), "cambios" => *a == Accion::VerCambios, _ => *a == Accion::MenuNueva };
+                    let z = self.g.as_ref().and_then(|g| g.zonas.iter().find(|z| es(&z.1)).map(|z| z.0));
+                    if let Some(z) = z { self.mover(z.0 as f32 + 5.0, z.1 as f32 + 5.0); self.boton(true, MouseButton::Left, el); self.boton(false, MouseButton::Left, el); } else { eprintln!("[clic_en] no está: {r}"); }
+                }
                 "ctrl" => { self.mods = if r == "1" { ModifiersState::CONTROL } else { ModifiersState::empty() }; self.repintar(); }
                 "sin_agente" => self.tocar_editor(Toque::Agente(None)),
                 "proyecto" => self.editar_proyecto(None, None),
@@ -1950,6 +1972,8 @@ impl ApplicationHandler<Aviso> for App {
         };
         #[cfg(unix)]
         let at = winit::platform::wayland::WindowAttributesExtWayland::with_name(at, "terminaluchi", "terminaluchi");
+        #[cfg(feature = "pruebas")]
+        let at = at.with_active(std::env::var_os("TLU_GUION").is_none());
         let v = Rc::new(el.create_window(at).expect("no se pudo crear la ventana"));
         let ctx = softbuffer::Context::new(v.clone()).expect("sin superficie de dibujo");
         let sup = softbuffer::Surface::new(&ctx, v.clone()).expect("sin superficie de dibujo");
@@ -1971,7 +1995,7 @@ impl ApplicationHandler<Aviso> for App {
             }
         }
         self.g = Some(Grafico::new(&self.cfg, v.scale_factor() as f32));
-        self.win = Some(Ventana { v, sup, filas: vec![], danos: Default::default(), firma: 0, cromo: 0, ms: 0, vista: (0, 0, false) });
+        self.win = Some(Ventana { v, sup, filas: vec![], entera: true, danos: Default::default(), firma: 0, cromo: 0, ms: 0, vista: (0, 0, false) });
         self.repintar();
     }
 
@@ -2053,9 +2077,9 @@ impl ApplicationHandler<Aviso> for App {
             Aviso::Marcas(v) => self.llegan_marcas(v),
             Aviso::Puertos(v) => self.llegan_puertos(v),
             Aviso::Historia(s, b) => self.sumar_historia(s, &b),
-            Aviso::Git(d, r) => {
+            Aviso::Git(d, r, n) => {
                 let otra = std::mem::take(&mut self.repo_pide).1;
-                if self.repo.0 == d && self.repo.1 != r { self.repo.1 = r; self.repintar(); }
+                if self.repo.0 == d && (self.repo.1 != r || self.node != n) { self.repo.1 = r; self.node = n; self.repintar(); }
                 if otra || self.repo.0 != d { self.mirar_repo(self.repo.0.clone()); }
             }
             Aviso::IrDesdeAviso(id, ficha) => {
@@ -2076,6 +2100,7 @@ impl ApplicationHandler<Aviso> for App {
             }
             WindowEvent::CloseRequested => self.pedir_cierre(Cierre::Todo, el),
             WindowEvent::Resized(t) => {
+                if let Some(w) = &mut self.win { w.entera = true; }
                 if let Some(w) = self.win.as_ref().filter(|w| !w.v.is_maximized() && w.v.fullscreen().is_none()) { let t = t.to_logical::<u32>(w.v.scale_factor()); self.normal = Some((t.width, t.height)); }
                 self.repintar();
             }
@@ -2088,6 +2113,9 @@ impl ApplicationHandler<Aviso> for App {
                 if let Some(t) = self.panel().and_then(|p| p.viva.as_ref()) { if t.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) { t.escribir(if f { b"\x1b[I" } else { b"\x1b[O" }); } }
                 self.repintar();
             }
+            // Una prueba con guion no debe recibir lo que estés escribiendo.
+            #[cfg(feature = "pruebas")]
+            WindowEvent::KeyboardInput { .. } if std::env::var_os("TLU_GUION").is_some() => {}
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => {
                 let (k, b, t) = (event.logical_key.clone(), event.key_without_modifiers(), event.text.clone());
                 self.tecla(&k, &b, t.as_deref(), el);

@@ -27,6 +27,7 @@ pub struct Config {
     pub clic_central: bool,
     /// Shell de las terminales nuevas. Solo se elige en Windows.
     pub shell: String,
+    pub etiquetas: bool,
     pub sugerencias: bool,
     pub menu_flecha: bool,
     pub menu_tab: bool,
@@ -53,7 +54,7 @@ impl Default for Config {
             tema: "Medianoche".into(), tema_sistema: false, tema_claro: "Claro".into(), tema_oscuro: "Medianoche".into(), cursor: "barra".into(), respira: true,
             fondo: "tema".into(), fondo_intensidad: 30.0, fondo_desenfoque: 0.0, fondo_contraste: true,
             historial: 5000.0, rueda: 3.0, copiar_al_seleccionar: false, clic_central: true, shell: "powershell".into(),
-            sugerencias: true, menu_flecha: true, menu_tab: true,
+            etiquetas: true, sugerencias: true, menu_flecha: true, menu_tab: true,
             nueva_pestana: "al_lado".into(), carpeta_nueva: "actual".into(), atenuar: true, foco_raton: false,
             avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, restaurar: true, confirmar: true,
             atajos: Default::default(), ancho_barra: 236.0, errores: vec![],
@@ -73,7 +74,7 @@ macro_rules! datos {
 }
 datos!(zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
     fondo Txt, fondo_intensidad Num, fondo_desenfoque Num, fondo_contraste Si,
-    historial Num, rueda Num, copiar_al_seleccionar Si, clic_central Si, shell Txt, sugerencias Si, menu_flecha Si, menu_tab Si, nueva_pestana Txt, carpeta_nueva Txt,
+    historial Num, rueda Num, copiar_al_seleccionar Si, clic_central Si, shell Txt, etiquetas Si, sugerencias Si, menu_flecha Si, menu_tab Si, nueva_pestana Txt, carpeta_nueva Txt,
     atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, restaurar Si, confirmar Si);
 
 pub enum Tipo {
@@ -125,6 +126,7 @@ pub static OPCIONES: &[Opcion] = &[
     op(1, "Avisos", "avisos_escritorio", "Avisos del escritorio", "Cuando estás en otra ventana. Apagado, quedan solo en la campanita", Tipo::Si),
     op(1, "Al abrir y cerrar", "restaurar", "Volver a abrir las pestañas", "Recupera pestañas, carpetas y sesiones de la última vez", Tipo::Si),
     op(1, "Al abrir y cerrar", "confirmar", "Preguntar antes de cerrar", "Si hay comandos o agentes en marcha, te los muestra", Tipo::Si),
+    op(2, "Mientras escribes", "etiquetas", "Etiquetas en el prompt", "Node, carpeta, rama y cambios; clic en la carpeta para ir a otra", Tipo::Si),
     op(2, "Mientras escribes", "sugerencias", "Sugerencia en gris", "Completa con tu historial; se acepta con → o Tab", Tipo::Si),
     op(2, "Mientras escribes", "menu_flecha", "Historial con ↑", "Abre la lista de comandos. Apagado, ↑ hace lo de siempre en tu shell", Tipo::Si),
     op(2, "Mientras escribes", "menu_tab", "Menú con Tab", "Muestra las opciones con su descripción. Apagado, completa tu shell", Tipo::Si),

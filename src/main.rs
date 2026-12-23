@@ -9,6 +9,7 @@ mod atajos;
 mod cajas;
 mod config;
 mod espacios;
+mod etiquetas;
 mod fuentes;
 mod iconos;
 mod interfaz;
@@ -36,6 +37,11 @@ fn preparar() {
     if cfg!(windows) { pon("integracion.ps1", include_bytes!("../shell/integracion.ps1")); }
 }
 
+/// Windows devuelve `\\?\C:\x` al resolver una ruta: se deja como la escribiría cualquiera.
+fn sin_prefijo(p: std::path::PathBuf) -> std::path::PathBuf {
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) { Some(r) if r.as_bytes().get(1) == Some(&b':') => r.into(), _ => p }
+}
+
 fn main() {
     let inicio = std::time::Instant::now();
     sistema::preparar();
@@ -45,7 +51,7 @@ fn main() {
         Some("--help" | "-h") => { println!("Uso: terminaluchi [carpeta]\n\nConfiguración: ~/.config/terminaluchi/config.toml"); return; }
         _ => {}
     }
-    let carpeta = arg.and_then(|a| std::fs::canonicalize(a).ok()).filter(|p| p.is_dir());
+    let carpeta = arg.and_then(|a| std::fs::canonicalize(a).ok()).filter(|p| p.is_dir()).map(sin_prefijo);
     preparar();
     let el = winit::event_loop::EventLoop::<terminal::Aviso>::with_user_event().build().expect("no hay escritorio gráfico disponible");
     let mut a = app::App::new(el.create_proxy(), inicio, carpeta);

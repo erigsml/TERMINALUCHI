@@ -31,6 +31,12 @@ pub fn preparar() {
         if crate::pty::sobra(&k.to_string_lossy()) { unsafe { std::env::remove_var(&k); } }
     }
 }
+/// ¿Windows pide volver a pintar algo de la ventana? Al cambiar de tamaño mueve por su cuenta lo que ya se veía.
+pub fn pide_pintar(v: &winit::window::Window) -> bool {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(RawWindowHandle::Win32(h)) = v.window_handle().map(|h| h.as_raw()) else { return false };
+    unsafe { windows_sys::Win32::Graphics::Gdi::GetUpdateRect(h.hwnd.get() as _, std::ptr::null_mut(), 0) != 0 }
+}
 pub fn soltar_memoria() {}
 pub fn sin_prisa() { unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); } }
 pub fn bytes_al_azar(b: &mut [u8]) -> std::io::Result<()> {

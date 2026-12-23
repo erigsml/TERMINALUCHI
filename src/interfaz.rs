@@ -6,6 +6,7 @@ use crate::config::{Config, home};
 use crate::fuentes::{Fuentes, MONO, UI, UI_B};
 use crate::iconos::{Icono, Iconos};
 use crate::lienzo::{Lienzo, mezclar};
+use crate::shell::Shell;
 use crate::tema::{self, Tema};
 use crate::terminal::{self, Fase, Medida};
 use crate::uso::{Sesion, corto, duracion, hace, miles};
@@ -186,6 +187,8 @@ impl App {
         let tam = w.v.inner_size();
         if let (Some(aw), Some(ah)) = (NonZeroU32::new(tam.width), NonZeroU32::new(tam.height)) {
             let _ = w.sup.resize(aw, ah);
+            // Lo que hay en la pantalla puede no ser lo último que se entregó: entonces no basta con lo que cambió.
+            let entera = std::mem::take(&mut w.entera) | crate::sistema::pide_pintar(&w.v);
             let (an, al) = (tam.width as i32, tam.height as i32);
             let libre = w.v.is_maximized() || w.v.fullscreen().is_some();
             self.mirar_mural(an, al);
@@ -277,6 +280,7 @@ impl App {
                     if !todo && falta.is_some() && std::env::var("TLU_COMPARA").is_ok_and(|v| !v.is_empty()) { self.comparar(&mut g, &b, an, al, libre, alfa); }
                     if let Some(f) = self.foto.take() { guardar_png(&f, &b, tam.width, tam.height); }
                 }
+                if entera { danos = vec![(0, 0, an, al)]; }
                 if !danos.is_empty() {
                     w.v.pre_present_notify();
                     let v: Vec<softbuffer::Rect> = danos.iter().filter_map(|r| Some(softbuffer::Rect { x: r.0 as u32, y: r.1 as u32, width: NonZeroU32::new(r.2 as u32)?, height: NonZeroU32::new(r.3 as u32)? })).collect();
@@ -332,7 +336,7 @@ impl App {
             let y = |f: i32| r.1 + pad + f * ch;
             fr = unir(fr, (if a <= 1 { r.1 } else { y(a - 1) }, if z >= filas - 2 { r.1 + r.3 } else { y(z + 2) }));
         }
-        let tapado = self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.editor.is_some() || self.confirma.is_some() || self.completa.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista();
+        let tapado = self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.editor.is_some() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista();
         (fr == NADA || !tapado).then_some(fr)
     }
 
@@ -456,6 +460,7 @@ impl App {
         if !libre { l.borde(0, 0, w, h, 0.0, g.t.linea, 255); }
         g.raton = self.raton;
         self.pintar_completa(l, g);
+        self.pintar_selector(l, g);
         self.pintar_enlace(l, g);
         self.pintar_asoma(l, g, h - pie);
         self.pintar_notas(l, g, alto);
@@ -468,7 +473,7 @@ impl App {
 
     /// Subraya el enlace bajo el ratón y recuerda cómo abrirlo.
     fn pintar_enlace(&mut self, l: &mut Lienzo, g: &mut Grafico) {
-        if self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.completa.is_some() { return; }
+        if self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.completa.is_some() || self.selector.is_some() { return; }
         let Some(e) = &self.en_enlace else { return };
         if !self.pestanas.get(self.activa).is_some_and(|p| p.visibles().contains(&e.id)) { return; }
         let Some(p) = self.paneles.get(&e.id) else { return };
@@ -989,6 +994,14 @@ impl App {
             if i > 0 || y0 > r.1 { l.rect(r.0, y0, r.2, 1, t.linea); }
         }
 
+        // En el prompt de ahora, la carpeta se dibuja como etiquetas, en la fila que está justo sobre la flecha.
+        // Una ruta larga ocupa varias filas: se quitan todas.
+        let etiquetas = bl.last().filter(|b| self.cfg.etiquetas && e.fase == Fase::Prompt && b.0 == e.actual).and_then(|b| b.3).and_then(|y| {
+            let f = (y - oy) / ch;
+            let flecha = (f..filas as i32).take(5).find(|f| rejilla[Line(f - off)][Column(0)].c == '❯')?;
+            (flecha > f).then_some(f..flecha)
+        });
+
         // Celdas: primero los fondos y luego la tinta, para que ningún glifo quede cortado.
         let sel_c = mezclar(t.fondo, t.acento, 92);
         for f in 0..filas as i32 {
@@ -1005,6 +1018,7 @@ impl App {
                 if let Some(b) = fondo { l.rect(ox + q as i32 * cw, y, cw, ch, b); }
                 q += 1;
             }
+            if etiquetas.as_ref().is_some_and(|q| q.contains(&f)) { continue; }
             let mut salta = usize::MAX;
             for q in 0..cols {
                 if q == salta { continue; }
@@ -1039,6 +1053,8 @@ impl App {
                 }
             }
         }
+
+        if let Some(q) = etiquetas { self.pintar_etiquetas(l, g, id, &e.cwd, (ox, oy + (q.end - 1) * ch), r.0 + r.2 - g.pad.0); }
 
         // Cabecera de cada bloque: duración, error y botón de copiar.
         let dx = r.0 + r.2;
@@ -1168,7 +1184,9 @@ impl App {
         let mut w: f32 = 0.0;
         let mut h = 2 * pad;
         for i in &m.items { match i { Item::Sep => h += hs, Item::Proyecto(i) => { h += hi; w = w.max(self.espacios.get(*i).map(|e| g.ancho(&e.nombre, 12.5)).unwrap_or(0.0) + 110.0 * g.s); } Item::Colores(_) => { h += g.p(30.0); w = w.max(130.0 * g.s); } Item::Op(n, a, ..) => { h += hi; let k = g.ancho(n, 12.5) + g.ancho(a, 11.0); w = w.max(k); } } }
-        let w = w as i32 + g.p(62.0);
+        // Si alguna opción lleva icono, todos los textos se alinean con las que lo tienen.
+        let sangra = g.p(if m.items.iter().any(|i| matches!(i, Item::Op(_, _, o, _) if icono_menu(o, &t).is_some())) { 34.0 } else { 14.0 });
+        let w = w as i32 + g.p(48.0) + sangra;
         let x = (m.x as i32).min(l.w - w - g.p(4.0)).max(0);
         let y = if m.y as i32 + h > l.h { (m.y as i32 - h).max(g.p(4.0)).min(l.h - h).max(0) } else { m.y as i32 };
         for i in 1..=8 { l.redondo(x - i, y - i + g.p(4.0), w + 2 * i, h + 2 * i, 8.0 * g.s + i as f32, 0, 12); }
@@ -1194,8 +1212,8 @@ impl App {
                     let en = g.zona((x, yy, w, hi), Accion::Menu(Orden::Espacio(*i)));
                     if en { l.redondo(x + pad, yy, w - 2 * pad, hi, 5.0 * g.s, t.activo, 255); }
                     let cy = (yy + hi / 2) as f32;
-                    l.redondo(x + g.p(14.0), yy + hi / 2 - g.p(5.0), g.p(10.0), g.p(10.0), 3.0 * g.s, self.color_espacio(e), 255);
-                    g.txt(l, &e.nombre, (x + g.p(32.0)) as f32, cy + 4.2 * g.s, 12.5, t.texto);
+                    g.icono(l, Icono::Carpeta, (x + g.p(20.0)) as f32, cy, 13.5, self.color_espacio(e));
+                    g.txt(l, &e.nombre, (x + g.p(34.0)) as f32, cy + 4.2 * g.s, 12.5, t.texto);
                     // Al pasar por encima sale el lápiz para editarlo.
                     let abierto = self.grupo_de(&e.nombre).is_some();
                     if en && abierto { g.der(l, if e.principal.orden.is_some() { "Nueva sesión" } else { "Nueva terminal" }, (x + w - g.p(36.0)) as f32, cy + 4.2 * g.s, 11.0, t.tenue); }
@@ -1210,7 +1228,8 @@ impl App {
                     if en { l.redondo(x + pad, yy, w - 2 * pad, hi, 5.0 * g.s, t.acento, 255); }
                     let claro = contraste(t.acento);
                     let b = (yy + hi / 2) as f32 + 4.2 * g.s;
-                    g.txt(l, n, (x + g.p(14.0)) as f32, b, 12.5, if en { claro } else if *ok { t.texto } else { t.apagado });
+                    if let Some((i, c)) = icono_menu(o, &t) { g.icono(l, i, (x + g.p(20.0)) as f32, (yy + hi / 2) as f32, 13.5, if en { claro } else if *ok { c } else { t.apagado }); }
+                    g.txt(l, n, (x + sangra) as f32, b, 12.5, if en { claro } else if *ok { t.texto } else { t.apagado });
                     g.der(l, a, (x + w - g.p(14.0)) as f32, b, 11.0, if en { claro } else { t.apagado });
                     yy += hi;
                 }
@@ -1496,6 +1515,19 @@ impl App {
     }
 }
 
+/// Icono de una opción de menú y su color.
+fn icono_menu(o: &Orden, t: &Tema) -> Option<(Icono, u32)> {
+    Some(match o {
+        Orden::NuevaTerminal => (Icono::Terminal, t.texto),
+        Orden::NuevaCon(Shell::PowerShell) => (Icono::PowerShell, t.acento),
+        Orden::NuevaCon(Shell::GitBash) => (Icono::GitBash, 0xf05133),
+        Orden::NuevaCon(Shell::Wsl) => (Icono::Linux, t.ambar),
+        Orden::NuevaCon(Shell::Bash) => (Icono::Terminal, t.verde),
+        Orden::NuevaSesion(a) => { let a = AGENTES.get(*a as usize)?; (a.icono, a.color) }
+        Orden::NuevoProyecto => (Icono::Mas, t.tenue),
+        _ => return None,
+    })
+}
 pub fn contraste(c: u32) -> u32 { if (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255) > 1500 { 0x101012 } else { 0xffffff } }
 
 /// Verde: listo. Ámbar: te espera. Anillo de puntos que gira: trabajando.

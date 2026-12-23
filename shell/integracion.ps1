@@ -48,7 +48,7 @@ function global:prompt {
     if ($HOME -and ($ruta -eq $HOME -or $ruta.StartsWith("$HOME\", [StringComparison]::OrdinalIgnoreCase))) { $ruta = '~' + $ruta.Substring($HOME.Length) }
     $global:LASTEXITCODE = $cod
     $flecha = [char]0x276F
-    "$t$e]133;${k}A$b`n$e[0;38;5;245m$ruta$e[38;5;240m$rama$e[0m`n$e]133;${k}A$b$e[38;5;75m$flecha$e[0m $e]133;${k}B$b"
+    "$t$e]133;${k}A$b`n$e[0;36m$ruta$e[35m$rama$e[0m`n$e]133;${k}A$b$e[38;5;75m$flecha$e[0m $e]133;${k}B$b"
 }
 
 try {

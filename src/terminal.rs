@@ -38,7 +38,8 @@ pub enum Aviso {
     /// Historial de una shell que hay que pedir aparte (el de WSL).
     #[cfg_attr(unix, allow(dead_code))]
     Historia(Shell, Vec<u8>),
-    Git(std::path::PathBuf, Option<crate::visor::Repo>),
+    /// Carpeta, su repositorio y la versión de Node si es un proyecto que lo usa.
+    Git(std::path::PathBuf, Option<crate::visor::Repo>, Option<String>),
     Vista(u32, u32, Box<crate::visor::Parte>),
     /// Se guardó config.toml.
     Config,
