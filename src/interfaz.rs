@@ -188,6 +188,7 @@ impl App {
             let _ = w.sup.resize(aw, ah);
             let (an, al) = (tam.width as i32, tam.height as i32);
             let libre = w.v.is_maximized() || w.v.fullscreen().is_some();
+            self.mirar_mural(an, al);
             g.ms = terminal::ahora_ms();
             let firma = self.firma(&g);
             let mut todo = self.todo.replace(false) || w.vista != (an, al, libre) || w.firma != firma;
@@ -203,9 +204,9 @@ impl App {
                 match falta.filter(|_| !todo) {
                     Some(f) => {
                         let f = unir(f, cambio);
-                        if f.0 < f.1 { self.retocar(&mut Lienzo::new(&mut b, an, al), &mut g, f, libre); }
+                        if f.0 < f.1 { self.retocar(&mut self.mural.lienzo(&mut b, an, al), &mut g, f, libre); }
                         if cambio.0 < cambio.1 { danos.push((0, cambio.0, an, cambio.1 - cambio.0)); }
-                        let mut l = Lienzo::new(&mut b, an, al);
+                        let mut l = self.mural.lienzo(&mut b, an, al);
                         for q in &g.giros { q.poner(&mut l, g.s, g.t.texto, g.ms); danos.push(q.r); }
                         danos.extend(g.caret.as_ref().map(|c| c.r));
                         for d in &danos { for f in w.filas.iter_mut().skip(d.1 as usize).take(d.3 as usize) { *f = 0; } }
@@ -227,7 +228,7 @@ impl App {
                         // Al poner al día el otro búfer, los anillos salen como en el cuadro entero anterior: así se puede comparar.
                         let ms = g.ms;
                         if todo { w.ms = ms } else { g.ms = w.ms }
-                        self.cuadro(&mut Lienzo::new(&mut b, an, al), &mut g, libre);
+                        self.cuadro(&mut self.mural.lienzo(&mut b, an, al), &mut g, libre);
                         g.ms = ms;
                         // Si algo los tapa (un menú, una tarjeta), el cursor y los anillos se quedan quietos.
                         g.caret = g.nuevo.take().filter(|c| copia(&b, an, c.r) == c.sobre);
@@ -242,7 +243,7 @@ impl App {
                             for r in z.iter().filter(|r| (r.1..r.1 + r.3).contains(&(y as i32))) { cromo = huella(cromo, &f[x..(r.0.max(0) as usize).max(x)]); x = x.max((r.0 + r.2).clamp(0, an) as usize); }
                             cromo = huella(cromo, &f[x..]);
                         }
-                        { let mut l = Lienzo::new(&mut b, an, al); for q in &g.giros { q.poner(&mut l, g.s, g.t.texto, ms); } }
+                        { let mut l = self.mural.lienzo(&mut b, an, al); for q in &g.giros { q.poner(&mut l, g.s, g.t.texto, ms); } }
                         w.danos.push_front(if !todo && cromo == w.cromo { Some(NADA) } else { None });
                         w.cromo = cromo;
                         w.firma = self.firma(&g);
@@ -349,7 +350,7 @@ impl App {
         for (id, r, _) in g.terms.clone() {
             let v = l.recortar(r.0, r.1, r.2, r.3);
             if l.clip.1 < l.clip.3 {
-                l.rect(r.0, r.1, r.2, r.3, g.t.fondo);
+                l.base(r.0, r.1, r.2, r.3, g.t.fondo);
                 self.pintar_panel(l, g, id, r, id == foco);
                 if g.varias && id != foco && self.cfg.atenuar { l.rect_a(r.0, r.1, r.2, r.3, g.t.fondo, 105); }
             }
@@ -373,7 +374,7 @@ impl App {
         let (giros, relojes) = (std::mem::take(&mut g.giros), g.relojes.clone());
         g.nuevo = None;
         g.parcial = true;
-        self.cuadro(&mut Lienzo::new(&mut x, an, al), g, libre);
+        self.cuadro(&mut self.mural.lienzo(&mut x, an, al), g, libre);
         g.parcial = false;
         if let Some(c) = g.nuevo.take().filter(|c| copia(&x, an, c.r) == c.sobre) { c.poner(&mut x, an, alfa); }
         std::thread::sleep(Duration::from_millis(4));
@@ -404,7 +405,7 @@ impl App {
         // Lo que queda debajo de la ventanita no reacciona al ratón.
         let raton = g.raton;
         if self.asoma.as_ref().is_some_and(|a| dentro(a.zona, raton.0, raton.1)) { g.raton = (-1.0, -1.0); }
-        l.rect(0, 0, w, h, g.t.fondo);
+        l.base(0, 0, w, h, g.t.fondo);
         let alto = g.p(38.0);
         let bx = if self.con_barra() { g.p(self.cfg.ancho_barra).min(w - g.p(200.0)) } else { 0 };
         self.pintar_pestanas(l, g, 0, alto);
@@ -502,7 +503,7 @@ impl App {
     /// Barra fija de abajo: terminales, carpeta y estado del repositorio.
     fn pintar_pie(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect) {
         let t = g.t;
-        l.rect(z.0, z.1, z.2, z.3, t.barra);
+        l.barra(z.0, z.1, z.2, z.3, t.barra);
         l.rect(z.0, z.1, z.2, 1, t.linea);
         g.zona(z, Accion::Nada);
         let Some(p) = self.pestanas.get(self.activa) else { return };
@@ -569,7 +570,7 @@ impl App {
         let Some(a) = self.pestanas.get(self.activa).and_then(|p| p.abajo.as_ref()) else { return };
         let (ids, act) = (a.ids.clone(), a.act);
         g.zona((b.0, b.1, b.2, hc), Accion::Nada);
-        l.rect(b.0, b.1, b.2, hc, t.barra);
+        l.barra(b.0, b.1, b.2, hc, t.barra);
         l.rect(b.0, b.1 + hc - 1, b.2, 1, t.linea);
         let cy = (b.1 + hc / 2) as f32;
         g.icono(l, Icono::Terminal, (b.0 + g.p(18.0)) as f32, cy, 13.0, t.tenue);
@@ -582,7 +583,7 @@ impl App {
         if lista > 0 {
             let (lx, ly) = (b.0 + b.2 - lista, b.1 + hc);
             let clip = l.recortar(lx, ly, lista, b.3 - hc);
-            l.rect(lx, ly, lista, b.3 - hc, t.barra);
+            l.barra(lx, ly, lista, b.3 - hc, t.barra);
             l.rect(lx, ly, 1, b.3 - hc, t.linea);
             g.zona((lx, ly, lista, b.3 - hc), Accion::Nada);
             let hf = g.p(26.0);
@@ -614,7 +615,7 @@ impl App {
     // ── Pestañas ──────────────────────────────────────────────────────────────
     fn pintar_pestanas(&mut self, l: &mut Lienzo, g: &mut Grafico, bx: i32, alto: i32) {
         let t = g.t;
-        l.rect(bx, 0, l.w - bx, alto, t.barra);
+        l.barra(bx, 0, l.w - bx, alto, t.barra);
         g.zona((bx, 0, l.w - bx, alto), Accion::Mover);
         let lado = g.p(26.0);
         let ty = (alto - lado) / 2;
@@ -678,7 +679,7 @@ impl App {
             let r = (x, 0, an, alto);
             let en = g.zona(r, Accion::Pestana(i));
             let act = i == self.activa;
-            if act { l.rect(x, 0, an, alto, t.fondo); act_x = Some(x); } else if en { l.rect(x, 0, an, alto, t.sobre); }
+            if act { l.base(x, 0, an, alto, t.fondo); act_x = Some(x); } else if en { l.rect(x, 0, an, alto, t.sobre); }
             l.rect(x + an - 1, if act { 0 } else { g.p(10.0) }, 1, if act { alto } else { alto - g.p(20.0) }, t.linea);
             if let Some(c) = color { l.rect(x, 1, an - 1, g.p(2.0).max(1), if act { c } else { mezclar(t.barra, c, 130) }); }
             let foco = self.pestanas[i].foco;
@@ -708,14 +709,14 @@ impl App {
         g.boton(l, Icono::Abajo, (x + g.p(6.0) + lado, ty, g.p(18.0), lado), 10.0, false, Accion::MenuNueva);
         // La línea inferior se corta bajo la pestaña activa.
         l.rect(bx, alto - 1, l.w - bx, 1, t.linea);
-        if let Some(x) = act_x { l.rect(x, alto - 1, an - 1, 1, t.fondo); }
+        if let Some(x) = act_x { l.base(x, alto - 1, an - 1, 1, t.fondo); }
     }
 
     // ── Barra izquierda ───────────────────────────────────────────────────────
     fn pintar_barra(&mut self, l: &mut Lienzo, g: &mut Grafico, bw: i32, alto: i32) {
         let t = g.t;
         let h = l.h;
-        l.rect(0, alto, bw, h - alto, t.barra);
+        l.barra(0, alto, bw, h - alto, t.barra);
         g.zona((0, alto, bw, h - alto), Accion::Nada);
         l.rect(bw - 1, alto, 1, h - alto, t.linea);
         // Archivos, sesiones y buscar; a la derecha, esconder la barra.

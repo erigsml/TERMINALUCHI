@@ -47,7 +47,7 @@ pub enum Accion {
     NuevaSesion(u8), Buscador, IrPanel(u32), Retomar(String), Historial,
     Uso, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
-    Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Detalles, GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
+    Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Detalles, GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
     Arbol(PathBuf, bool), Menu(Orden), BuscarOtro(bool), CerrarBusqueda,
 }
 /// Opciones de los menús.
@@ -171,7 +171,7 @@ pub enum Destino { Atajo(Atajo), Panel(u32), Sesion(String), Tema(usize), Comand
 /// Una fila de la paleta de comandos.
 pub struct Entrada { pub icono: Icono, pub color: Option<u32>, pub texto: String, pub detalle: String, pub destino: Destino }
 #[derive(PartialEq, Clone, Debug)]
-enum Arrastre { Nada, Seleccion(u32), Raton(u32, u8), Divisor(u32), Barra, Abajo, Vista(u32), Pestana(usize) }
+enum Arrastre { Nada, Seleccion(u32), Raton(u32, u8), Divisor(u32), Barra, Abajo, Vista(u32), Pestana(usize), Riel(&'static str, i32, i32) }
 pub struct Busqueda { pub texto: String, regex: Option<RegexSearch>, pub hay: bool, nuevo: bool }
 
 pub struct Ventana {
@@ -232,6 +232,7 @@ pub struct App {
     /// Atajo que está esperando su nueva combinación.
     pub grabando: Option<usize>,
     pub hoja: crate::ajustes::Hoja,
+    pub mural: crate::mural::Mural,
     /// ¿El escritorio está en modo oscuro? Solo se mira si el tema sigue al sistema.
     pub oscuro: bool,
     historia_lista: bool,
@@ -289,7 +290,7 @@ impl App {
             proxy, win: None, g: None, pestanas: vec![], activa: 0, paneles: HashMap::new(), sig: 1, reserva: None, pedir_reserva: None,
             mods: ModifiersState::empty(), raton: (-1.0, -1.0), sobre: usize::MAX, arrastre: Arrastre::Nada, clics: (inicio, (0.0, 0.0), 0), movio: false,
             menu: None, barra: true, modo_archivos: false, historial: false, buscador: String::new(), campo: Campo::Ninguno, paleta: None, grupos: vec![], espacios: vec![], renombra: None, toque: (inicio, 0), desliza: 0.0,
-            arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), oscuro: true, historia_lista: false,
+            arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
             busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, respiro: None, repo: Default::default(), repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
@@ -1113,6 +1114,9 @@ impl App {
             Accion::BuscaAjustes => self.campo = Campo::Ajustes,
             Accion::Tema(i) => self.elegir_tema(i),
             Accion::Opcion(k, i) => self.mover_opcion(k, i),
+            Accion::Riel(..) => {}
+            Accion::Fondo(v) => { self.mural.error = None; self.poner_opcion("fondo", &v); }
+            Accion::ElegirFoto => self.elegir_foto(),
             Accion::AbrirOpcion(k) => self.desplegar(k),
             Accion::ValorOpcion(k, v) => self.poner_opcion(k, &v),
             Accion::RestablecerOpcion(k) => { let v = config::fabrica().escrito(k); self.poner_opcion(k, v.trim_matches('"')); }
@@ -1429,6 +1433,7 @@ impl App {
                 if q(self, antes) != q(self, (x, y)) && self.modo(id).intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) { self.informar_raton(id, b, true, true); }
                 return;
             }
+            Arrastre::Riel(k, rx, rw) => { self.mover_riel(k, rx, rw); return; }
             Arrastre::Divisor(d) => {
                 let (mut v, mut dv) = (vec![], vec![]);
                 let z = self.pestanas[self.activa].zonas(self.g.as_ref().map(|g| g.contenido).unwrap_or_default()).0;
@@ -1517,6 +1522,7 @@ impl App {
             match std::mem::replace(&mut self.arrastre, Arrastre::Nada) {
                 Arrastre::Raton(id, b) => { self.informar_raton(id, b, false, false); }
                 Arrastre::Seleccion(id) => self.soltar(id),
+                Arrastre::Riel(k, ..) => config::guardar_clave(k, &self.cfg.escrito(k)),
                 Arrastre::Barra | Arrastre::Abajo | Arrastre::Divisor(_) => self.guardar(),
                 Arrastre::Pestana(_) if self.movio => { self.ordenar(); self.guardar(); self.repintar(); }
                 _ => {}
@@ -1566,6 +1572,7 @@ impl App {
             (Some(Accion::NuevaPestana | Accion::MenuNueva), 2) => self.menu_nueva(x, y),
             (Some(Accion::Grupo(g)), 2) => self.menu_grupo(g, x, y),
             (Some(Accion::Arbol(p, dir)), 2) => self.menu_archivo(p, dir, x, y),
+            (Some(Accion::Riel(k, rx, rw)), 0) => { self.arrastre = Arrastre::Riel(k, rx, rw); self.mover_riel(k, rx, rw); }
             (Some(a), 0) => self.accion(a, el),
             _ => {}
         }
@@ -2001,6 +2008,13 @@ impl ApplicationHandler<Aviso> for App {
                 else if self.paneles.contains_key(&id) { self.cerrar_panel(id, el); }
             }
             Aviso::Config => self.releer_cfg(),
+            Aviso::Mural(r, w, h) => {
+                self.mural.ocupado = false;
+                match r { Ok(v) => { self.mural.listo = Some((std::sync::Arc::new(v), w, h)); self.mural.error = None; } Err(e) => { self.mural.listo = None; self.mural.error = Some(e); } }
+                self.repintar();
+            }
+            Aviso::Mini(p, v) => { self.mural.minis.insert(p, Some(std::sync::Arc::new(v))); self.repintar(); }
+            Aviso::Foto(r) => { match r { Ok(p) => self.poner_foto(&p), Err(e) => self.mural.error = Some(e) } self.repintar(); }
             Aviso::Oscuro(o) => if self.oscuro != o { self.oscuro = o; self.poner_tema(); self.repintar(); },
             Aviso::Portapapeles(t) => self.copiar(t),
             Aviso::Mensaje(id, t) => {
@@ -2083,6 +2097,7 @@ impl ApplicationHandler<Aviso> for App {
                 let ch = self.g.as_ref().map(|g| g.celda.1).unwrap_or(17) as f32;
                 self.girar(match delta { MouseScrollDelta::LineDelta(_, y) => y * 3.0, MouseScrollDelta::PixelDelta(p) => p.y as f32 / ch });
             }
+            WindowEvent::DroppedFile(p) if self.panel().is_some_and(|x| x.propia == Some(Propia::Ajustes)) => { self.poner_foto(&p); self.repintar(); }
             WindowEvent::DroppedFile(p) => { let t = format!("{} ", self.panel().map_or(crate::shell::preferida(), |x| x.shell).citar(&p.to_string_lossy())); self.pegar_texto(&t); }
             _ => {}
         }

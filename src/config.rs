@@ -14,6 +14,11 @@ pub struct Config {
     pub tema_sistema: bool,
     pub tema_claro: String,
     pub tema_oscuro: String,
+    /// `tema` (la foto que traiga el tema), `ninguno` o la ruta de una foto.
+    pub fondo: String,
+    pub fondo_intensidad: f32,
+    pub fondo_desenfoque: f32,
+    pub fondo_contraste: bool,
     pub cursor: String,
     pub respira: bool,
     pub historial: f32,
@@ -46,6 +51,7 @@ impl Default for Config {
         Config {
             zoom: 100.0, fuente: "JetBrains Mono".into(), fuente_ui: "Inter".into(), tamano: 13.0, alto_linea: 1.0,
             tema: "Medianoche".into(), tema_sistema: false, tema_claro: "Claro".into(), tema_oscuro: "Medianoche".into(), cursor: "barra".into(), respira: true,
+            fondo: "tema".into(), fondo_intensidad: 30.0, fondo_desenfoque: 0.0, fondo_contraste: true,
             historial: 5000.0, rueda: 3.0, copiar_al_seleccionar: false, clic_central: true, shell: "powershell".into(),
             sugerencias: true, menu_flecha: true, menu_tab: true,
             nueva_pestana: "al_lado".into(), carpeta_nueva: "actual".into(), atenuar: true, foco_raton: false,
@@ -66,6 +72,7 @@ macro_rules! datos {
     } }
 }
 datos!(zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
+    fondo Txt, fondo_intensidad Num, fondo_desenfoque Num, fondo_contraste Si,
     historial Num, rueda Num, copiar_al_seleccionar Si, clic_central Si, shell Txt, sugerencias Si, menu_flecha Si, menu_tab Si, nueva_pestana Txt, carpeta_nueva Txt,
     atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, restaurar Si, confirmar Si);
 
@@ -74,57 +81,62 @@ pub enum Tipo {
     Num { min: f32, max: f32, paso: f32, unidad: &'static str },
     /// (valor en el archivo, nombre que se ve)
     Elige(&'static [(&'static str, &'static str)]),
+    /// Número con control deslizante.
+    Riel { min: f32, max: f32, unidad: &'static str },
     Fuente,
     Tema,
+    Foto,
 }
 pub struct Opcion { pub clave: &'static str, pub sec: u8, pub grupo: &'static str, pub nombre: &'static str, pub detalle: &'static str, pub tipo: Tipo }
 
-pub const SECCIONES: [(&str, &str); 8] = [
-    ("Apariencia", "Tamaño, letra, tema y cursor"),
-    ("Terminal", "Historial, rueda y portapapeles"),
-    ("Sugerencias", "La ayuda que sale mientras escribes"),
+pub const SECCIONES: [(&str, &str); 6] = [
+    ("Apariencia", "Tema, foto de fondo, letra y cursor"),
+    ("General", "Avisos y qué pasa al abrir y al cerrar"),
+    ("Terminal", "Historial, sugerencias y portapapeles"),
     ("Pestañas y paneles", "Dónde se abren y cómo se enfocan"),
-    ("Avisos", "Cuándo y cómo te avisa"),
-    ("Inicio y cierre", "Qué pasa al abrir y al cerrar"),
     ("Atajos", "Haz clic en uno y presiona la combinación nueva. Suprimir lo quita y Esc cancela."),
     ("Acerca de", "Versión y archivos"),
 ];
-pub const ATAJOS: u8 = 6;
-pub const ACERCA: u8 = 7;
+pub const ATAJOS: u8 = 4;
+pub const ACERCA: u8 = 5;
 
 const fn op(sec: u8, grupo: &'static str, clave: &'static str, nombre: &'static str, detalle: &'static str, tipo: Tipo) -> Opcion { Opcion { clave, sec, grupo, nombre, detalle, tipo } }
 const fn num(min: f32, max: f32, paso: f32, unidad: &'static str) -> Tipo { Tipo::Num { min, max, paso, unidad } }
 #[rustfmt::skip]
 pub static OPCIONES: &[Opcion] = &[
+    op(0, "Tema", "tema", "Tema", "También sirven los temas .yaml de Warp en la carpeta temas", Tipo::Tema),
+    op(0, "Tema", "tema_sistema", "Seguir al sistema", "Cambia solo entre claro y oscuro, según tu escritorio", Tipo::Si),
+    op(0, "Tema", "tema_claro", "Tema claro", "Cuando el sistema está en claro", Tipo::Tema),
+    op(0, "Tema", "tema_oscuro", "Tema oscuro", "Cuando el sistema está en oscuro", Tipo::Tema),
+    op(0, "Foto de fondo", "fondo", "Foto de fondo", "Una tuya o la que traiga el tema. También puedes soltarla aquí", Tipo::Foto),
+    op(0, "Foto de fondo", "fondo_intensidad", "Intensidad", "Cuánto se ve la foto", Tipo::Riel { min: 0.0, max: 100.0, unidad: " %" }),
+    op(0, "Foto de fondo", "fondo_desenfoque", "Desenfoque", "Suaviza los detalles para que no distraigan", Tipo::Riel { min: 0.0, max: 40.0, unidad: "" }),
+    op(0, "Foto de fondo", "fondo_contraste", "Proteger la lectura", "Baja el brillo de la foto donde haría falta para leer bien el texto", Tipo::Si),
     op(0, "Tamaño y letra", "zoom", "Zoom", "Agranda toda la ventana. También con Ctrl + y Ctrl −", num(50.0, 200.0, 10.0, " %")),
     op(0, "Tamaño y letra", "tamano", "Tamaño del texto de la terminal", "Solo el texto de la terminal, sin tocar lo demás", num(7.0, 40.0, 1.0, "")),
     op(0, "Tamaño y letra", "alto_linea", "Alto de línea", "Más aire entre las líneas de la terminal", num(0.8, 2.0, 0.05, "×")),
     op(0, "Tamaño y letra", "fuente", "Letra de la terminal", "Una de ancho fijo instalada en tu equipo", Tipo::Fuente),
     op(0, "Tamaño y letra", "fuente_ui", "Letra de la interfaz", "La de pestañas, menús y ajustes", Tipo::Fuente),
-    op(0, "Tema", "tema", "Tema", "También sirven los temas .yaml de Warp en la carpeta temas", Tipo::Tema),
-    op(0, "Tema", "tema_sistema", "Seguir al sistema", "Cambia solo entre claro y oscuro, según tu escritorio", Tipo::Si),
-    op(0, "Tema", "tema_claro", "Tema claro", "Cuando el sistema está en claro", Tipo::Tema),
-    op(0, "Tema", "tema_oscuro", "Tema oscuro", "Cuando el sistema está en oscuro", Tipo::Tema),
     op(0, "Cursor", "cursor", "Forma del cursor", "Algunos programas usan la suya", Tipo::Elige(&[("barra", "Barra"), ("bloque", "Bloque"), ("linea", "Línea")])),
     op(0, "Cursor", "respira", "Cursor animado", "Se encoge hacia el centro y vuelve cuando dejas de escribir", Tipo::Si),
-    op(1, "Texto", "historial", "Líneas que recuerda", "Las que puedes ver hacia arriba en cada terminal. Más líneas, más memoria", num(100.0, 100_000.0, 1000.0, "")),
-    op(1, "Texto", "rueda", "Velocidad de la rueda", "Líneas que avanza cada paso", num(1.0, 15.0, 1.0, "")),
-    op(1, "Portapapeles", "copiar_al_seleccionar", "Copiar al seleccionar", "Lo que marcas con el ratón queda copiado", Tipo::Si),
-    op(1, "Portapapeles", "clic_central", "Pegar con el clic central", "Pega lo último que seleccionaste", Tipo::Si),
-    op(1, "Shell", "shell", "Shell de siempre", "Con la que se abren las terminales nuevas", Tipo::Elige(&[("powershell", "PowerShell"), ("gitbash", "Git Bash"), ("wsl", "WSL")])),
+    op(1, "Avisos", "avisos", "Agentes", "Cuando uno termina o te espera y no lo estás viendo", Tipo::Si),
+    op(1, "Avisos", "avisos_comandos", "Comandos largos", "Cuando acaba uno que no estás viendo, bien o mal", Tipo::Si),
+    op(1, "Avisos", "comando_largo", "Se considera largo desde", "Los más cortos no avisan", num(5.0, 600.0, 5.0, " s")),
+    op(1, "Avisos", "avisos_escritorio", "Avisos del escritorio", "Cuando estás en otra ventana. Apagado, quedan solo en la campanita", Tipo::Si),
+    op(1, "Al abrir y cerrar", "restaurar", "Volver a abrir las pestañas", "Recupera pestañas, carpetas y sesiones de la última vez", Tipo::Si),
+    op(1, "Al abrir y cerrar", "confirmar", "Preguntar antes de cerrar", "Si hay comandos o agentes en marcha, te los muestra", Tipo::Si),
     op(2, "Mientras escribes", "sugerencias", "Sugerencia en gris", "Completa con tu historial; se acepta con → o Tab", Tipo::Si),
     op(2, "Mientras escribes", "menu_flecha", "Historial con ↑", "Abre la lista de comandos. Apagado, ↑ hace lo de siempre en tu shell", Tipo::Si),
     op(2, "Mientras escribes", "menu_tab", "Menú con Tab", "Muestra las opciones con su descripción. Apagado, completa tu shell", Tipo::Si),
+    op(2, "Historial", "historial", "Líneas que recuerda", "Las que puedes ver hacia arriba en cada terminal. Más líneas, más memoria", num(100.0, 100_000.0, 1000.0, "")),
+    op(2, "Historial", "rueda", "Velocidad de la rueda", "Líneas que avanza cada paso", num(1.0, 15.0, 1.0, "")),
+    op(2, "Portapapeles", "copiar_al_seleccionar", "Copiar al seleccionar", "Lo que marcas con el ratón queda copiado", Tipo::Si),
+    op(2, "Portapapeles", "clic_central", "Pegar con el clic central", "Pega lo último que seleccionaste", Tipo::Si),
+    op(2, "Shell", "shell", "Shell de siempre", "Con la que se abren las terminales nuevas", Tipo::Elige(&[("powershell", "PowerShell"), ("gitbash", "Git Bash"), ("wsl", "WSL")])),
     op(3, "Pestañas", "nueva_pestana", "Dónde se abre la nueva", "Al lado de la actual o después de todas", Tipo::Elige(&[("al_lado", "Al lado"), ("al_final", "Al final")])),
     op(3, "Pestañas", "carpeta_nueva", "Carpeta de la nueva", "En la que estás o en tu carpeta personal", Tipo::Elige(&[("actual", "La actual"), ("inicio", "La personal")])),
     op(3, "Paneles", "atenuar", "Atenuar paneles", "Apaga un poco los que no estás usando", Tipo::Si),
     op(3, "Paneles", "foco_raton", "Enfocar al pasar el ratón", "Escribes en el panel que tengas debajo, sin hacer clic", Tipo::Si),
-    op(4, "Qué te avisa", "avisos", "Agentes", "Cuando uno termina o te espera y no lo estás viendo", Tipo::Si),
-    op(4, "Qué te avisa", "avisos_comandos", "Comandos largos", "Cuando acaba uno que no estás viendo, bien o mal", Tipo::Si),
-    op(4, "Qué te avisa", "comando_largo", "Se considera largo desde", "Los más cortos no avisan", num(5.0, 600.0, 5.0, " s")),
-    op(4, "Dónde", "avisos_escritorio", "Avisos del escritorio", "Cuando estás en otra ventana. Apagado, quedan solo en la campanita", Tipo::Si),
-    op(5, "Al abrir", "restaurar", "Volver a abrir las pestañas", "Recupera pestañas, carpetas y sesiones de la última vez", Tipo::Si),
-    op(5, "Al cerrar", "confirmar", "Preguntar antes de cerrar", "Si hay comandos o agentes en marcha, te los muestra", Tipo::Si),
 ];
 /// Las que valen en este sistema.
 pub fn opciones() -> impl Iterator<Item = &'static Opcion> { OPCIONES.iter().filter(|o| cfg!(windows) || o.clave != "shell") }
@@ -150,6 +162,8 @@ pub fn dir_cache() -> PathBuf { xdg("XDG_CACHE_HOME", ".cache") }
 pub fn dir_estado() -> PathBuf { xdg("XDG_STATE_HOME", ".local/state") }
 pub fn dir_datos() -> PathBuf { xdg("XDG_DATA_HOME", ".local/share") }
 
+/// `~/algo` en su ruta completa.
+pub fn expandir(p: &str) -> PathBuf { match p.strip_prefix("~/") { Some(r) => home().join(r), None => PathBuf::from(p) } }
 pub fn ruta() -> PathBuf { dir_config().join("config.toml") }
 
 const CABEZA: &str = "# Terminaluchi. Todo esto también se cambia desde Ajustes (Ctrl+,).\n# Al guardar este archivo, los cambios se aplican al momento.\n";
@@ -194,7 +208,7 @@ impl Config {
         let Some(o) = opcion(k) else { return Err(format!("no existe la opción «{k}»")) };
         match (&o.tipo, self.dato_mut(k)) {
             (Tipo::Si, Some(DatoMut::Si(d))) => *d = match v { "true" => true, "false" => false, _ => return Err(format!("«{k}» solo acepta true o false")) },
-            (Tipo::Num { min, max, .. }, Some(DatoMut::Num(d))) => {
+            (Tipo::Num { min, max, .. } | Tipo::Riel { min, max, .. }, Some(DatoMut::Num(d))) => {
                 let Some(x) = v.parse::<f32>().ok().filter(|x| x.is_finite()) else { return Err(format!("«{k}» tiene que ser un número")) };
                 *d = x.clamp(*min, *max);
                 if *d != x { return Err(format!("«{k}» va de {min} a {max}; se usa {d}")); }
@@ -222,7 +236,7 @@ fn ejemplo(txt: &str) -> String {
     let mut sec = u8::MAX;
     for o in opciones().filter(|o| !tiene(o.clave)) {
         if sec != o.sec { sec = o.sec; if !r.ends_with('\n') { r.push('\n'); } r += &format!("\n# ── {} ──\n", SECCIONES[sec as usize].0); }
-        let vale = match &o.tipo { Tipo::Elige(v) => format!(": {}", v.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")), Tipo::Num { min, max, .. } => format!(" ({min} a {max})"), _ => String::new() };
+        let vale = match &o.tipo { Tipo::Elige(v) => format!(": {}", v.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")), Tipo::Num { min, max, .. } | Tipo::Riel { min, max, .. } => format!(" ({min} a {max})"), Tipo::Foto => ": tema, ninguno o la ruta de una foto".into(), _ => String::new() };
         r += &format!("{}{} = {}  # {}{vale}\n", if nuevo { "" } else { "# " }, o.clave, fabrica().escrito(o.clave), o.nombre);
     }
     r

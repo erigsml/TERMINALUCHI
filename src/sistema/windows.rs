@@ -59,6 +59,18 @@ pub fn abrir_fuera(que: &str) {
 /// Lo que hay en tu perfil ya es solo tuyo por los permisos de la carpeta.
 pub fn privado(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions { o }
 
+/// Abre el diálogo de Windows para elegir una foto. `Ok(None)` si se canceló.
+pub fn elegir_foto() -> Result<Option<PathBuf>, String> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OPENFILENAMEW};
+    let filtro: Vec<u16> = "Fotos\0*.jpg;*.jpeg;*.png;*.webp;*.bmp\0\0".encode_utf16().collect();
+    let mut b = [0u16; 2048];
+    let mut o: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    (o.lStructSize, o.lpstrFilter, o.lpstrFile, o.nMaxFile, o.Flags) = (size_of::<OPENFILENAMEW>() as u32, filtro.as_ptr(), b.as_mut_ptr(), b.len() as u32, OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR);
+    let si = unsafe { GetOpenFileNameW(&mut o) } != 0;
+    let n = b.iter().position(|c| *c == 0).unwrap_or(0);
+    Ok((si && n > 0).then(|| std::ffi::OsString::from_wide(&b[..n]).into()))
+}
 /// Llama a `avisa` cada vez que cambia ese archivo. Se mira la fecha una vez por segundo.
 pub fn vigilar(ruta: PathBuf, avisa: impl Fn() + Send + 'static) {
     let _ = std::thread::Builder::new().name("vigia".into()).stack_size(64 << 10).spawn(move || {

@@ -13,6 +13,7 @@ mod fuentes;
 mod iconos;
 mod interfaz;
 mod lienzo;
+mod mural;
 mod avisos;
 mod procesos;
 mod proyectos;

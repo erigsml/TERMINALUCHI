@@ -687,7 +687,7 @@ impl App {
     }
     fn lista_commits(&self, l: &mut Lienzo, g: &mut Grafico, id: u32, z: Rect, v: &Vista) {
         let t = g.t;
-        l.rect(z.0, z.1, z.2, z.3, t.barra);
+        l.barra(z.0, z.1, z.2, z.3, t.barra);
         l.rect(z.0, z.1, 1, z.3, t.linea);
         let ant = l.recortar(z.0, z.1, z.2, z.3);
         let hf = g.p(44.0);

@@ -77,7 +77,9 @@ y comprimidos se abren con tu aplicación predeterminada.
 
 ### 🎨 A tu gusto
 
-Temas incluidos como Tokyo Night, Catppuccin, Dracula, Gruvbox y Nord. También acepta los temas `.yaml` de Warp.
+Temas incluidos como Tokyo Night, Catppuccin, Dracula, Gruvbox y Nord. También acepta los temas `.yaml` de Warp, con su foto.
+
+Pon **tu foto de fondo** y regula su intensidad y su desenfoque. Terminaluchi baja el brillo solo donde haga falta para que el texto siempre se lea.
 
 <img src="docs/ajustes.png" alt="Ajustes de apariencia con los temas">
 
@@ -206,6 +208,8 @@ Todo se guarda en `~/.config/terminaluchi/config.toml`, que también puedes edit
 zoom = 110
 tamano = 13
 tema_sistema = true        # claro u oscuro, según tu escritorio
+fondo = "~/Imágenes/galaxia.jpg"
+fondo_intensidad = 40
 copiar_al_seleccionar = true
 atajo.barra = "ctrl+b"
 ```

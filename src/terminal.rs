@@ -44,6 +44,11 @@ pub enum Aviso {
     Config,
     /// El escritorio está en modo oscuro (o claro).
     Oscuro(bool),
+    /// Foto de fondo lista, con su tamaño.
+    Mural(Result<Vec<u32>, String>, i32, i32),
+    Mini(std::path::PathBuf, Vec<u32>),
+    /// Foto elegida en el diálogo, o por qué no se pudo abrir.
+    Foto(Result<std::path::PathBuf, String>),
 }
 pub type Proxy = winit::event_loop::EventLoopProxy<Aviso>;
 

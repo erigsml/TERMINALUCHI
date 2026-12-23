@@ -10,17 +10,21 @@ pub struct Tema {
     pub linea: u32, pub sobre: u32, pub activo: u32, pub tenue: u32, pub apagado: u32,
     pub verde: u32, pub rojo: u32, pub ambar: u32,
     pub base: [u32; 16],
+    /// Foto de fondo que trae el tema, y su intensidad.
+    pub foto: Option<(&'static str, u8)>,
 }
 impl Tema {
     /// Los tonos de la interfaz se derivan del fondo y el texto, así cualquier tema se ve coherente.
     pub const fn nuevo(fondo: u32, texto: u32, acento: u32, base: [u32; 16]) -> Tema {
-        Tema { fondo, texto, acento, base, barra: 0, linea: 0, sobre: 0, activo: 0, tenue: 0, apagado: 0, verde: base[2], rojo: base[1], ambar: base[3] }
+        Tema { fondo, texto, acento, base, barra: 0, linea: 0, sobre: 0, activo: 0, tenue: 0, apagado: 0, verde: base[2], rojo: base[1], ambar: base[3], foto: None }
     }
     pub fn derivar(mut self) -> Tema {
         let m = |a| mezclar(self.fondo, self.texto, a);
         (self.barra, self.sobre, self.linea, self.activo, self.apagado, self.tenue) = (m(8), m(18), m(26), m(32), m(98), m(150));
         self
     }
+    /// Sobre una foto, los textos secundarios van más marcados.
+    pub fn con_foto(mut self) -> Tema { (self.apagado, self.tenue) = (mezclar(self.fondo, self.texto, 140), mezclar(self.fondo, self.texto, 190)); self }
     pub fn indexado(&self, i: u8) -> u32 {
         match i {
             0..=15 => self.base[i as usize],
@@ -64,6 +68,7 @@ fn hex(s: &str) -> Option<u32> {
 pub fn leer_yaml(t: &str) -> Option<Tema> {
     let (mut fondo, mut texto, mut acento, mut nombre_sec, mut grupo) = (None, None, None, String::new(), 0usize);
     let mut base = INCLUIDOS[0].1.base;
+    let mut foto: Option<(&'static str, u8)> = None;
     for l in t.lines() {
         let s = l.trim();
         if s.is_empty() || s.starts_with('#') { continue; }
@@ -71,6 +76,11 @@ pub fn leer_yaml(t: &str) -> Option<Tema> {
         let sangria = l.len() - l.trim_start().len();
         if sangria == 0 { nombre_sec = k.into(); }
         match k { "normal" => grupo = 0, "bright" => grupo = 8, _ => {} }
+        if nombre_sec == "background_image" {
+            let v = v.trim().trim_matches(['"', '\'']);
+            match k { "path" if !v.is_empty() => foto = Some((fija(v.into()), foto.map_or(30, |f| f.1))), "opacity" => foto = foto.map(|f| (f.0, v.parse::<f32>().map_or(30, |o| o.clamp(0.0, 100.0) as u8))), _ => {} }
+            continue;
+        }
         let Some(c) = hex(v) else { continue };
         match nombre_sec.as_str() {
             "background" => { fondo.get_or_insert(c); }
@@ -80,7 +90,16 @@ pub fn leer_yaml(t: &str) -> Option<Tema> {
             _ => {}
         }
     }
-    Some(Tema::nuevo(fondo?, texto?, acento?, base).derivar())
+    Some(Tema { foto, ..Tema::nuevo(fondo?, texto?, acento?, base).derivar() })
+}
+/// Los temas se releen a menudo: cada ruta se guarda una sola vez.
+fn fija(s: String) -> &'static str {
+    static V: parking_lot::Mutex<Vec<&'static str>> = parking_lot::Mutex::new(vec![]);
+    let mut v = V.lock();
+    if let Some(x) = v.iter().find(|x| **x == s) { return x; }
+    let x: &'static str = Box::leak(s.into_boxed_str());
+    v.push(x);
+    x
 }
 
 pub fn dir_temas() -> PathBuf { crate::config::dir_config().join("temas") }
@@ -94,7 +113,9 @@ pub fn todos() -> Vec<(String, Tema)> {
             if p.is_dir() { if prof < 3 { leer(p, prof + 1, v) } continue; }
             if !p.extension().is_some_and(|e| e == "yaml" || e == "yml") { continue; }
             let Ok(txt) = std::fs::read_to_string(&p) else { continue };
-            let Some(t) = leer_yaml(&txt) else { continue };
+            let Some(mut t) = leer_yaml(&txt) else { continue };
+            // La ruta de la foto puede ser relativa a la carpeta del tema.
+            t.foto = t.foto.map(|f| (fija(p.with_file_name(crate::config::expandir(f.0)).to_string_lossy().into_owned()), f.1));
             // Si el archivo trae nombre se usa ese; si no, el del archivo.
             let propio = txt.lines().find_map(|l| l.strip_prefix("name:")).map(|n| n.trim().trim_matches(['"', '\'']).to_string()).filter(|n| !n.is_empty());
             let n: String = if let Some(n) = propio { n } else { p.file_stem().unwrap_or_default().to_string_lossy().split(['_', '-']).map(|w| { let mut c = w.chars(); c.next().map(|x| x.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }).collect::<Vec<_>>().join(" ") };

@@ -4,7 +4,14 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// Antes de nada: pocas arenas de malloc, que con tantos hilos pequeños se desperdicia memoria.
-pub fn preparar() { unsafe { libc::mallopt(libc::M_ARENA_MAX, 2); } }
+pub fn preparar() {
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+        // Lo grande (una foto abierta) se pide aparte y vuelve al sistema en cuanto se suelta. Sin esto, el límite
+        // crece solo y lo que usan los demás hilos se queda retenido: `malloc_trim` no llega hasta ahí.
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20);
+    }
+}
 pub fn soltar_memoria() { unsafe { libc::malloc_trim(0); } }
 pub fn sin_prisa() { unsafe { libc::nice(10); } }
 pub fn bytes_al_azar(b: &mut [u8]) -> std::io::Result<()> { std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, b) }
@@ -40,6 +47,19 @@ pub fn vigilar(ruta: PathBuf, avisa: impl Fn() + Send + 'static) {
             if toca { std::thread::sleep(std::time::Duration::from_millis(40)); avisa(); }
         }
     });
+}
+/// Abre el diálogo del escritorio para elegir una foto. `Ok(None)` si se canceló.
+pub fn elegir_foto() -> Result<Option<PathBuf>, String> {
+    let desde = crate::config::home().join("");
+    let k = || { let mut c = Command::new("kdialog"); c.arg("--title").arg("Elige una foto de fondo").arg("--getopenfilename").arg(&desde).arg("Fotos (*.jpg *.jpeg *.png *.webp *.bmp)"); c };
+    let z = || { let mut c = Command::new("zenity"); c.args(["--file-selection", "--title=Elige una foto de fondo", "--file-filter=Fotos | *.jpg *.jpeg *.png *.webp *.bmp *.JPG *.PNG"]); c };
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE"));
+    for mut c in if kde { [k(), z()] } else { [z(), k()] } {
+        let Ok(o) = c.output() else { continue };
+        let s = String::from_utf8_lossy(&o.stdout).trim_end_matches('\n').to_string();
+        return Ok((o.status.success() && !s.is_empty()).then(|| s.into()));
+    }
+    Err("Para elegirla con una ventana hace falta kdialog o zenity. También puedes soltar la foto aquí.".into())
 }
 /// ¿Está el escritorio en modo oscuro? `None` si no lo dice.
 pub fn oscuro() -> Option<bool> {

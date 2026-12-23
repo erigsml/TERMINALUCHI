@@ -5,6 +5,8 @@ pub struct Lienzo<'a> {
     pub w: i32,
     pub h: i32,
     pub clip: (i32, i32, i32, i32), // x0, y0, x1, y1
+    /// Foto de fondo, ya mezclada con el color del tema.
+    pub mural: Option<crate::mural::Lamina>,
 }
 
 #[inline]
@@ -19,7 +21,7 @@ pub fn mezclar(bg: u32, fg: u32, a: u32) -> u32 {
 
 impl<'a> Lienzo<'a> {
     pub fn new(buf: &'a mut [u32], w: i32, h: i32) -> Self {
-        Self { buf, w, h, clip: (0, 0, w, h) }
+        Self { buf, w, h, clip: (0, 0, w, h), mural: None }
     }
     /// Limita el dibujo a un rectángulo; devuelve el recorte anterior para restaurarlo.
     pub fn recortar(&mut self, x: i32, y: i32, w: i32, h: i32) -> (i32, i32, i32, i32) {
@@ -33,6 +35,38 @@ impl<'a> Lienzo<'a> {
         for yy in y.max(self.clip.1)..(y + h).min(self.clip.3) {
             let b = (yy * self.w) as usize;
             self.buf[b + x0 as usize..b + x1 as usize].fill(c);
+        }
+    }
+    /// Fondo de la ventana: la foto si hay una; si no, el color.
+    pub fn base(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
+        self.rect(x, y, w, h, c);
+        let Some((m, mw, mh)) = self.mural.clone() else { return };
+        let (x0, x1) = (x.max(self.clip.0), (x + w).min(self.clip.2).min(mw));
+        if x0 >= x1 { return; }
+        for yy in y.max(self.clip.1)..(y + h).min(self.clip.3).min(mh) {
+            let (b, d) = ((yy * self.w) as usize, (yy * mw) as usize);
+            self.buf[b + x0 as usize..b + x1 as usize].copy_from_slice(&m[d + x0 as usize..d + x1 as usize]);
+        }
+    }
+    /// Barras y paneles laterales: dejan ver la foto, más apagada.
+    pub fn barra(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
+        if self.mural.is_none() { return self.rect(x, y, w, h, c); }
+        self.base(x, y, w, h, c);
+        self.rect_a(x, y, w, h, c, 150);
+    }
+    /// Miniatura estirada a `w`×`h`, con las esquinas redondeadas.
+    pub fn mini(&mut self, x: i32, y: i32, w: i32, h: i32, r: f32, m: &[u32]) {
+        let (mw, mh) = crate::mural::MINI;
+        if m.len() != (mw * mh) as usize { return; }
+        for yy in (y.max(self.clip.1) - y)..((y + h).min(self.clip.3) - y) {
+            for xx in (x.max(self.clip.0) - x)..((x + w).min(self.clip.2) - x) {
+                let a = Self::cobertura(xx as f32 + 0.5, yy as f32 + 0.5, w as f32, h as f32, r);
+                let (fx, fy) = ((xx * (mw - 1) * 256 / w.max(1)), (yy * (mh - 1) * 256 / h.max(1)));
+                let i = ((fy >> 8) * mw + (fx >> 8)) as usize;
+                let (dx, dy) = ((fx & 255) as u32, (fy & 255) as u32);
+                let c = mezclar(mezclar(m[i], m[i + 1], dx), mezclar(m[i + mw as usize], m[i + mw as usize + 1], dx), dy);
+                if a > 0.0 { self.pixel(x + xx, y + yy, c, (a * 255.0) as u32); }
+            }
         }
     }
     pub fn rect_a(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32, a: u32) {

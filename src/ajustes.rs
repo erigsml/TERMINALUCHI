@@ -7,7 +7,10 @@ use crate::fuentes::{Fuentes, MONO};
 use crate::iconos::Icono;
 use crate::interfaz::Grafico;
 use crate::lienzo::Lienzo;
+use crate::mural::Pedido;
 use crate::terminal::Aviso;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Default)]
 pub struct Hoja {
@@ -19,13 +22,13 @@ pub struct Hoja {
     lista: Vec<String>,
 }
 #[derive(Clone, Copy)]
-enum Cosa { Op(&'static Opcion), Temas, Atajo(usize) }
+enum Cosa { Op(&'static Opcion), Temas, Fotos, Atajo(usize) }
 
 /// Minúsculas y sin tildes, para buscar.
 fn llano(s: &str) -> String {
     s.to_lowercase().chars().map(|c| match c { 'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' | 'ü' => 'u', c => c }).collect()
 }
-const ICONOS: [Icono; 8] = [Icono::Contraste, Icono::Terminal, Icono::Luz, Icono::LadoALado, Icono::Campana, Icono::Encender, Icono::Teclado, Icono::Info];
+const ICONOS: [Icono; 6] = [Icono::Contraste, Icono::Encender, Icono::Terminal, Icono::LadoALado, Icono::Teclado, Icono::Info];
 
 // ── Cambios ───────────────────────────────────────────────────────────────────
 impl App {
@@ -60,6 +63,8 @@ impl App {
     pub fn acercar(&mut self, pasos: i32) { if pasos == 0 { self.poner_opcion("zoom", "100") } else { self.mover_opcion("zoom", pasos) } }
     pub fn elegir_tema(&mut self, i: usize) {
         let Some(n) = self.temas.get(i).map(|t| t.0.clone()) else { return };
+        // Un tema con foto la trae puesta, con la intensidad que pide.
+        if let Some((_, o)) = self.temas[i].1.foto { self.poner_opcion("fondo", "tema"); self.poner_opcion("fondo_intensidad", &o.to_string()); }
         self.poner_opcion(if !self.cfg.tema_sistema { "tema" } else if self.oscuro { "tema_oscuro" } else { "tema_claro" }, &n);
     }
     pub fn desplegar(&mut self, k: &'static str) {
@@ -94,7 +99,46 @@ impl App {
     fn nombre_tema(&self) -> &str { let c = &self.cfg; if !c.tema_sistema { &c.tema } else if self.oscuro { &c.tema_oscuro } else { &c.tema_claro } }
     pub fn poner_tema(&mut self) {
         let v = crate::tema::todos();
-        crate::tema::poner(v.iter().find(|t| t.0 == self.nombre_tema()).unwrap_or(&v[0]).1);
+        let t = v.iter().find(|t| t.0 == self.nombre_tema()).unwrap_or(&v[0]).1;
+        crate::tema::poner(if self.ruta_foto(t.foto).is_some() { t.con_foto() } else { t });
+    }
+    fn ruta_foto(&self, del_tema: Option<(&'static str, u8)>) -> Option<PathBuf> {
+        match self.cfg.fondo.as_str() { "ninguno" => None, "tema" => del_tema.map(|f| f.0.into()), p => Some(config::dir_config().join(config::expandir(p))) }
+    }
+    /// Pide la foto de fondo si cambió algo: el tamaño de la ventana, la foto o sus ajustes.
+    pub fn mirar_mural(&mut self, w: i32, h: i32) {
+        let t = crate::tema::actual();
+        let c = &self.cfg;
+        let p = self.ruta_foto(t.foto).map(|ruta| Pedido { ruta, w, h, fuerza: c.fondo_intensidad, borroso: c.fondo_desenfoque * self.g.as_ref().map_or(1.0, |g| g.s), legible: c.fondo_contraste, tema: t });
+        if p == self.mural.pedido || self.mural.ocupado { if !self.mural.ocupado && !self.en_ajustes() { if crate::mural::olvidar() { self.mural.minis.clear(); crate::sistema::soltar_memoria(); } } return; }
+        // Con otro tema, la de antes ya no combina.
+        if p.as_ref().map(|p| p.tema) != self.mural.pedido.as_ref().map(|p| p.tema) { self.mural.listo = None; }
+        self.mural.pedido = p.clone();
+        let Some(p) = p else { return };
+        self.mural.ocupado = true;
+        let px = self.proxy.clone();
+        std::thread::spawn(move || {
+            let r = crate::mural::hacer(&p);
+            // Abrir una foto grande usa decenas de MB: se devuelven al sistema.
+            crate::sistema::soltar_memoria();
+            let _ = px.send_event(Aviso::Mural(r, p.w, p.h));
+        });
+    }
+    pub fn poner_foto(&mut self, p: &Path) {
+        if !crate::mural::es_foto(p) { self.mural.error = Some("Eso no es una foto que se pueda usar".into()); return; }
+        self.mural.error = None;
+        self.poner_opcion("fondo", &p.to_string_lossy());
+    }
+    pub fn elegir_foto(&mut self) {
+        let px = self.proxy.clone();
+        std::thread::spawn(move || if let Some(r) = crate::sistema::elegir_foto().transpose() { let _ = px.send_event(Aviso::Foto(r)); });
+    }
+    /// Mueve un control deslizante; se guarda al soltar.
+    pub fn mover_riel(&mut self, k: &'static str, x: i32, w: i32) {
+        let Some(Tipo::Riel { min, max, .. }) = opcion(k).map(|o| &o.tipo) else { return };
+        let v = (min + (max - min) * ((self.raton.0 - x as f32) / w.max(1) as f32).clamp(0.0, 1.0)).round();
+        let mut n = self.cfg.clone();
+        if self.cfg.escrito(k) != v.to_string() && n.poner(k, &v.to_string()).is_ok() { self.aplicar_cfg(n); }
     }
     /// Pregunta al escritorio si está en claro u oscuro. Solo si el tema lo sigue.
     pub fn mirar_sistema(&self) {
@@ -131,19 +175,20 @@ impl App {
         self.ajustes = i;
         self.grabando = None;
         self.hoja = Hoja::default();
+        self.mural.minis.clear();
         self.campo = Campo::Ninguno;
     }
 
     /// Lo que se ve: grupos con título y sus opciones.
     fn grupos_ajustes(&self) -> Vec<(String, Vec<Cosa>)> {
-        let cosa = |o: &'static Opcion| if o.clave == "tema" { Cosa::Temas } else { Cosa::Op(o) };
+        let cosa = |o: &'static Opcion| if o.clave == "tema" { Cosa::Temas } else if o.clave == "fondo" { Cosa::Fotos } else { Cosa::Op(o) };
         let mut v: Vec<(String, Vec<Cosa>)> = vec![];
         let mut pon = |t: &str, c: Cosa| match v.last_mut() { Some(g) if g.0 == t => g.1.push(c), _ => v.push((t.into(), vec![c])) };
         let q = llano(self.hoja.busca.trim());
         if q.is_empty() {
             if self.ajustes == ATAJOS { for i in 0..atajos::TODOS.len() { pon("", Cosa::Atajo(i)); } }
             // Los temas de día y de noche solo pintan algo si se sigue al sistema.
-            for o in opciones().filter(|o| o.sec == self.ajustes && (self.cfg.tema_sistema || !matches!(o.clave, "tema_claro" | "tema_oscuro"))) { pon(o.grupo, cosa(o)); }
+            for o in opciones().filter(|o| o.sec == self.ajustes && (self.cfg.tema_sistema || !matches!(o.clave, "tema_claro" | "tema_oscuro")) && (self.mural.pedido.is_some() || !o.clave.starts_with("fondo_"))) { pon(o.grupo, cosa(o)); }
             return v;
         }
         let va = |t: &str| { let t = llano(t); q.split_whitespace().all(|p| t.contains(p)) };
@@ -175,30 +220,34 @@ impl App {
         let angosta = zw < g.p(640.0);
         let nw = if angosta { g.p(52.0) } else { g.p(220.0) };
         self.pintar_secciones(l, g, (zx, zy, nw, zh), angosta);
-        let m = g.p(if angosta { 16.0 } else { 36.0 });
-        let x = zx + nw + m;
-        let w = (zw - nw - 2 * m).min(g.p(780.0)).max(g.p(120.0));
+        let m = g.p(if angosta { 16.0 } else { 32.0 });
+        let w = (zw - nw - 2 * m).min(g.p(840.0)).max(g.p(120.0));
+        let x = zx + nw + ((zw - nw - w) / 2).max(m);
         let clip = l.recortar(zx + nw, zy, zw - nw, zh);
+        // Aquí hay mucho texto pequeño: la foto se calma un poco.
+        if l.mural.is_some() { l.rect_a(zx + nw, zy, zw - nw, zh, t.fondo, 110); }
         let desde = g.zonas.len();
         let arriba = zy + g.p(26.0) - self.hoja.desliza as i32;
         let mut y = arriba;
         let (tit, sub) = if self.hoja.busca.trim().is_empty() { SECCIONES[self.ajustes as usize] } else { ("Resultados", "") };
-        g.txt_b(l, tit, x as f32, (y + g.p(16.0)) as f32, 19.0, t.texto);
-        if !sub.is_empty() { g.txt_max(l, sub, x as f32, (y + g.p(37.0)) as f32, 12.0, w as f32, t.tenue); y += g.p(22.0); }
+        g.txt_b(l, tit, x as f32, (y + g.p(18.0)) as f32, 23.0, t.texto);
+        if !sub.is_empty() { g.txt_max(l, sub, x as f32, (y + g.p(41.0)) as f32, 13.0, w as f32, t.tenue); y += g.p(34.0); }
         y += g.p(34.0);
         if !self.cfg.errores.is_empty() { y = self.pintar_errores(l, g, x, y, w); }
         let grupos = self.grupos_ajustes();
         if grupos.is_empty() && !self.hoja.busca.trim().is_empty() { g.txt(l, "Nada coincide con eso", x as f32, (y + g.p(14.0)) as f32, 13.0, t.apagado); }
-        for (n, v) in &grupos {
-            if !n.is_empty() { g.txt_b(l, n, x as f32, (y + g.p(12.0)) as f32, 12.0, t.tenue); y += g.p(22.0); }
-            let mut i = 0;
-            while i < v.len() {
-                if matches!(v[i], Cosa::Temas) { y = self.pintar_temas(l, g, x, y, w) + g.p(12.0); i += 1; continue; }
-                let fin = v[i..].iter().position(|c| matches!(c, Cosa::Temas)).map_or(v.len(), |k| i + k);
-                y = self.pintar_tarjeta(l, g, &v[i..fin], x, y, w);
-                i = fin;
+        if self.ajustes == 0 && self.hoja.busca.trim().is_empty() { y = self.pintar_muestra(l, g, x, y, w) + g.p(28.0); }
+        for (k, (n, v)) in grupos.iter().enumerate() {
+            if k > 0 { l.rect(x, y, w, 1, t.linea); y += g.p(26.0); }
+            if !n.is_empty() { g.txt_b(l, n, x as f32, (y + g.p(13.0)) as f32, 16.0, t.texto); y += g.p(30.0); }
+            for c in v {
+                y = match c {
+                    Cosa::Temas => self.pintar_temas(l, g, x, y, w) + g.p(14.0),
+                    Cosa::Fotos => self.pintar_fotos(l, g, x, y, w) + g.p(14.0),
+                    c => self.pintar_fila(l, g, *c, x, y, w),
+                };
             }
-            y += g.p(22.0);
+            y += g.p(18.0);
         }
         if self.ajustes == ACERCA && self.hoja.busca.trim().is_empty() { y = self.pintar_acerca(l, g, x, y, w); }
         self.hoja.max = ((y - arriba + g.p(30.0)) - zh).max(0) as f32;
@@ -220,7 +269,7 @@ impl App {
     fn pintar_secciones(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect, angosta: bool) {
         let t = g.t;
         let (x, y0, w, h) = z;
-        l.rect(x, y0, w, h, t.barra);
+        l.barra(x, y0, w, h, t.barra);
         l.rect(x + w - 1, y0, 1, h, t.linea);
         let m = g.p(10.0);
         let (bx, an, hf) = (x + m, w - 2 * m, g.p(32.0));
@@ -281,47 +330,104 @@ impl App {
         y + h + g.p(20.0)
     }
 
-    /// Filas dentro de un mismo recuadro.
-    fn pintar_tarjeta(&mut self, l: &mut Lienzo, g: &mut Grafico, v: &[Cosa], x: i32, y: i32, w: i32) -> i32 {
+    fn pintar_fila(&mut self, l: &mut Lienzo, g: &mut Grafico, c: Cosa, x: i32, y: i32, w: i32) -> i32 {
         let t = g.t;
-        let (ho, ha, m) = (g.p(56.0), g.p(38.0), g.p(16.0));
-        let lista = if v.iter().any(|c| matches!(c, Cosa::Op(o) if self.hoja.abierta == Some(o.clave))) { Some(flujo(g, &self.hoja.lista, w - 2 * m)) } else { None };
-        let extra = |c: &Cosa| match c { Cosa::Op(o) if self.hoja.abierta == Some(o.clave) => lista.as_ref().map_or(0, |f| f.1 + g.p(14.0)), _ => 0 };
-        let altos: Vec<i32> = v.iter().map(|c| extra(c) + if matches!(c, Cosa::Atajo(_)) { ha } else { ho }).collect();
-        let h: i32 = altos.iter().sum();
-        l.redondo(x, y, w, h, 9.0 * g.s, t.barra, 255);
-        l.borde(x, y, w, h, 9.0 * g.s, t.linea, 255);
-        let mut yy = y;
-        for (i, c) in v.iter().enumerate() {
-            if i > 0 { l.rect(x + m, yy, w - 2 * m, 1, t.linea); }
-            match c {
-                Cosa::Atajo(k) => self.pintar_atajo(l, g, *k, (x, yy, w, ha)),
-                Cosa::Op(o) => {
-                    self.pintar_opcion(l, g, o, (x, yy, w, ho));
-                    if let Some((f, _)) = lista.as_ref().filter(|_| self.hoja.abierta == Some(o.clave)) {
-                        let act = match self.cfg.dato(o.clave) { Some(Dato::Txt(s)) => s.to_string(), _ => String::new() };
-                        for (s, (fx, fy, an)) in self.hoja.lista.iter().zip(f) {
-                            let r = (x + m + fx, yy + ho + fy, *an, g.p(28.0));
-                            // Una lista de letras puede ser larga: lo que no se ve, no se dibuja.
-                            if r.1 + r.3 < l.clip.1 || r.1 > l.clip.3 { continue; }
-                            let (en, si) = (g.zona(r, Accion::ValorOpcion(o.clave, s.clone())), *s == act);
-                            l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if en { t.activo } else { t.sobre }, 255);
-                            if si { l.borde(r.0, r.1, r.2, r.3, 6.0 * g.s, t.acento, 255); }
-                            g.txt_max(l, s, (r.0 + g.p(11.0)) as f32, (r.1 + r.3 / 2) as f32 + 4.2 * g.s, 12.0, (r.2 - g.p(14.0)) as f32, if si || en { t.texto } else { t.tenue });
-                        }
-                    }
-                }
-                Cosa::Temas => {}
-            }
-            yy += altos[i];
+        let o = match c {
+            Cosa::Atajo(k) => { let h = g.p(40.0); self.pintar_atajo(l, g, k, (x, y, w, h)); l.rect(x, y + h - 1, w, 1, t.linea); return y + h; }
+            Cosa::Op(o) => o,
+            _ => return y,
+        };
+        let h = g.p(54.0);
+        self.pintar_opcion(l, g, o, (x, y, w, h));
+        if self.hoja.abierta != Some(o.clave) { return y + h; }
+        let (f, alto) = flujo(g, &self.hoja.lista, w);
+        let act = match self.cfg.dato(o.clave) { Some(Dato::Txt(s)) => s.to_string(), _ => String::new() };
+        for (s, (fx, fy, an)) in self.hoja.lista.iter().zip(&f) {
+            let r = (x + fx, y + h + fy, *an, g.p(28.0));
+            // Una lista de letras puede ser larga: lo que no se ve, no se dibuja.
+            if r.1 + r.3 < l.clip.1 || r.1 > l.clip.3 { continue; }
+            let (en, si) = (g.zona(r, Accion::ValorOpcion(o.clave, s.clone())), *s == act);
+            l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if en { t.activo } else { t.sobre }, 255);
+            if si { l.borde(r.0, r.1, r.2, r.3, 6.0 * g.s, t.acento, 255); }
+            g.txt_max(l, s, (r.0 + g.p(11.0)) as f32, (r.1 + r.3 / 2) as f32 + 4.2 * g.s, 12.0, (r.2 - g.p(14.0)) as f32, if si || en { t.texto } else { t.tenue });
         }
+        y + h + alto + g.p(14.0)
+    }
+
+    /// Un trozo de terminal con la letra, el tamaño, el cursor y el fondo de ahora.
+    fn pintar_muestra(&mut self, l: &mut Lienzo, g: &mut Grafico, x: i32, y: i32, w: i32) -> i32 {
+        let t = g.t;
+        let (cw, ch, cb) = g.celda;
+        let m = g.p(16.0);
+        let h = ch * 4 + 2 * m;
+        let clip = l.recortar(x, y, w, h);
+        let px = g.px;
+        let (tx, mut b) = ((x + m) as f32, (y + m + cb) as f32);
+        let mut linea = |g: &mut Grafico, l: &mut Lienzo, v: &[(&str, u32)]| { let mut e = tx; for (s, c) in v { e = g.fuentes.texto(l, MONO, px, s, e, b, *c); } b += ch as f32; e };
+        linea(g, l, &[("~/proyectos/tienda", t.tenue)]);
+        linea(g, l, &[("❯ ", t.acento), ("git status", t.texto)]);
+        linea(g, l, &[("En la rama ", t.texto), ("main", t.verde), (", 2 archivos con cambios: ", t.texto), ("carrito.ts", t.rojo)]);
+        let e = linea(g, l, &[("❯ ", t.acento)]) as i32;
+        let yy = y + m + 3 * ch;
+        match self.cfg.cursor.as_str() { "bloque" => l.rect(e, yy, cw, ch, t.acento), "linea" => l.rect(e, yy + ch - g.p(2.0), cw, g.p(2.0), t.acento), _ => l.rect(e, yy, g.p(2.0), ch, t.acento) }
+        l.clip = clip;
+        l.borde(x, y, w, h, 9.0 * g.s, t.activo, 255);
         y + h
+    }
+
+    /// Miniatura de una foto; si aún no está, la pide.
+    fn mini(&mut self, p: &Path) -> Option<Arc<Vec<u32>>> {
+        if let Some(m) = self.mural.minis.get(p) { return m.clone(); }
+        self.mural.minis.insert(p.into(), None);
+        let (px, p) = (self.proxy.clone(), p.to_path_buf());
+        std::thread::spawn(move || { let v = crate::mural::mini(&p); crate::sistema::soltar_memoria(); let _ = px.send_event(Aviso::Mini(p, v)); });
+        None
+    }
+    fn pintar_fotos(&mut self, l: &mut Lienzo, g: &mut Grafico, x: i32, y: i32, w: i32) -> i32 {
+        let t = g.t;
+        let actual = self.ruta_foto(crate::tema::actual().foto);
+        let mut v: Vec<PathBuf> = self.temas.iter().filter_map(|t| t.1.foto).map(|f| f.0.into()).chain(crate::mural::propias()).collect();
+        v.sort();
+        v.dedup();
+        if let Some(a) = actual.as_ref().filter(|a| !v.contains(a)) { v.insert(0, a.clone()); }
+        let sep = g.p(10.0);
+        let n = (w / g.p(170.0)).max(2);
+        let cw = (w - sep * (n - 1)) / n;
+        let ch = cw * 9 / 16;
+        let r = 8.0 * g.s;
+        let total = v.len() as i32 + 2;
+        for i in 0..total {
+            let (cx, cy) = (x + (i % n) * (cw + sep), y + (i / n) * (ch + sep));
+            if cy + ch < l.clip.1 || cy > l.clip.3 { continue; }
+            let (a, act) = match i { 0 => (Accion::ElegirFoto, false), 1 => (Accion::Fondo("ninguno".into()), actual.is_none()), i => { let p = &v[i as usize - 2]; (Accion::Fondo(p.to_string_lossy().into_owned()), actual.as_ref() == Some(p)) } };
+            let en = g.zona((cx, cy, cw, ch), a);
+            if i < 2 {
+                l.redondo(cx, cy, cw, ch, r, if i == 1 { t.fondo } else if en { t.activo } else { t.sobre }, 255);
+                let c = if en || act { t.texto } else { t.tenue };
+                g.icono(l, if i == 0 { Icono::Mas } else { Icono::Cerrar }, (cx + cw / 2) as f32, (cy + ch / 2 - g.p(9.0)) as f32, 18.0, c);
+                let s = if i == 0 { "Elegir una foto" } else { "Sin foto" };
+                let an = g.ancho(s, 12.0);
+                g.txt(l, s, cx as f32 + (cw as f32 - an) / 2.0, (cy + ch / 2 + g.p(17.0)) as f32, 12.0, c);
+            } else {
+                l.redondo(cx, cy, cw, ch, r, t.sobre, 255);
+                match self.mini(&v[i as usize - 2]) {
+                    Some(m) if m.is_empty() => { g.txt_max(l, "No se pudo abrir", (cx + g.p(12.0)) as f32, (cy + ch / 2) as f32, 11.5, (cw - g.p(20.0)) as f32, t.tenue); }
+                    Some(m) => l.mini(cx, cy, cw, ch, r, &m),
+                    None => {}
+                }
+            }
+            l.borde(cx, cy, cw, ch, r, if act { t.acento } else if en { t.tenue } else { t.linea }, 255);
+            if act { l.borde(cx + 1, cy + 1, cw - 2, ch - 2, 7.0 * g.s, t.acento, 255); }
+        }
+        let mut y = y + (total + n - 1) / n * (ch + sep) - sep;
+        if let Some(e) = self.mural.error.clone() { y += g.p(24.0); g.txt_max(l, &e, x as f32, y as f32, 12.0, w as f32, t.rojo); }
+        y
     }
 
     fn pintar_opcion(&mut self, l: &mut Lienzo, g: &mut Grafico, o: &'static Opcion, r: Rect) {
         let t = g.t;
         let (x, y, w, h) = r;
-        let m = g.p(16.0);
+        let m = 0;
         let (cy, hb) = (y + h / 2, g.p(28.0));
         let by = cy - hb / 2;
         let k = o.clave;
@@ -339,6 +445,16 @@ impl App {
                 g.txt(l, &s, iz as f32 + (an as f32 - a) / 2.0, cy as f32 + 4.4 * g.s, 12.5, t.texto);
                 if n > min { g.boton(l, Icono::Minimizar, (iz, by, hb, hb), 13.0, false, Accion::Opcion(k, -1)); }
                 if n < max { g.boton(l, Icono::Mas, (iz + an - hb, by, hb, hb), 13.0, false, Accion::Opcion(k, 1)); }
+            }
+            (Tipo::Riel { min, max, unidad }, Dato::Num(n)) => {
+                let (an, rx) = (g.p(180.0), iz - g.p(52.0) - g.p(180.0));
+                g.der(l, &format!("{n}{unidad}"), iz as f32, cy as f32 + 4.4 * g.s, 12.5, t.texto);
+                let en = g.zona((rx - g.p(8.0), by, an + g.p(16.0), hb), Accion::Riel(k, rx, an));
+                let q = ((n - min) / (max - min) * an as f32) as i32;
+                l.redondo(rx, cy - g.p(2.0), an, g.p(4.0), 2.0 * g.s, t.activo, 255);
+                l.redondo(rx, cy - g.p(2.0), q, g.p(4.0), 2.0 * g.s, t.acento, 255);
+                l.circulo((rx + q) as f32, cy as f32, if en { 8.0 } else { 7.0 } * g.s, t.texto);
+                iz = rx - g.p(8.0);
             }
             (Tipo::Elige(v), Dato::Txt(s)) => {
                 let an: Vec<i32> = v.iter().map(|x| g.ancho(x.1, 12.0) as i32 + g.p(22.0)).collect();
@@ -370,8 +486,8 @@ impl App {
             g.boton(l, Icono::Restablecer, (iz, by, hb, hb), 13.0, false, Accion::RestablecerOpcion(k));
         }
         let max = (iz - x - m - g.p(12.0)) as f32;
-        g.txt_max(l, o.nombre, (x + m) as f32, (y + g.p(24.0)) as f32, 13.0, max, t.texto);
-        g.txt_max(l, o.detalle, (x + m) as f32, (y + g.p(42.0)) as f32, 11.5, max, t.tenue);
+        g.txt_max(l, o.nombre, (x + m) as f32, (y + g.p(22.0)) as f32, 13.5, max, t.texto);
+        g.txt_max(l, o.detalle, (x + m) as f32, (y + g.p(40.0)) as f32, 12.0, max, t.tenue);
     }
 
     fn pintar_atajo(&mut self, l: &mut Lienzo, g: &mut Grafico, i: usize, r: Rect) {
@@ -384,7 +500,7 @@ impl App {
         let choca = !c.is_empty() && self.cfg.atajos.0.iter().filter(|x| *x == c).count() > 1;
         let s = if graba { "Presiona…".into() } else if c.is_empty() { "Sin atajo".into() } else { atajos::bonito(c) };
         let (an, q) = (g.ancho(&s, 11.5) as i32 + g.p(18.0), g.p(24.0));
-        let z = (x + w - g.p(16.0) - an, y + (h - q) / 2, an, q);
+        let z = (x + w - an, y + (h - q) / 2, an, q);
         let en = g.zona(z, Accion::CambiarAtajo(i));
         l.redondo(z.0, z.1, z.2, z.3, 5.0 * g.s, if en || graba { t.activo } else { t.sobre }, 255);
         l.borde(z.0, z.1, z.2, z.3, 5.0 * g.s, if graba { t.acento } else if choca { t.rojo } else { t.linea }, 255);
@@ -392,7 +508,7 @@ impl App {
         let mut iz = z.0;
         if c != a.3 { iz -= q + g.p(4.0); g.boton(l, Icono::Restablecer, (iz, z.1, q, q), 12.0, false, Accion::RestablecerAtajo(i)); }
         if choca { iz -= g.p(8.0); iz -= g.der(l, "repetido", iz as f32, b, 11.0, t.rojo) as i32; }
-        g.txt_max(l, a.2, (x + g.p(16.0)) as f32, b, 13.0, (iz - x - g.p(28.0)) as f32, t.texto);
+        g.txt_max(l, a.2, x as f32, b, 13.0, (iz - x - g.p(12.0)) as f32, t.texto);
     }
 
     fn pintar_temas(&mut self, l: &mut Lienzo, g: &mut Grafico, x: i32, y: i32, w: i32) -> i32 {
@@ -401,12 +517,13 @@ impl App {
         let n = (w / g.p(170.0)).max(2);
         let (cw, ch) = ((w - sep * (n - 1)) / n, g.p(84.0));
         let ahora = self.nombre_tema().to_string();
-        for (i, (nom, k)) in self.temas.iter().enumerate() {
+        for (i, (nom, k)) in self.temas.clone().iter().enumerate() {
             let (cx, cy) = (x + (i as i32 % n) * (cw + sep), y + (i as i32 / n) * (ch + sep));
             if cy + ch < l.clip.1 || cy > l.clip.3 { continue; }
             let act = *nom == ahora;
             let en = g.zona((cx, cy, cw, ch), Accion::Tema(i));
             l.redondo(cx, cy, cw, ch, 8.0 * g.s, k.fondo, 255);
+            if let Some(m) = k.foto.and_then(|f| self.mini(Path::new(f.0))) { l.mini(cx, cy, cw, ch, 8.0 * g.s, &m); l.redondo(cx, cy, cw, ch, 8.0 * g.s, k.fondo, 150); }
             l.borde(cx, cy, cw, ch, 8.0 * g.s, if act { t.acento } else if en { t.tenue } else { t.linea }, 255);
             if act { l.borde(cx + 1, cy + 1, cw - 2, ch - 2, 7.0 * g.s, t.acento, 255); }
             // Vista previa: un prompt y su paleta.
@@ -428,14 +545,12 @@ impl App {
         let v = [("Versión", env!("CARGO_PKG_VERSION").to_string()), ("Configuración", c(config::ruta())), ("Temas propios", c(crate::tema::dir_temas())), ("Historial y pestañas", c(config::dir_estado())), ("Privacidad", "Sin cuenta, sin nube y sin telemetría".into())];
         let hf = g.p(42.0);
         let h = hf * v.len() as i32;
-        l.redondo(x, y, w, h, 9.0 * g.s, t.barra, 255);
-        l.borde(x, y, w, h, 9.0 * g.s, t.linea, 255);
         for (i, (a, b)) in v.iter().enumerate() {
             let yy = y + i as i32 * hf;
-            if i > 0 { l.rect(x + g.p(16.0), yy, w - g.p(32.0), 1, t.linea); }
+            l.rect(x, yy + hf - 1, w, 1, t.linea);
             let by = (yy + hf / 2) as f32 + 4.4 * g.s;
-            let fin = g.txt(l, a, (x + g.p(16.0)) as f32, by, 13.0, t.texto);
-            let (der, an) = ((x + w - g.p(16.0)) as f32, g.ancho(b, 12.5));
+            let fin = g.txt(l, a, x as f32, by, 13.0, t.texto);
+            let (der, an) = ((x + w) as f32, g.ancho(b, 12.5));
             let bx = (der - an).max(fin + 16.0 * g.s);
             g.txt_max(l, b, bx, by, 12.5, der - bx + 1.0, t.tenue);
         }
