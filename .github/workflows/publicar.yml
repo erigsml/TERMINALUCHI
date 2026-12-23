@@ -1,0 +1,51 @@
+name: Publicar
+# Con una etiqueta v0.5.0 prueba, empaqueta y publica. A mano solo ensaya: no publica nada.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Que la etiqueta, Cargo.toml y CHANGELOG.md digan lo mismo
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME != "v$v" ]]; then
+            echo "::error::La etiqueta es $GITHUB_REF_NAME y Cargo.toml dice $v"; exit 1
+          fi
+          bash herramientas/notas.sh "$v"
+  windows:
+    needs: version
+    uses: ./.github/workflows/windows.yml
+  linux:
+    needs: version
+    uses: ./.github/workflows/linux.yml
+  publicar:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Terminaluchi-*
+          merge-multiple: true
+          path: descargas
+      - name: Notas y sumas
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          (bash herramientas/notas.sh "$v"; echo; echo "Cómo instalarla: [README](https://github.com/$GITHUB_REPOSITORY#-instalación).") > notas.md
+          cat notas.md
+          cd descargas
+          test -s Terminaluchi-Windows.zip && test -s Terminaluchi-Linux.tar.gz
+          sha256sum Terminaluchi-* | tee SHA256SUMS.txt
+      - name: Publicar
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" descargas/* --verify-tag --title "Terminaluchi ${GITHUB_REF_NAME#v}" --notes-file notas.md

@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, windows]
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -35,6 +36,9 @@ jobs:
           mkdir Terminaluchi
           copy target\release\terminaluchi.exe Terminaluchi\
           copy assets\NotoColorEmoji.ttf Terminaluchi\
+          copy LICENSE Terminaluchi\LICENSE.txt
+          python herramientas\licencias.py x86_64-pc-windows-msvc Terminaluchi\LICENCIAS-DE-TERCEROS.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Compress-Archive Terminaluchi Terminaluchi-Windows.zip
       - uses: actions/upload-artifact@v4
         with:

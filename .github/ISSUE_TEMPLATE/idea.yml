@@ -1,0 +1,15 @@
+name: 💡 Una idea
+description: Algo que te gustaría que hiciera
+labels: [enhancement]
+body:
+  - type: textarea
+    id: para-que
+    attributes:
+      label: Qué quieres lograr
+      description: Cuenta el problema, no solo la solución.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Cómo te lo imaginas

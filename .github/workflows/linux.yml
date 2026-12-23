@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -65,7 +66,8 @@ jobs:
         run: |
           d=Terminaluchi-Linux
           mkdir -p $d/assets
-          cp target/release/terminaluchi instalar.sh $d/
+          cp target/release/terminaluchi instalar.sh LICENSE $d/
+          python3 herramientas/licencias.py x86_64-unknown-linux-gnu $d/LICENCIAS-DE-TERCEROS.txt
           cp assets/NotoColorEmoji.ttf assets/terminaluchi.svg assets/terminaluchi.desktop $d/assets/
           tar czf $d.tar.gz $d
           # Que se instale solo con lo que trae el paquete.

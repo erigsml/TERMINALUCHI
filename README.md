@@ -16,6 +16,10 @@ sin que la terminal se coma la memoria que necesitan ellos.
 ![Memoria](https://img.shields.io/badge/memoria-~30%20MB-5fd07a)
 ![Telemetría](https://img.shields.io/badge/telemetría-ninguna-4cb4ff)
 ![Cuenta](https://img.shields.io/badge/cuenta-no%20hace%20falta-b48cff)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-f0c052)](LICENSE)
+
+[![Pruebas en Linux](https://github.com/erigsml/TERMINALUCHI/actions/workflows/linux.yml/badge.svg?branch=main)](https://github.com/erigsml/TERMINALUCHI/actions/workflows/linux.yml)
+[![Pruebas en Windows](https://github.com/erigsml/TERMINALUCHI/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/erigsml/TERMINALUCHI/actions/workflows/windows.yml)
 
 **[⬇️ Descargar](https://github.com/erigsml/TERMINALUCHI/releases)** · [Qué trae](#-qué-trae) · [Comparación con Warp](#%EF%B8%8F-comparación-con-warp) · [Instalar](#-instalación) · [Atajos](#%EF%B8%8F-atajos)
 
@@ -50,6 +54,13 @@ Pulsa <kbd>↑</kbd> y sale todo lo que has usado: en qué carpeta, hace cuánto
 <kbd>Enter</kbd> lo ejecuta y <kbd>Tab</kbd> lo deja en el prompt para editarlo.
 
 <img src="docs/historial.png" alt="Historial de comandos abierto con la flecha arriba">
+
+### 🌿 Cambia de carpeta o de rama con un clic
+
+La versión de Node, la carpeta, la rama y los cambios están a la vista en el prompt. Haz clic en la carpeta o
+en la rama, escribe para filtrar y <kbd>Enter</kbd>.
+
+<img src="docs/ramas.png" alt="Lista de ramas abierta desde el prompt, con pestañas agrupadas por proyecto">
 
 ### 🧱 Cada comando es un bloque
 
@@ -86,7 +97,6 @@ Pon **tu foto de fondo** y regula su intensidad y su desenfoque. Terminaluchi ba
 ### ➕ Y además
 
 - Pestañas, grupos y paneles divididos, con terminales abajo; si cierras una pestaña sin querer, `Ctrl+Mayús+Z` la reabre
-- Node, carpeta, rama y cambios a la vista en el prompt: clic en la carpeta o la rama para cambiar a otra
 - Proyectos de varias carpetas que se abren juntos; lee las *launch configurations* de Warp
 - Puertos en uso por tus proyectos, para abrirlos o detenerlos
 - Estadísticas de uso de tus agentes
@@ -169,7 +179,7 @@ Queda en el menú de aplicaciones. Se instala solo para tu usuario, sin `sudo`. 
 ### 🪟 Windows (en pruebas)
 
 1. Baja `Terminaluchi-Windows.zip` de [**Releases**](https://github.com/erigsml/TERMINALUCHI/releases).
-2. Descomprímelo donde quieras, con sus dos archivos juntos.
+2. Descomprímelo donde quieras, con sus archivos juntos.
 3. Abre `terminaluchi.exe`. No instala nada ni pide ser administrador.
 
 Trae **PowerShell, Git Bash y WSL**, cada una con su historial: se eligen en la flechita junto al `+`. La de siempre
@@ -223,6 +233,14 @@ fondo_intensidad = 40
 copiar_al_seleccionar = true
 atajo.barra = "ctrl+b"
 ```
+
+## 🤝 Ayudar
+
+¿Algo falla o tienes una idea? Abre un [issue](https://github.com/erigsml/TERMINALUCHI/issues/new/choose). Para cambiar el código, mira [CONTRIBUTING.md](CONTRIBUTING.md). Lo nuevo de cada versión está en [CHANGELOG.md](CHANGELOG.md).
+
+## 📄 Licencia
+
+[MIT](LICENSE) © 2026 Soerig. Puedes usarla, cambiarla y compartirla; solo conserva el aviso de la licencia.
 
 ## 💜 Créditos
 

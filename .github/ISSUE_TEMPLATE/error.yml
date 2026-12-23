@@ -1,0 +1,34 @@
+name: 🐞 Algo falla
+description: Terminaluchi se cierra, se ve mal o no hace lo que debería
+labels: [bug]
+body:
+  - type: textarea
+    id: que
+    attributes:
+      label: Qué pasa
+      description: Qué esperabas y qué pasó. Una captura ayuda mucho, sin datos privados.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Cómo repetirlo
+      placeholder: |
+        1. Abro una pestaña de Git Bash
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión
+      description: Lo que dice `terminaluchi --version`
+    validations:
+      required: true
+  - type: input
+    id: sistema
+    attributes:
+      label: Sistema y shell
+      placeholder: Windows 11 con PowerShell, o Fedora 43 con KDE en Wayland y bash
+    validations:
+      required: true
