@@ -39,7 +39,7 @@ jobs:
       - name: Notas y sumas
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          (bash herramientas/notas.sh "$v"; echo; echo "Cómo instalarla: [README](https://github.com/$GITHUB_REPOSITORY#-instalación).") > notas.md
+          (bash herramientas/notas.sh "$v"; echo; echo "Cómo instalarla: [README](https://github.com/$GITHUB_REPOSITORY#instalación).") > notas.md
           cat notas.md
           cd descargas
           test -s Terminaluchi-Instalador.exe && test -s Terminaluchi-Windows.zip && test -s Terminaluchi-Linux.tar.gz
