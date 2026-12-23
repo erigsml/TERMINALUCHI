@@ -3,7 +3,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Atajo {
-    Paleta, Espacios, Abajo, Agrupar, PorCarpeta, NuevaPestana, NuevaSesion, CerrarPanel, Siguiente, Anterior, DividirLado, DividirAbajo,
+    Paleta, Espacios, Abajo, Agrupar, PorCarpeta, NuevaPestana, NuevaSesion, CerrarPanel, Reabrir, Siguiente, Anterior, DividirLado, DividirAbajo,
     Copiar, CopiarSalida, Pegar, Buscar, Limpiar, BloqueArriba, BloqueAbajo,
     Barra, Archivos, Historial, Uso, Ajustes, Mas, Menos, TamanoNormal, Completa,
 }
@@ -14,6 +14,7 @@ pub const TODOS: &[(Atajo, &str, &str, &str)] = &[
     (NuevaPestana, "nueva_pestana", "Nueva pestaña", "ctrl+shift+t"),
     (NuevaSesion, "nueva_sesion", "Nueva sesión de Claude Code", "ctrl+shift+n"),
     (CerrarPanel, "cerrar_panel", "Cerrar panel o pestaña", "ctrl+shift+w"),
+    (Reabrir, "reabrir_pestana", "Reabrir la pestaña cerrada", "ctrl+shift+z"),
     (Siguiente, "pestana_siguiente", "Pestaña siguiente", "ctrl+tab"),
     (Anterior, "pestana_anterior", "Pestaña anterior", "ctrl+shift+tab"),
     (Espacios, "espacios", "Abrir un proyecto", "ctrl+shift+l"),

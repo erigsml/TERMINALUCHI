@@ -31,6 +31,10 @@ ng() {
 [[ -f ~/.bashrc ]] && . ~/.bashrc
 unset -f ng
 
+# Sin idioma, Git Bash cuenta los bytes y no las letras: con la flecha del prompt o una «ñ»,
+# lo que se ve al editar la línea queda corrido. Si ya tienes uno puesto, se respeta.
+[[ -n $__tlu_win && -z ${LC_ALL:-${LC_CTYPE:-$LANG}} ]] && export LANG=C.UTF-8
+
 # Rama de git sin lanzar ningún proceso.
 __tlu_rama() {
     local d=$PWD h g

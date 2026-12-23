@@ -3,6 +3,7 @@ echo "OSTYPE=$OSTYPE MSYSTEM=$MSYSTEM bash=$BASH_VERSION"
 . "${BASH_SOURCE[0]%/*}/integracion.bash"
 mal=0
 es() { if [[ $2 == $3 ]]; then echo "bien: $1: $2"; else echo "MAL: $1: «$2», se esperaba «$3»"; mal=1; fi; }
+flecha='❯ñ'; es "cuenta letras y no bytes" "${#flecha}" 2
 cd /tmp && __tlu_lugar; es "carpeta de /tmp" "$__tlu_pwd" '[A-Za-z]:/*'
 cd /c && __tlu_lugar; es "carpeta de /c" "$__tlu_pwd" '/c'
 d=$(mktemp -d) && mkdir "$d/a" "$d/r" && echo "ref: refs/heads/buena" >"$d/r/HEAD" && cd "$d/a" || exit 1

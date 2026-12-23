@@ -85,7 +85,8 @@ Pon **tu foto de fondo** y regula su intensidad y su desenfoque. Terminaluchi ba
 
 ### ➕ Y además
 
-- Pestañas, grupos y paneles divididos, con terminales abajo
+- Pestañas, grupos y paneles divididos, con terminales abajo; si cierras una pestaña sin querer, `Ctrl+Mayús+Z` la reabre
+- Node, carpeta, rama y cambios a la vista en el prompt: clic en la carpeta o la rama para cambiar a otra
 - Proyectos de varias carpetas que se abren juntos; lee las *launch configurations* de Warp
 - Puertos en uso por tus proyectos, para abrirlos o detenerlos
 - Estadísticas de uso de tus agentes
@@ -135,7 +136,15 @@ Terminaluchi es para Linux, con Windows en pruebas, y no trae IA propia: le deja
 
 ### 🐧 Linux
 
-Necesitas [Rust](https://rustup.rs), un compilador de C y fontconfig:
+**Con el paquete** (x86_64; Ubuntu 22.04, Debian 12, Fedora 36 o más nuevos). Baja `Terminaluchi-Linux.tar.gz` de
+[**Releases**](https://github.com/erigsml/TERMINALUCHI/releases) y, en la carpeta donde quedó:
+
+```bash
+tar xzf Terminaluchi-Linux.tar.gz
+bash Terminaluchi-Linux/instalar.sh
+```
+
+**Desde el código.** Necesitas [Rust](https://rustup.rs), un compilador de C y fontconfig:
 
 ```bash
 # Fedora
@@ -188,6 +197,7 @@ Como el programa no está firmado, Windows puede avisarte al abrirlo.
 | Historial de comandos | `↑` |
 | Paleta de comandos | `Ctrl+Mayús+P` |
 | Nueva pestaña | `Ctrl+Mayús+T` |
+| Reabrir la pestaña cerrada | `Ctrl+Mayús+Z` |
 | Nueva sesión de Claude Code | `Ctrl+Mayús+N` |
 | Dividir a la derecha / abajo | `Ctrl+Mayús+D` / `Ctrl+Mayús+E` |
 | Terminales de abajo | `Ctrl+Ñ` |

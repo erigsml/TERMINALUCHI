@@ -660,7 +660,8 @@ impl App {
         let mut fichas = 0;
         for gr in &self.grupos { fichas += g.ancho(&nombre_g(self, gr), 11.5) as i32 + g.p(30.0); }
         let an = ((fin - x - lado - g.p(8.0) - fichas) / ver.len().max(1) as i32).clamp(g.p(40.0), g.p(210.0));
-        let mut act_x = None;
+        // La pestaña activa resalta por su fondo, su título en negrita y su raya. Se deriva del tema, así vale para todos.
+        let fondo_act = mezclar(t.fondo, t.texto, 46);
         let mut previo = None;
         for i in 0..self.pestanas.len() {
             if x + g.p(30.0) > fin { break; }
@@ -684,17 +685,18 @@ impl App {
             let r = (x, 0, an, alto);
             let en = g.zona(r, Accion::Pestana(i));
             let act = i == self.activa;
-            if act { l.base(x, 0, an, alto, t.fondo); act_x = Some(x); } else if en { l.rect(x, 0, an, alto, t.sobre); }
+            if act { l.rect(x, 0, an, alto, fondo_act); } else if en { l.rect(x, 0, an, alto, t.sobre); }
             l.rect(x + an - 1, if act { 0 } else { g.p(10.0) }, 1, if act { alto } else { alto - g.p(20.0) }, t.linea);
-            if let Some(c) = color { l.rect(x, 1, an - 1, g.p(2.0).max(1), if act { c } else { mezclar(t.barra, c, 130) }); }
+            if act { l.rect(x, 0, an - 1, g.p(3.0).max(2), color.unwrap_or(t.acento)); }
+            else if let Some(c) = color { l.rect(x, 1, an - 1, g.p(1.0).max(1), mezclar(t.barra, c, 90)); }
             let foco = self.pestanas[i].foco;
             let p = self.paneles.get(&self.pestanas[i].principal());
             let ag = p.and_then(|p| p.agente.as_ref().map(|v| (v.agente, v.sit)).or(p.sesion.as_ref().filter(|_| p.viva.is_none()).map(|s| (s.0, Situacion::Listo))));
             let sin_ver = { let v = self.pestanas[i].todas(); v.iter().any(|h| self.paneles.get(h).is_some_and(|p| p.sin_ver)) };
             let (cx, cy) = ((x + g.p(18.0)) as f32, alto as f32 / 2.0);
             match ag {
-                Some((a, s)) => { let a = &AGENTES[a as usize]; g.icono(l, a.icono, cx, cy, 14.0, a.color); punto_estado(l, g, cx + 7.0 * g.s, cy - 6.0 * g.s, s, if act { t.fondo } else { t.barra }); }
-                None => g.icono(l, if let Some(q) = p.and_then(|p| p.propia) { if q == Propia::Uso { Icono::Pulso } else { Icono::Ajustes } } else if p.is_some_and(|p| p.vista.as_ref().is_some_and(|v| v.sucio())) { Icono::Lapiz } else if p.is_some_and(|p| p.vista.is_some()) { Icono::Archivo } else { Icono::Terminal }, cx, cy, 14.0, if act { t.tenue } else { t.apagado }),
+                Some((a, s)) => { let a = &AGENTES[a as usize]; g.icono(l, a.icono, cx, cy, 14.0, a.color); punto_estado(l, g, cx + 7.0 * g.s, cy - 6.0 * g.s, s, if act { fondo_act } else { t.barra }); }
+                None => g.icono(l, if let Some(q) = p.and_then(|p| p.propia) { if q == Propia::Uso { Icono::Pulso } else { Icono::Ajustes } } else if p.is_some_and(|p| p.vista.as_ref().is_some_and(|v| v.sucio())) { Icono::Lapiz } else if p.is_some_and(|p| p.vista.is_some()) { Icono::Archivo } else { Icono::Terminal }, cx, cy, 14.0, if act { t.texto } else { t.apagado }),
             }
             let cerrar = (en || act) && an > g.p(70.0);
             let max = (an - g.p(if cerrar { 58.0 } else { 40.0 })) as f32;
@@ -705,16 +707,14 @@ impl App {
                     l.borde(x + g.p(27.0), (cy - 10.0 * g.s) as i32, max as i32 + g.p(6.0), g.p(20.0), 4.0 * g.s, t.acento, 255);
                     g.txt_max(l, &format!("{s}▏"), tx, by, 12.0, max, t.texto);
                 }
-                _ => { let s = self.titulo_pestana(i); g.txt_max(l, &s, tx, by, 12.0, max, if act || sin_ver { t.texto } else { t.tenue }); }
+                _ => { let s = self.titulo_pestana(i); g.fuentes.texto_max(l, if act { UI_B } else { UI }, 12.0 * g.s, &s, tx, by, max, if act || sin_ver { t.texto } else { t.tenue }); }
             }
             if cerrar { let q = g.p(18.0); g.boton(l, Icono::Cerrar, (x + an - q - g.p(6.0), (alto - q) / 2, q, q), 11.0, false, Accion::CerrarPestana(i)); }
             x += an;
         }
         g.boton(l, Icono::Mas, (x + g.p(6.0), ty, lado, lado), 15.0, false, Accion::NuevaPestana);
         g.boton(l, Icono::Abajo, (x + g.p(6.0) + lado, ty, g.p(18.0), lado), 10.0, false, Accion::MenuNueva);
-        // La línea inferior se corta bajo la pestaña activa.
         l.rect(bx, alto - 1, l.w - bx, 1, t.linea);
-        if let Some(x) = act_x { l.base(x, alto - 1, an - 1, 1, t.fondo); }
     }
 
     // ── Barra izquierda ───────────────────────────────────────────────────────
@@ -1525,6 +1525,7 @@ fn icono_menu(o: &Orden, t: &Tema) -> Option<(Icono, u32)> {
         Orden::NuevaCon(Shell::Bash) => (Icono::Terminal, t.verde),
         Orden::NuevaSesion(a) => { let a = AGENTES.get(*a as usize)?; (a.icono, a.color) }
         Orden::NuevoProyecto => (Icono::Mas, t.tenue),
+        Orden::Reabrir => (Icono::Restablecer, t.tenue),
         _ => return None,
     })
 }

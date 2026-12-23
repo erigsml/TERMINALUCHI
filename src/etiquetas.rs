@@ -1,4 +1,4 @@
-//! Etiquetas del prompt: Node, carpeta, rama y cambios. La de la carpeta abre un selector para moverse a otra.
+//! Etiquetas del prompt: Node, carpeta, rama y cambios. Las de la carpeta y la rama abren un selector para ir a otra.
 use crate::app::{Accion, App};
 use crate::config::home;
 use crate::fuentes::MONO;
@@ -17,12 +17,13 @@ const CABEN: usize = 9;
 /// Una carpeta con más que esto no se recorre a mano.
 const TOPE: usize = 3000;
 
-/// La lista de carpetas abierta desde el prompt.
-pub struct Selector { panel: u32, base: PathBuf, filtro: String, todas: Vec<String>, sel: usize, desde: usize, x: i32, y: (i32, i32) }
+/// La lista abierta desde el prompt: las carpetas de `base` o las ramas de su repositorio.
+pub struct Selector { panel: u32, ramas: bool, base: PathBuf, filtro: String, todas: Vec<String>, sel: usize, desde: usize, x: i32, y: (i32, i32) }
 impl Selector {
+    fn sube(&self) -> bool { !self.ramas && self.base.parent().is_some() }
     fn filas(&self) -> Vec<&str> {
         let f = self.filtro.to_lowercase();
-        let sube = self.base.parent().is_some() && ARRIBA.starts_with(&f);
+        let sube = self.sube() && ARRIBA.starts_with(&f);
         let (empiezan, resto): (Vec<&str>, Vec<&str>) = self.todas.iter().map(String::as_str).filter(|n| n.to_lowercase().contains(&f)).partition(|n| n.to_lowercase().starts_with(&f));
         sube.then_some(ARRIBA).into_iter().chain(empiezan).chain(resto).collect()
     }
@@ -34,7 +35,7 @@ impl Selector {
         self.filtro = f;
         self.desde = 0;
         // Al buscar, lo primero que coincide; sin buscar, la primera carpeta y no «..».
-        let i = usize::from(self.filtro.is_empty() && self.filas().len() > 1 && self.base.parent().is_some());
+        let i = usize::from(self.filtro.is_empty() && self.filas().len() > 1 && self.sube());
         self.elegir(i);
     }
 }
@@ -47,6 +48,22 @@ fn subcarpetas(d: &Path) -> Vec<String> {
         // Un salto de línea en el nombre ejecutaría lo que venga después.
         .filter(|n| !n.contains(char::is_control)).collect();
     v.sort_by_cached_key(|n| (n.starts_with('.'), n.to_lowercase()));
+    v
+}
+/// Las otras ramas, de la más reciente a la más vieja. Las que solo están en el remoto van con su nombre a secas: `git switch` las crea.
+fn otras_ramas(d: &Path) -> Vec<String> {
+    let s = crate::visor::git(d, &["for-each-ref", "--sort=-committerdate", "--format=%(HEAD)%(refname)", "refs/heads", "refs/remotes"]).unwrap_or_default();
+    nombres_de_ramas(&s)
+}
+fn nombres_de_ramas(s: &str) -> Vec<String> {
+    let actual = s.lines().find_map(|l| l.strip_prefix("*refs/heads/"));
+    let mut v: Vec<String> = vec![];
+    for l in s.lines() {
+        let r = l.trim_start_matches([' ', '*']);
+        let Some(n) = r.strip_prefix("refs/heads/").or_else(|| r.strip_prefix("refs/remotes/").and_then(|r| r.split_once('/')).map(|r| r.1)) else { continue };
+        if n != "HEAD" && Some(n) != actual && !v.iter().any(|x| x == n) { v.push(n.into()); }
+        if v.len() >= TOPE { break; }
+    }
     v
 }
 /// La orden para entrar en una subcarpeta, escrita para cada shell.
@@ -82,7 +99,7 @@ impl App {
         v.push(Etiqueta { icono: Icono::Carpeta, color: t.acento, partes: vec![(String::new(), mezclar(t.acento, t.texto, 150))], accion: Accion::Carpetas(id) });
         if let Some(r) = self.repo.1.as_ref().filter(|_| aqui) {
             let morado = t.base[5];
-            v.push(Etiqueta { icono: Icono::Rama, color: morado, partes: vec![(r.rama.clone(), morado)], accion: Accion::VerCambios });
+            v.push(Etiqueta { icono: Icono::Rama, color: morado, partes: vec![(r.rama.clone(), morado)], accion: Accion::Ramas(id) });
             let mut p = vec![];
             if r.mas > 0 { p.push((format!("+{}", miles(r.mas as u64)), t.verde)); }
             if r.menos > 0 { p.push((format!("−{}", miles(r.menos as u64)), t.rojo)); }
@@ -106,7 +123,7 @@ impl App {
             let w = ancho(g, e) as i32;
             if x + w > fin { break; }
             let r = (x, y, w, alto);
-            let abierta = matches!(e.accion, Accion::Carpetas(_)) && self.selector.is_some();
+            let abierta = self.selector.as_ref().is_some_and(|s| e.accion == if s.ramas { Accion::Ramas(s.panel) } else { Accion::Carpetas(s.panel) });
             // La de Node solo informa: el clic sigue siendo de la terminal.
             let en = e.accion != Accion::Nada && g.zona(r, e.accion.clone());
             l.redondo(x, y, w, alto, 5.0 * g.s, if en || abierta { t.activo } else { t.sobre }, 255);
@@ -119,18 +136,19 @@ impl App {
         }
     }
 
-    pub fn abrir_selector(&mut self, id: u32) {
-        if self.selector.take().is_some_and(|s| s.panel == id) { self.repintar(); return; }
+    pub fn abrir_selector(&mut self, id: u32, ramas: bool) {
+        if self.selector.take().is_some_and(|s| s.panel == id && s.ramas == ramas) { self.repintar(); return; }
         let i = self.activa;
         if let Some(p) = self.pestanas.get_mut(i) { p.foco = id; }
-        let Some(r) = self.g.as_ref().and_then(|g| g.zonas.iter().find(|z| z.1 == Accion::Carpetas(id)).map(|z| z.0)) else { return };
+        let a = if ramas { Accion::Ramas(id) } else { Accion::Carpetas(id) };
+        let Some(r) = self.g.as_ref().and_then(|g| g.zonas.iter().find(|z| z.1 == a).map(|z| z.0)) else { return };
         let base = self.cwd(id);
-        let mut s = Selector { panel: id, todas: subcarpetas(&base), base, filtro: String::new(), sel: 0, desde: 0, x: r.0, y: (r.1, r.1 + r.3) };
+        let mut s = Selector { panel: id, ramas, todas: if ramas { otras_ramas(&base) } else { subcarpetas(&base) }, base, filtro: String::new(), sel: 0, desde: 0, x: r.0, y: (r.1, r.1 + r.3) };
         s.filtrar(String::new());
         self.selector = Some(s);
         self.repintar();
     }
-    pub fn elegir_carpeta(&mut self, i: usize) {
+    pub fn elegir_fila(&mut self, i: usize) {
         let Some(s) = self.selector.take() else { return };
         self.repintar();
         let Some(n) = s.filas().get(i).map(|n| n.to_string()) else { return };
@@ -140,8 +158,9 @@ impl App {
         // Si mientras tanto empezó un comando o cambió de carpeta, la lista ya no vale.
         if { let e = t.comun.estado.lock(); e.fase != Fase::Prompt || e.cwd != s.base } { return; }
         let shell = p.shell;
-        let texto = if self.prompt().is_some_and(|p| p.0.is_empty()) { orden_cd(shell, &n) + "\r" } else {
-            // Con algo a medio escribir no se borra nada: se añade la ruta.
+        let vacio = self.prompt().is_some_and(|p| p.0.is_empty());
+        // Con algo a medio escribir no se borra nada: se añade el nombre o la ruta.
+        let texto = if vacio && s.ramas { format!("git switch {}\r", shell.citar(&n)) } else if vacio { orden_cd(shell, &n) + "\r" } else if s.ramas { shell.citar(&n) } else {
             let d = if n == ARRIBA { s.base.parent().map(PathBuf::from).unwrap_or(s.base) } else { s.base.join(&n) };
             shell.citar(&d.to_string_lossy())
         };
@@ -153,7 +172,7 @@ impl App {
         let n = s.filas().len();
         match k {
             Key::Named(NamedKey::Escape) => self.selector = None,
-            Key::Named(NamedKey::Enter | NamedKey::Tab) => { let i = s.sel; self.elegir_carpeta(i); }
+            Key::Named(NamedKey::Enter | NamedKey::Tab) => { let i = s.sel; self.elegir_fila(i); }
             Key::Named(NamedKey::ArrowDown) if n > 0 => s.elegir((s.sel + 1) % n),
             Key::Named(NamedKey::ArrowUp) if n > 0 => s.elegir((s.sel + n - 1) % n),
             Key::Named(NamedKey::PageDown) => s.elegir(s.sel + CABEN),
@@ -186,21 +205,22 @@ impl App {
         let cy = (y + cab / 2) as f32;
         g.icono(l, Icono::Buscar, (x + g.p(17.0)) as f32, cy, 12.5, t.tenue);
         let tx = (x + g.p(32.0)) as f32;
-        if s.filtro.is_empty() { g.txt(l, "Buscar carpetas…", tx + 3.0 * g.s, cy + 4.2 * g.s, 12.5, t.apagado); } else { g.txt_max(l, &s.filtro, tx, cy + 4.2 * g.s, 12.5, (w - g.p(46.0)) as f32, t.texto); }
+        if s.filtro.is_empty() { g.txt(l, if s.ramas { "Buscar ramas…" } else { "Buscar carpetas…" }, tx + 3.0 * g.s, cy + 4.2 * g.s, 12.5, t.apagado); } else { g.txt_max(l, &s.filtro, tx, cy + 4.2 * g.s, 12.5, (w - g.p(46.0)) as f32, t.texto); }
         let fin = g.ancho(&s.filtro, 12.5).min((w - g.p(46.0)) as f32);
         l.rect((tx + fin) as i32, y + g.p(9.0), g.p(1.0).max(1), cab - g.p(18.0), t.acento);
         l.rect(x + 1, y + cab, w - 2, 1, t.linea);
-        if filas.is_empty() { g.txt(l, "No hay carpetas con ese nombre", tx, (y + cab + m + hi / 2) as f32 + 4.2 * g.s, 12.0, t.apagado); }
+        if filas.is_empty() { g.txt(l, if !s.ramas { "No hay carpetas con ese nombre" } else if s.todas.is_empty() { "No hay otras ramas" } else { "No hay ramas con ese nombre" }, tx, (y + cab + m + hi / 2) as f32 + 4.2 * g.s, 12.0, t.apagado); }
         for (i, n) in filas.iter().enumerate().skip(s.desde).take(CABEN) {
             let r = (x + m, y + cab + m + (i - s.desde) as i32 * hi, w - 2 * m, hi);
-            let en = g.zona(r, Accion::ElegirCarpeta(i));
+            let en = g.zona(r, Accion::ElegirFila(i));
             let act = i == s.sel;
             if act || en { l.redondo(r.0, r.1, r.2, r.3, 5.0 * g.s, if act { t.acento } else { t.sobre }, 255); }
             let claro = crate::interfaz::contraste(t.acento);
             let oculta = n.starts_with('.');
-            let (icono, texto) = if *n == ARRIBA { (Icono::Subir, ".. (carpeta de arriba)") } else { (Icono::Carpeta, *n) };
+            let tono = if s.ramas { t.base[5] } else { t.acento };
+            let (icono, texto) = if *n == ARRIBA { (Icono::Subir, ".. (carpeta de arriba)") } else { (if s.ramas { Icono::Rama } else { Icono::Carpeta }, *n) };
             let cy = (r.1 + hi / 2) as f32;
-            g.icono(l, icono, (r.0 + g.p(12.0)) as f32, cy, 12.5, if act { claro } else if oculta { t.tenue } else { t.acento });
+            g.icono(l, icono, (r.0 + g.p(12.0)) as f32, cy, 12.5, if act { claro } else if oculta { t.tenue } else { tono });
             g.txt_max(l, texto, (r.0 + g.p(27.0)) as f32, cy + 4.2 * g.s, 12.5, (r.2 - g.p(36.0)) as f32, if act { claro } else if oculta { t.tenue } else { t.texto });
         }
     }
@@ -239,7 +259,7 @@ mod pruebas {
     }
     #[test]
     fn filtra_y_ordena() {
-        let mut s = Selector { panel: 1, base: home().join("x"), filtro: String::new(), todas: ["certs", "db", "docs", "src"].map(String::from).into(), sel: 0, desde: 0, x: 0, y: (0, 0) };
+        let mut s = Selector { panel: 1, ramas: false, base: home().join("x"), filtro: String::new(), todas: ["certs", "db", "docs", "src"].map(String::from).into(), sel: 0, desde: 0, x: 0, y: (0, 0) };
         s.filtrar(String::new());
         assert_eq!((s.filas(), s.sel), (vec!["..", "certs", "db", "docs", "src"], 1));
         // Primero lo que empieza así y luego lo que lo contiene.
@@ -249,6 +269,12 @@ mod pruebas {
         assert!(s.filas().is_empty());
         s.elegir(5);
         assert_eq!(s.sel, 0);
+    }
+    #[test]
+    fn ramas_sin_repetir() {
+        let s = "*refs/heads/main\n refs/remotes/origin/main\n refs/heads/arreglo\n refs/remotes/origin/HEAD\n refs/remotes/origin/arreglo\n refs/remotes/origin/ana/nueva\n";
+        assert_eq!(nombres_de_ramas(s), ["arreglo", "ana/nueva"]);
+        assert!(nombres_de_ramas("").is_empty());
     }
     #[test]
     fn la_ruta_conserva_el_final() {

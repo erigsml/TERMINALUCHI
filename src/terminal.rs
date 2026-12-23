@@ -535,6 +535,9 @@ mod pruebas {
             t.escribir(b"\r");
             espera(&format!("{n}: error"), &t, |_, e| e.fase == Fase::Prompt && e.bloques.back().is_some_and(|b| b.cmd == "no-existe-abc" && b.salida != 0));
             t.redimensionar(Medida { cols: 80, filas: 24 }, (8, 17));
+            // La consola de MSYS a veces se come la primera tecla tras cambiar de tamaño, por mucho que se espere.
+            // Aquí se mira que los bloques sigan bien, así que va una de sobra y se borra por si llegó.
+            t.escribir(b"x\x15");
             t.escribir(b"echo otra");
             espera(&format!("{n}: tras cambiar de tamaño"), &t, escrito("echo otra"));
             t.escribir(b"\r");
