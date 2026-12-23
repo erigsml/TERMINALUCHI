@@ -1,10 +1,12 @@
 //! En Windows, el .exe lleva su icono y su nombre.
 fn main() {
     println!("cargo:rerun-if-changed=assets/terminaluchi.ico");
+    // Lo que cuenta es para qué sistema se compila, no desde cuál.
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_none() { return; }
     #[cfg(windows)]
     recursos();
     #[cfg(not(windows))]
-    if std::env::var("CARGO_CFG_WINDOWS").is_ok() { recursos_cruzados(); }
+    recursos_cruzados();
 }
 #[cfg(windows)]
 fn recursos() {
