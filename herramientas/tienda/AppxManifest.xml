@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paquete para Microsoft Store. La identidad la asigna Partner Center y no se cambia; la versión la pone tienda.ps1. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 desktop rescap">
+  <Identity Name="Soerig.Terminaluchi" Publisher="CN=D566DD46-EC1C-48CF-B458-697139729F20" Version="0.0.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Terminaluchi</DisplayName>
+    <PublisherDisplayName>Soerig</PublisherDisplayName>
+    <Logo>iconos\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="es" />
+  </Resources>
+  <Applications>
+    <Application Id="App" Executable="terminaluchi.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Terminaluchi" Description="Terminal ligera para trabajar con varios agentes de código a la vez"
+        BackgroundColor="transparent" Square150x150Logo="iconos\Mediano.png" Square44x44Logo="iconos\Pequeno.png" />
+      <Extensions>
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="terminaluchi.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="terminaluchi.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

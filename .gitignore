@@ -1,1 +1,7 @@
 /target
+# Lo que arman las herramientas
+/Terminaluchi/
+/Terminaluchi*.zip
+/Terminaluchi*.exe
+/Terminaluchi.msix
+/fotos/
