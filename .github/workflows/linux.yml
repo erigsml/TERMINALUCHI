@@ -1,0 +1,78 @@
+name: Linux
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    # La más vieja disponible: el programa sirve en las que traen esta glibc o una más nueva.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libfontconfig-dev xvfb libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 fonts-jetbrains-mono fonts-inter
+      - run: rustup update stable --no-self-update
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+      - run: cargo test --release --locked
+      # Abre la ventana de verdad y guarda cómo se ve.
+      - name: Probar la ventana
+        run: |
+          cargo build --release --locked --features pruebas
+          mkdir -p fotos
+          cat > guion.txt <<FIN
+          espera 4000
+          clic_en carpeta
+          espera 400
+          foto fotos/carpetas.png
+          tecla s
+          tecla r
+          tecla enter
+          espera 1500
+          tecla ctrl+shift+t
+          espera 1500
+          tecla ctrl+shift+w
+          espera 800
+          clic_en nueva
+          espera 400
+          foto fotos/menu.png
+          tecla esc
+          tecla ctrl+shift+z
+          espera 1500
+          foto fotos/reabierta.png
+          sale
+          FIN
+          TLU_GUION=guion.txt timeout 60 xvfb-run -a -s "-screen 0 1366x768x24" target/release/terminaluchi "$PWD"
+          test -s fotos/carpetas.png && test -s fotos/menu.png && test -s fotos/reabierta.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Fotos
+          path: fotos
+      - run: cargo build --release --locked
+      - name: Empaquetar
+        run: |
+          d=Terminaluchi-Linux
+          mkdir -p $d/assets
+          cp target/release/terminaluchi instalar.sh $d/
+          cp assets/NotoColorEmoji.ttf assets/terminaluchi.svg assets/terminaluchi.desktop $d/assets/
+          tar czf $d.tar.gz $d
+          # Que se instale solo con lo que trae el paquete.
+          mkdir casa && tar xzf $d.tar.gz -C casa
+          HOME=$PWD/casa bash casa/$d/instalar.sh
+          casa/.local/bin/terminaluchi --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Terminaluchi-Linux
+          path: Terminaluchi-Linux.tar.gz
