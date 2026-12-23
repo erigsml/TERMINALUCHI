@@ -323,6 +323,8 @@ fn remarcar<L>(t: &mut Term<L>, e: &Estado) {
     let mut faltan: Vec<(u32, Option<&str>)> = e.bloques.iter().rev().map(|b| (b.id, Some(b.cmd.lines().next().unwrap_or("")))).collect();
     if prompt { faltan.insert(0, (e.actual, None)); }
     let mut i = 0;
+    // Número del prompt más cercano por debajo.
+    let mut abajo = u32::MAX;
     let cur = t.grid().cursor.point.line;
     // El prompt de ahora solo vale en la línea donde se escribe (que puede ocupar varias filas): más arriba,
     // o si algo escribió debajo, una «❯» puede ser salida de un programa y acabaría en el historial.
@@ -330,9 +332,17 @@ fn remarcar<L>(t: &mut Term<L>, e: &Estado) {
     while escribe > Line(0) && t.grid()[escribe - 1i32][t.last_column()].flags.contains(Flags::WRAPLINE) { escribe -= 1i32; }
     for l in (0..=cur.0).rev().map(Line) {
         if l < escribe && faltan.get(i).is_some_and(|f| f.1.is_none()) { i += 1; }
-        if let Some((_, n)) = marca_fila(t, l) { while faltan.get(i).is_some_and(|f| f.0 >= n) { i += 1; } continue; }
         let fila = &t.grid()[l];
-        if t.columns() < 3 || fila[Column(0)].c != '❯' || fila[Column(1)].c != ' ' { continue; }
+        let flecha = t.columns() >= 3 && fila[Column(0)].c == '❯' && fila[Column(1)].c == ' ';
+        let puesta = marca_fila(t, l).map(|m| m.1);
+        // Los números bajan hacia arriba. Si uno se repite, esta fila se marcó a medio redibujar, cuando parecía la última.
+        let mala = flecha && puesta.is_some_and(|n| n >= abajo);
+        if let Some(n) = puesta.filter(|_| !mala) {
+            if flecha { abajo = n; }
+            while faltan.get(i).is_some_and(|f| f.0 >= n) { i += 1; }
+            continue;
+        }
+        if !flecha { continue; }
         let txt: String = (2..t.columns()).map(|c| &fila[Column(c)]).filter(|c| !c.flags.contains(Flags::WIDE_CHAR_SPACER)).map(|c| c.c).collect();
         let llena = !txt.ends_with(' ');
         let txt = txt.trim_end();
@@ -340,10 +350,11 @@ fn remarcar<L>(t: &mut Term<L>, e: &Estado) {
         let Some(k) = (if faltan.get(i).is_some_and(|f| f.1.is_none()) { (l == escribe).then_some(i) } else { (i..faltan.len()).find(|k| va(&faltan[*k])) }) else { continue };
         let (n, cmd) = faltan[k];
         i = k + 1;
+        abajo = n;
         let enlace = EnlaceCelda::new(Some(n), format!("{}p:{n}", interno()));
         for c in 0..2 { t.grid_mut()[l][Column(c)].set_hyperlink(Some(enlace.clone())); }
         // La fila de arriba es la de la carpeta.
-        if l > Line(0) && marca_fila(t, l - 1i32).is_none() {
+        if l > Line(0) && marca_fila(t, l - 1i32).is_none_or(|m| mala && Some(m.1) == puesta) {
             for c in 0..t.columns() { let cel = &mut t.grid_mut()[l - 1i32][Column(c)]; if cel.c == ' ' { break; } cel.set_hyperlink(Some(enlace.clone())); }
         }
         if let Some(cmd) = cmd {
@@ -460,6 +471,11 @@ mod pruebas_marcas {
         p.advance(&mut l, "~/a\r\n❯ echo una-linea-que-no-cabe".as_bytes());
         remarcar(&mut l, &e);
         assert_eq!(marca_fila(&l, Line(1)), Some((b'p', 4)));
+        // El redibujado puede llegar partido justo en un comando viejo, que por un momento parece el prompt de ahora.
+        let mut c = Term::new(CfgTerm::default(), &Medida { cols: 30, filas: 14 }, VoidListener);
+        for parte in ["~/a\r\n❯ echo hola", "\r\nhola\r\n\r\n~/a\r\n❯ echo un-comando-largo", "\r\nfin\r\n\r\n~/a\r\n❯ ec"] { p.advance(&mut c, parte.as_bytes()); remarcar(&mut c, &e); }
+        let v: Vec<_> = (0..14).filter_map(|l| marca_fila(&c, Line(l)).filter(|m| m.0 == b'p').map(|m| (l, m.1))).collect();
+        assert_eq!(v, [(0, 2), (1, 2), (4, 3), (5, 3), (8, 4), (9, 4)]);
         // Repetirlo no cambia nada.
         remarcar(&mut t, &e);
         assert_eq!((0..14).filter(|l| marca_fila(&t, Line(*l)).is_some()).count(), 7);
