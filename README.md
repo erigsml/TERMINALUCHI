@@ -177,14 +177,18 @@ Queda en el menú de aplicaciones. Se instala solo para tu usuario, sin `sudo`. 
 
 ### Windows (en pruebas)
 
-1. Baja `Terminaluchi-Windows.zip` de [**Releases**](https://github.com/erigsml/TERMINALUCHI/releases).
-2. Descomprímelo donde quieras, con sus archivos juntos.
-3. Abre `terminaluchi.exe`. No instala nada ni pide ser administrador.
+1. Baja `Terminaluchi-Instalador.exe` de [**Releases**](https://github.com/erigsml/TERMINALUCHI/releases/latest).
+2. Ábrelo y sigue los pasos. No pide ser administrador.
+3. Abre Terminaluchi desde el menú Inicio.
+
+Para actualizar, cierra Terminaluchi e instala la versión nueva encima: tu configuración se conserva.
+
+**Sin instalar:** baja `Terminaluchi-Windows.zip`, descomprímelo con sus archivos juntos y abre `terminaluchi.exe`.
 
 Trae **PowerShell, Git Bash y WSL**, cada una con su historial: se eligen en la flechita junto al `+`. La de siempre
 se cambia con `shell` en `~/.config/terminaluchi/config.toml`. Pide Windows 10 (1809) o más nuevo.
 
-Como el programa no está firmado, Windows puede avisarte al abrirlo.
+Como las descargas no están firmadas, Windows puede avisarte al abrirlas.
 
 <details>
 <summary><b>Lo que todavía falta en Windows</b></summary>
@@ -236,6 +240,10 @@ atajo.barra = "ctrl+b"
 ## Ayudar
 
 ¿Algo falla o tienes una idea? Abre un [issue](https://github.com/erigsml/TERMINALUCHI/issues/new/choose). Para cambiar el código, mira [CONTRIBUTING.md](CONTRIBUTING.md). Lo nuevo de cada versión está en [CHANGELOG.md](CHANGELOG.md).
+
+## Privacidad
+
+Terminaluchi no recopila ni envía tus datos. Los detalles están en [PRIVACIDAD.md](PRIVACIDAD.md).
 
 ## Licencia
 

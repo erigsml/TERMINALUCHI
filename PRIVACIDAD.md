@@ -1,0 +1,32 @@
+# Privacidad
+
+Última actualización: 23 de diciembre de 2026.
+
+**Terminaluchi no recopila ni envía tus datos.** No pide cuenta, no tiene anuncios ni estadísticas de uso, y su autor no recibe nada de lo que haces en ella.
+
+## Lo que lee y guarda en tu equipo
+
+- **Lo suyo:** tu configuración, las pestañas y carpetas que tenías abiertas, el historial de comandos, tus espacios de trabajo y las fotos de fondo que elijas.
+- **Tus carpetas:** muestra los archivos y los cambios de git de las carpetas que abres.
+- **Tus agentes:** si usas Claude Code u otro agente, lee las sesiones que este ya guarda en tu equipo para mostrarte el historial y el uso, y conserva un índice para buscar más rápido.
+
+Todo se queda en tu equipo. Para borrarlo, elimina estas carpetas:
+
+- **Windows:** `%USERPROFILE%\.config\terminaluchi` y `%LOCALAPPDATA%\Terminaluchi`. Si la instalaste desde Microsoft Store, la segunda está dentro de los datos de la aplicación y Windows la borra al desinstalarla.
+- **Linux:** `terminaluchi` dentro de `~/.config`, `~/.cache`, `~/.local/state` y `~/.local/share`.
+
+## Los programas que abres tú
+
+PowerShell, Git Bash, git, los agentes y cualquier otro programa que ejecutes dentro de la terminal pueden conectarse a internet por su cuenta. De esos datos se encarga cada programa, con su propia política de privacidad.
+
+Si instalas Terminaluchi desde Microsoft Store o GitHub, esos servicios tratan los datos de la descarga según sus políticas.
+
+## Cambios y contacto
+
+Si esto cambia, se actualizará esta página. ¿Dudas? Abre un [issue](https://github.com/erigsml/TERMINALUCHI/issues). Es público: no pongas datos personales.
+
+---
+
+## Privacy (English)
+
+**Terminaluchi does not collect or send your data.** It has no accounts, ads or usage tracking, and its author receives nothing about what you do in it. Your settings, open tabs, command history and workspaces, and an index of the agent sessions already stored on your computer, stay on your computer. Programs you run inside the terminal may connect to the internet on their own, under their own privacy policies. Questions: open an [issue](https://github.com/erigsml/TERMINALUCHI/issues) (public, so please leave out personal data).

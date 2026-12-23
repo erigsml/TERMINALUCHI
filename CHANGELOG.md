@@ -2,12 +2,13 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [0.5.0] - 2026-12-23
 
 ### Novedades
 
 - Instalador para Windows: la deja en el menú Inicio, no pide ser administrador y se desinstala como cualquier programa.
 - Preparada para Microsoft Store.
+- [Página de privacidad](https://github.com/erigsml/TERMINALUCHI/blob/main/PRIVACIDAD.md): Terminaluchi no recopila ni envía tus datos.
 
 ## [0.4.1] - 2026-12-23
 

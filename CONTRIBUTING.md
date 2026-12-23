@@ -32,4 +32,4 @@ Lo que envíes queda bajo la [licencia MIT](LICENSE).
 2. En `CHANGELOG.md`, cambia «Sin publicar» por el número y la fecha.
 3. Súbelo a `main` y crea la etiqueta: `git tag v0.5.0` y `git push origin v0.5.0`. El último commit no puede llevar `[skip ci]`: GitHub tampoco publicaría la etiqueta.
 
-GitHub prueba, empaqueta y publica las dos descargas. Para ensayarlo sin publicar nada, abre **Actions → Publicar → Run workflow**.
+GitHub prueba, empaqueta y publica las descargas. El paquete para Microsoft Store queda como «Tienda» en esa misma ejecución y se sube a mano en Partner Center. Para ensayarlo sin publicar nada, abre **Actions → Publicar → Run workflow**.
