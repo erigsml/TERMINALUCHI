@@ -16,6 +16,14 @@
   <a href="CONTRIBUTING.md">Contribuir</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/erigsml/TERMINALUCHI/blob/main/LICENSE"><img src="https://img.shields.io/github/license/erigsml/TERMINALUCHI?label=licencia&amp;labelColor=333&amp;color=666" alt="Licencia MIT"></a>
+  <a href="https://github.com/erigsml/TERMINALUCHI/releases"><img src="https://img.shields.io/github/downloads/erigsml/TERMINALUCHI/total?label=descargas&amp;labelColor=333&amp;color=666" alt="Descargas"></a>
+  <a href="https://github.com/erigsml/TERMINALUCHI/stargazers"><img src="https://img.shields.io/github/stars/erigsml/TERMINALUCHI?style=social&amp;label=Estrellas" alt="Estrellas"></a>
+  <a href="https://github.com/erigsml/TERMINALUCHI/releases/latest"><img src="https://img.shields.io/github/v/release/erigsml/TERMINALUCHI?label=versi%C3%B3n&amp;labelColor=333&amp;color=666" alt="Última versión"></a>
+  <a href="#instalación"><img src="https://img.shields.io/badge/sistemas-Linux%20%7C%20Windows-666?labelColor=333" alt="Linux y Windows"></a>
+</p>
+
 # Terminaluchi
 
 **Todos tus agentes de código en una sola terminal, en unos 30 MB de RAM.**
