@@ -291,6 +291,8 @@ mod pruebas {
         assert_eq!((p.pid, p.panel, p.red), (std::process::id() as i32, Some(7), false));
         let l = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
         let n = l.local_addr().unwrap().port();
-        assert!(super::leer(&[]).iter().any(|p| p.puerto == n && p.red && (cfg!(windows) || p.proyecto.as_deref() == Some("terminaluchi"))));
+        // El proyecto lleva el nombre de la carpeta, que cambia según dónde se clonó.
+        let aqui = super::corta(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+        assert!(super::leer(&[]).iter().any(|p| p.puerto == n && p.red && (cfg!(windows) || p.proyecto.as_ref() == Some(&aqui))));
     }
 }
