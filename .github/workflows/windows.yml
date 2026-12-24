@@ -20,11 +20,7 @@ jobs:
         run: |
           & "C:\Program Files\Git\bin\bash.exe" --noprofile --norc shell/probar-gitbash.sh
           exit $LASTEXITCODE
-      # Fija: con la 1.101.0, LLVM se queda sin memoria al compilar en Windows.
-      - run: |
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          rustup default 1.100.1
+      - run: rustup update stable --no-self-update
       - uses: actions/cache/restore@v4
         with:
           path: |

@@ -7,6 +7,8 @@
   ·
   <a href="#instalación">Instalación</a>
   ·
+  <a href="#el-baúl-tus-agentes-usan-tus-claves-con-tu-permiso">El Baúl</a>
+  ·
   <a href="#atajos">Atajos</a>
   ·
   <a href="#comparación-con-warp">Comparación con Warp</a>
@@ -28,7 +30,9 @@
 
 **Todos tus agentes de código en una sola terminal, en unos 30 MB de RAM.**
 
-Hecha en Rust para trabajar con Claude Code, Codex, Gemini y compañía sin que la terminal se coma la memoria que necesitan ellos. Funciona en Linux y, en pruebas, en Windows.
+Ves cuál trabaja, cuál terminó y cuál te necesita. Y con **el Baúl**, pueden entrar a tus cuentas y usar tus API keys sin que les pegues una clave en el chat: ellos piden, tú decides.
+
+Hecha en Rust. Funciona en Linux y, en pruebas, en Windows.
 
 ## Por qué existe
 
@@ -38,14 +42,51 @@ con varios agentes y el navegador abiertos, cada mega cuenta, y la terminal se l
 Terminaluchi se queda con lo que más usaba, le suma lo que necesito para trabajar con agentes y lo hace
 con **unas 10 veces menos memoria**.
 
+**El objetivo:** que los agentes hagan más por ti y que el control siga siendo tuyo. Por eso te muestra qué hace
+cada uno, qué cambió en tu código y, ahora, qué clave quiere usar y para qué.
+
 ## Qué trae
 
-### Sabes qué hace cada agente sin ir a mirar
+### Sabes qué hace cada agente, sin ir a mirar
 
 La barra los ordena por lo que importa: **te esperan**, **trabajando** y **listos**. Si uno termina o te
 necesita mientras estás en otra cosa, te avisa, y con un clic vuelves a su sesión.
 
 Reconoce Claude Code, Codex, Gemini, Copilot, Cursor, Antigravity, Grok y opencode.
+
+### El Baúl: tus agentes usan tus claves, con tu permiso
+
+Tarde o temprano un agente necesita entrar a un sitio o usar una API key, y terminas pegándola en el chat o
+dejándola en un archivo. El Baúl la guarda cifrada en tu equipo, detrás de una clave maestra.
+
+<img src="docs/baul.png" alt="El Baúl abierto, con cuentas y API keys por categorías y el detalle de una de ellas">
+
+Se lo pides con tus palabras: «entra a mi campus y dime qué tareas tengo» o «transcribe este audio con Groq».
+Antes de usar nada, ves **qué agente lo pide y qué va a hacer**. Respondes una vez, 15 minutos o no.
+
+<img src="docs/permiso.png" alt="Claude Code pide permiso para usar la API key de Groq y se ve el comando completo">
+
+- **Cuentas:** Terminaluchi escribe la contraseña por el agente, y solo en el sitio que guardaste. El agente no la recibe.
+- **API keys:** se le entregan solo al comando que autorizaste y se tapan en lo que responde.
+- **Actividad:** queda anotado qué pidió cada uno y qué le respondiste, nunca la clave.
+- **Se cierra solo** tras 10 minutos sin usarlo.
+
+Conectar un agente es un clic. Con Claude Code, Antigravity, Codex y Gemini se hace solo; para los demás, copias una guía.
+
+<img src="docs/agentes.png" alt="Pantalla para conectar agentes al Baúl, con dos ya conectados">
+
+<details>
+<summary><b>Qué protege y qué no</b></summary>
+
+<br>
+
+- **Cifrado:** Argon2id y XChaCha20-Poly1305. Si olvidas la clave maestra, nadie puede recuperar lo guardado.
+- **La sesión abierta:** el agente no recibe tu contraseña, pero sí puede actuar dentro de la cuenta a la que lo dejaste entrar.
+- **Las API keys:** el comando que autorizas recibe la llave. Lee la orden antes de aceptar: un programa malicioso de tu usuario podría leerla mientras corre.
+- **Para iniciar sesión** hace falta el navegador [Obscura](https://github.com/h4ckf0r0day/obscura): si ya lo usas con Claude Code, el Baúl toma su configuración al conectar. Las API keys funcionan sin él.
+- **En Windows** el Baúl guarda y copia tus claves; los agentes todavía no pueden usarlas.
+
+</details>
 
 ### Tu historial, con una flecha
 
@@ -96,8 +137,6 @@ Pon **tu foto de fondo** y regula su intensidad y su desenfoque. Terminaluchi ba
 ### Y además
 
 - Pestañas, grupos y paneles divididos, con terminales abajo; si cierras una pestaña sin querer, `Ctrl+Mayús+Z` la reabre
-- El Baúl guarda tus cuentas y API keys cifradas en tu equipo (Argon2id y XChaCha20-Poly1305). Si olvidas la clave maestra, no se pueden recuperar
-- En Linux, con «Conectar agentes», Claude Code, Antigravity, Codex o Gemini inician sesión en tus sitios (con Obscura) y usan tus API keys, siempre con tu permiso. No reciben la contraseña, pero sí pueden actuar con la sesión abierta. Un comando que autorizas recibe la llave, y un programa malicioso de tu usuario podría leerla mientras corre: lee la orden antes de aceptar
 - Proyectos de varias carpetas que se abren juntos; lee las *launch configurations* de Warp
 - Puertos en uso por tus proyectos, para abrirlos o detenerlos
 - Estadísticas de uso de tus agentes
@@ -138,7 +177,7 @@ Terminaluchi es para Linux, con Windows en pruebas, y no trae IA propia: le deja
 
 ## Privada y cuidadosa
 
-- **Sin cuenta, sin nube y sin telemetría.** La aplicación no hace conexiones de red.
+- **Sin cuenta, sin nube y sin telemetría.** La aplicación no hace conexiones de red; si un agente entra a un sitio, lo hace con el navegador Obscura.
 - Tu historial queda en tu equipo, en archivos que solo tú puedes leer.
 - Mirar un repositorio ajeno no ejecuta sus filtros ni sus programas de git.
 - Lo que pegas llega sin caracteres de control escondidos.
@@ -199,6 +238,7 @@ Como las descargas no están firmadas, Windows puede avisarte al abrirlas.
 
 - Avisos del escritorio: por ahora parpadea el botón de la barra de tareas.
 - Reconocer los agentes que corren dentro de WSL.
+- Que los agentes usen el Baúl.
 - Las mediciones de memoria de arriba son de Linux.
 - No abras carpetas descomprimidas de alguien en quien no confías: un repositorio preparado podría hacer que git
   se conecte a otro equipo con tu usuario de Windows. Clonar con `git clone` no tiene ese problema.

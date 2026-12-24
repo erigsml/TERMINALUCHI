@@ -175,6 +175,7 @@ impl App {
         centro(l, g, s, cx + g.p(2.0), cy + g.p(28.0), 11.0, t.apagado, false);
     }
 
+    // Cada pantalla va en su propia función también al compilar: juntas, en Windows, LLVM agota la memoria.
     fn pintar_adentro(&mut self, l: &mut Lienzo, g: &mut Grafico) {
         let t = g.t;
         let (w, h) = (g.p(920.0).min(l.w - g.p(20.0)), g.p(610.0).min(l.h - g.p(20.0)));
@@ -188,8 +189,8 @@ impl App {
         let r = (x + bar + 1, y, w - bar - 1, h);
         match self.baul.hoja {
             Hoja::Ficha => self.pintar_ficha(l, g, r),
-            Hoja::Agentes => self.pintar_union(l, g, r),
-            Hoja::Actividad => self.pintar_actividad(l, g, r),
+            Hoja::Agentes if cfg!(unix) => self.pintar_union(l, g, r),
+            Hoja::Actividad if cfg!(unix) => self.pintar_actividad(l, g, r),
             _ => self.pintar_lista(l, g, r, ancha),
         }
         let q = g.p(28.0);
@@ -206,6 +207,7 @@ impl App {
         g.txt_max(l, s, (px + g.p(31.0)) as f32, b, 12.0, (an - g.p(42.0)) as f32, t.texto);
     }
 
+    #[inline(never)]
     fn pintar_lado(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect, ancha: bool) {
         let (t, b) = (g.t, &self.baul);
         let f = mezclar(t.fondo, t.texto, 8);
@@ -270,6 +272,7 @@ impl App {
         centro(l, g, &s, z.0 + z.2 / 2, z.1 + g.p(83.0), 11.0, if c > 0 { t.verde } else { t.tenue }, false);
     }
 
+    #[inline(never)]
     fn pintar_lista(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect, ancha: bool) {
         let t = g.t;
         let lista = self.baul.visibles();
@@ -366,6 +369,7 @@ impl App {
         boton(l, g, ix, cy, g.p(32.0), false, "Editar", Some(Icono::Lapiz), Tono::Normal, Toca::Abrir(i));
     }
 
+    #[inline(never)]
     fn pintar_ficha(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect) {
         let (t, b) = (g.t, &self.baul);
         let m = g.p(32.0);
@@ -418,6 +422,7 @@ impl App {
         if b.editando.is_some() { boton(l, g, ix, by, hb, false, if b.seguro { "¿Seguro? Borrar" } else { "Borrar" }, None, if b.seguro { Tono::Peligro } else { Tono::Suave }, Toca::Borrar); }
     }
 
+    #[inline(never)]
     fn pintar_union(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect) {
         let (t, b) = (g.t, &self.baul);
         let m = g.p(26.0);
@@ -476,6 +481,7 @@ impl App {
         }
     }
 
+    #[inline(never)]
     fn pintar_actividad(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect) {
         let t = g.t;
         let b = &mut self.baul;
