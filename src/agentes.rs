@@ -66,6 +66,8 @@ pub struct Vivo {
     pub detalle: String,
     pub sesion: Option<String>,
     pub desde: u64,
+    /// Los subagentes de esta sesión. Por ahora, solo los de Claude.
+    pub subs: Vec<crate::subagentes::Sub>,
     visto: u64,
 }
 
@@ -90,7 +92,7 @@ pub fn limpiar_titulo(t: &str) -> &str {
 
 impl Vivo {
     pub fn nuevo(agente: u8, pid: i32) -> Self {
-        Vivo { agente, pid, sit: Situacion::Listo, nombre: String::new(), detalle: String::new(), sesion: None, desde: crate::terminal::ahora_ms(), visto: 0 }
+        Vivo { agente, pid, sit: Situacion::Listo, nombre: String::new(), detalle: String::new(), sesion: None, desde: crate::terminal::ahora_ms(), subs: vec![], visto: 0 }
     }
     /// Actualiza el estado; devuelve `true` si algo cambió.
     pub fn refrescar(&mut self, titulo: &str, ultima_salida: u64, ultima_tecla: u64) -> bool {
@@ -98,7 +100,7 @@ impl Vivo {
         let ahora = crate::terminal::ahora_ms();
         let t = limpiar_titulo(titulo);
         if !t.is_empty() && !t.eq_ignore_ascii_case(AGENTES[self.agente as usize].nombre) { self.nombre = t.into(); }
-        let mut sit = None;
+        let (mut sit, mut otros) = (None, false);
         if self.agente == CLAUDE {
             if let Some(f) = ficha_claude(self.pid) {
                 if let Some(n) = f.name.filter(|n| !n.is_empty()) { self.nombre = n; }
@@ -106,6 +108,9 @@ impl Vivo {
                 if let Some(d) = f.status_updated_at { self.desde = d; }
                 if !f.session_id.is_empty() {
                     if sit == Some(Situacion::Trabajando) { self.leer_detalle(&f.cwd, &f.session_id); }
+                    // Otra sesión en la misma terminal: los de antes ya no son suyos.
+                    if self.sesion.as_ref().is_some_and(|s| *s != f.session_id) { self.subs.clear(); }
+                    otros = crate::subagentes::mirar(&transcripciones(&f.cwd).join(&f.session_id).join("subagents"), &mut self.subs);
                     self.sesion = Some(f.session_id);
                 }
             }
@@ -118,14 +123,13 @@ impl Vivo {
         let sit = sit.unwrap_or(if ahora.saturating_sub(ultima_salida) < 1600 && ultima_salida > ultima_tecla + 400 { Situacion::Trabajando } else { Situacion::Listo });
         if sit != self.sit { if self.agente != CLAUDE { self.desde = ahora; } self.sit = sit; }
         if self.sit != Situacion::Trabajando { self.detalle.clear(); }
-        antes != (self.sit, self.nombre.clone(), self.detalle.clone(), self.sesion.clone())
+        otros || antes != (self.sit, self.nombre.clone(), self.detalle.clone(), self.sesion.clone())
     }
 
     /// Último paso que dio Claude, sacado del final de su transcripción.
     fn leer_detalle(&mut self, cwd: &str, sid: &str) {
         use std::io::{Read, Seek, SeekFrom};
-        let dir: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-        let Ok(mut f) = std::fs::File::open(crate::config::home().join(".claude/projects").join(dir).join(format!("{sid}.jsonl"))) else { return };
+        let Ok(mut f) = std::fs::File::open(transcripciones(cwd).join(format!("{sid}.jsonl"))) else { return };
         let n = f.metadata().map(|m| m.len()).unwrap_or(0);
         if n == self.visto { return; }
         self.visto = n;
@@ -136,17 +140,26 @@ impl Vivo {
             if memchr::memmem::find(l, b"\"tool_use\"").is_none() { continue; }
             let Ok(v) = serde_json::from_slice::<serde_json::Value>(l) else { continue };
             let Some(u) = v["message"]["content"].as_array().and_then(|a| a.iter().rev().find(|x| x["type"] == "tool_use")) else { continue };
-            let i = &u["input"];
-            let arch = i["file_path"].as_str().map(|p| p.rsplit(['/', std::path::MAIN_SEPARATOR]).next().unwrap_or(p).to_string());
-            self.detalle = match u["name"].as_str().unwrap_or("") {
-                "Edit" | "Write" | "NotebookEdit" => format!("Escribiendo {}", arch.unwrap_or_default()),
-                "Read" => format!("Leyendo {}", arch.unwrap_or_default()),
-                _ if i["description"].is_string() => i["description"].as_str().unwrap().into(),
-                "WebSearch" | "WebFetch" => "Buscando en la web".into(),
-                o => o.rsplit("__").next().unwrap_or(o).into(),
-            };
+            self.detalle = paso(u);
             return;
         }
+    }
+}
+/// Carpeta donde Claude guarda las conversaciones de `cwd`.
+fn transcripciones(cwd: &str) -> PathBuf {
+    let dir: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    crate::config::home().join(".claude/projects").join(dir)
+}
+/// Un uso de herramienta, contado en pocas palabras.
+fn paso(u: &serde_json::Value) -> String {
+    let i = &u["input"];
+    let arch = i["file_path"].as_str().map(|p| p.rsplit(['/', std::path::MAIN_SEPARATOR]).next().unwrap_or(p).to_string());
+    match u["name"].as_str().unwrap_or("") {
+        "Edit" | "Write" | "NotebookEdit" => format!("Escribiendo {}", arch.unwrap_or_default()),
+        "Read" => format!("Leyendo {}", arch.unwrap_or_default()),
+        _ if i["description"].is_string() => i["description"].as_str().unwrap().into(),
+        "WebSearch" | "WebFetch" => "Buscando en la web".into(),
+        o => o.rsplit("__").next().unwrap_or(o).into(),
     }
 }
 

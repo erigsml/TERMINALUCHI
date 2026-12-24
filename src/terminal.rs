@@ -297,6 +297,8 @@ fn marca(t: &mut T, c: &Comun, osc: &[u8]) {
                 e.bloques.push_back(Bloque { id: n, cmd, cwd, inicio: Instant::now(), dur: None, salida: 0 });
                 let _ = c.proxy.send_event(Aviso::ComandoIniciado(c.id.load(Relaxed)));
             }
+            // Ctrl+C o Enter sin nada escrito: el prompt que viene es otro, con su propio bloque.
+            Some(b'D') if e.fase == Fase::Prompt => e.fase = Fase::Arrancando,
             Some(b'D') if e.fase == Fase::Corriendo => {
                 if let Some(b) = e.bloques.back_mut() {
                     b.dur = Some(b.inicio.elapsed());

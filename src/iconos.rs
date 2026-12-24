@@ -8,7 +8,7 @@ pub enum Icono {
     Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode,
     Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso,
     Historial, Derecha, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
-    Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Escudo, EscudoMitad, Cerradura, Ojo, OjoTapado,
+    Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Escudo, EscudoMitad, Cerradura, Ojo, OjoTapado, Ramas,
 }
 use Icono::*;
 
@@ -61,6 +61,7 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         Llave => ("M8 11.5A4.5 4.5 0 1 1 8 20.5A4.5 4.5 0 1 1 8 11.5ZM11.2 12.8L20 4M16 8L19 11", false),
         Ojo => ("M2.5 12C6 6.5 9 5.5 12 5.5C15 5.5 18 6.5 21.5 12C18 17.5 15 18.5 12 18.5C9 18.5 6 17.5 2.5 12ZM12 9A3 3 0 1 1 12 15A3 3 0 1 1 12 9Z", false),
         OjoTapado => ("M2.5 12C6 6.5 9 5.5 12 5.5C15 5.5 18 6.5 21.5 12C18 17.5 15 18.5 12 18.5C9 18.5 6 17.5 2.5 12ZM5 19L19 5", false),
+        Ramas => ("M3.5 12H7C12 12 10 5 15 5H20.5M7 12H20.5M7 12C12 12 10 19 15 19H20.5", false),
         Encender => ("M12 3V11M7.5 6A8 8 0 1 0 16.5 6", false),
         Visto => ("M5 12.5L10 17.5L19 7", false),
         Lapiz => ("M4 20L5 15.5L16 4.5L19.5 8L8.5 19ZM14 6.5L17.5 10", false),

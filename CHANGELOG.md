@@ -7,10 +7,19 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 ### Novedades
 
 - Si Claude se queda parado esperando tu respuesta, arriba a la derecha queda un aviso naranja que late cada medio minuto hasta que le contestes. Al tocarlo vas a esa terminal.
+- Los subagentes de Claude, bajo su sesión en la barra izquierda: un numerito avisa cuántos hay y al tocarlo se despliegan. Toca uno para ver su conversación en una pestaña, como en Claude Code.
+- Las secciones de la barra izquierda se pliegan al tocar su título, y así se quedan al volver a abrir.
 
 ### Cambios
 
 - El Baúl, más sobrio: iconos sueltos, sin cuadros de colores, y filas con borde. Pasa el ratón por una fila para copiar su clave sin abrirla.
+
+### Arreglos
+
+- Al abrir una terminal ya no salen dos líneas pegadas bajo las pestañas.
+- El desenfoque de la foto de fondo se ve igual de fuerte en pantallas con escala.
+- La lista de sesiones ya no deja un hueco cuando se acorta estando desplazada.
+- Tras Ctrl+C o un Enter vacío, las etiquetas de la carpeta pasan al prompt nuevo en vez de quedarse en el viejo.
 
 ## [0.6.0] - 2026-12-24
 

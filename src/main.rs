@@ -28,6 +28,7 @@ mod sistema;
 mod editar;
 mod parche;
 mod pedidos;
+mod subagentes;
 mod sugerir;
 mod teclas;
 mod tema;

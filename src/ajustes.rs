@@ -106,10 +106,10 @@ impl App {
         match self.cfg.fondo.as_str() { "ninguno" => None, "tema" => del_tema.map(|f| f.0.into()), p => Some(config::dir_config().join(config::expandir(p))) }
     }
     /// Pide la foto de fondo si cambió algo: el tamaño de la ventana, la foto o sus ajustes.
-    pub fn mirar_mural(&mut self, w: i32, h: i32) {
+    pub fn mirar_mural(&mut self, w: i32, h: i32, escala: f32) {
         let t = crate::tema::actual();
         let c = &self.cfg;
-        let p = self.ruta_foto(t.foto).map(|ruta| Pedido { ruta, w, h, fuerza: c.fondo_intensidad, borroso: c.fondo_desenfoque * self.g.as_ref().map_or(1.0, |g| g.s), legible: c.fondo_contraste, tema: t });
+        let p = self.ruta_foto(t.foto).map(|ruta| Pedido { ruta, w, h, fuerza: c.fondo_intensidad, borroso: c.fondo_desenfoque * escala, legible: c.fondo_contraste, tema: t });
         if p == self.mural.pedido || self.mural.ocupado { if !self.mural.ocupado && !self.en_ajustes() { if crate::mural::olvidar() { self.mural.minis.clear(); crate::sistema::soltar_memoria(); } } return; }
         // Con otro tema, la de antes ya no combina.
         if p.as_ref().map(|p| p.tema) != self.mural.pedido.as_ref().map(|p| p.tema) { self.mural.listo = None; }

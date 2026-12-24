@@ -84,9 +84,16 @@ impl Grafico {
     pub fn txt_b(&mut self, l: &mut Lienzo, t: &str, x: f32, base: f32, tam: f32, c: u32) -> f32 { self.fuentes.texto(l, UI_B, tam * self.s, t, x, base, c) }
     pub fn txt_max(&mut self, l: &mut Lienzo, t: &str, x: f32, base: f32, tam: f32, max: f32, c: u32) { self.fuentes.texto_max(l, UI, tam * self.s, t, x, base, max, c); }
     pub fn der(&mut self, l: &mut Lienzo, t: &str, x: f32, base: f32, tam: f32, c: u32) -> f32 { let w = self.ancho(t, tam); self.txt(l, t, x - w, base, tam, c); w }
-    fn reloj(&mut self, l: &mut Lienzo, hora: u64, x: f32, base: f32, tam: f32, c: u32) -> f32 { self.relojes.push(hora); self.der(l, &hace(hora), x, base, tam, c) }
+    pub fn reloj(&mut self, l: &mut Lienzo, hora: u64, x: f32, base: f32, tam: f32, c: u32) -> f32 { self.relojes.push(hora); self.der(l, &hace(hora), x, base, tam, c) }
     pub fn ancho(&mut self, t: &str, tam: f32) -> f32 { self.fuentes.ancho(UI, tam * self.s, t) }
     pub fn icono(&mut self, l: &mut Lienzo, i: Icono, cx: f32, cy: f32, lado: f32, c: u32) { self.ic.dibujar(l, i, cx, cy, lado * self.s, c) }
+    /// Trazo curvo y fino, en píxeles desde (x, y).
+    pub fn curva(&mut self, l: &mut Lienzo, camino: &str, x: i32, y: i32, w: i32, h: i32, grosor: f32, c: u32) {
+        if w <= 0 || h <= 0 { return; }
+        let mut b = vec![0u8; (w * h) as usize];
+        zeno::Mask::new(camino).size(w as u32, h as u32).style(zeno::Stroke::new(grosor)).render_into(&mut b, None);
+        l.mascara(x, y, w, h, &b, c);
+    }
     /// Botón cuadrado con icono.
     pub fn boton(&mut self, l: &mut Lienzo, i: Icono, r: Rect, lado: f32, activo: bool, a: Accion) {
         let en = self.zona(r, a);
@@ -208,7 +215,7 @@ impl App {
             let entera = std::mem::take(&mut w.entera) | crate::sistema::pide_pintar(&w.v);
             let (an, al) = (tam.width as i32, tam.height as i32);
             let libre = w.v.is_maximized() || w.v.fullscreen().is_some();
-            self.mirar_mural(an, al);
+            self.mirar_mural(an, al, g.s);
             g.ms = terminal::ahora_ms();
             let firma = self.firma(&g);
             let mut todo = self.todo.replace(false) || w.vista != (an, al, libre) || w.firma != firma;
@@ -311,8 +318,12 @@ impl App {
         }
         // Donde quedó el ratón tras redibujar.
         self.sobre = g.zonas.iter().rposition(|z| dentro(z.0, self.raton.0, self.raton.1)).unwrap_or(usize::MAX);
+        // Si la lista se acortó (al plegar algo, o al cerrarse una sesión), no se queda un hueco abajo.
+        let corta = self.con_barra() && !self.modo_archivos && self.desliza > g.max_desliza;
+        if corta { self.desliza = g.max_desliza; }
         self.win = Some(w);
         self.g = Some(g);
+        if corta { self.repintar(); }
     }
 
     /// Lo que las terminales muestran fuera de su panel: títulos, carpetas y bloques. Si cambia, toca redibujar todo.
@@ -464,6 +475,7 @@ impl App {
                 let propia = self.paneles.get(&id).and_then(|p| p.propia);
                 if propia == Some(Propia::Uso) { self.pintar_uso(l, g, r); }
                 else if propia == Some(Propia::Ajustes) { self.pintar_ajustes(l, g, r); }
+                else if propia == Some(Propia::Sub) { self.pintar_sub(l, g, r); }
                 else if self.paneles.get(&id).is_some_and(|p| p.vista.is_some()) { self.pintar_vista(l, g, id, r); } else { if self.paneles.get(&id).is_some_and(|p| p.viva.is_some()) { g.terms.push((id, r, 0)); } self.pintar_panel(l, g, id, r, id == foco); }
                 if varias && id != foco && self.cfg.atenuar { l.rect_a(r.0, r.1, r.2, r.3, g.t.fondo, 105); }
                 l.clip = v;
@@ -767,7 +779,7 @@ impl App {
             let (cx, cy) = ((x + g.p(18.0)) as f32, alto as f32 / 2.0);
             match ag {
                 Some((a, s)) => { let a = &AGENTES[a as usize]; g.icono(l, a.icono, cx, cy, 14.0, a.color); punto_estado(l, g, cx + 7.0 * g.s, cy - 6.0 * g.s, s, if act { fondo_act } else { t.barra }); }
-                None => g.icono(l, if let Some(q) = p.and_then(|p| p.propia) { if q == Propia::Uso { Icono::Pulso } else { Icono::Ajustes } } else if p.is_some_and(|p| p.vista.as_ref().is_some_and(|v| v.sucio())) { Icono::Lapiz } else if p.is_some_and(|p| p.vista.is_some()) { Icono::Archivo } else { Icono::Terminal }, cx, cy, 14.0, if act { t.texto } else { t.apagado }),
+                None => g.icono(l, if let Some(q) = p.and_then(|p| p.propia) { match q { Propia::Uso => Icono::Pulso, Propia::Ajustes => Icono::Ajustes, Propia::Sub => Icono::Ramas } } else if p.is_some_and(|p| p.vista.as_ref().is_some_and(|v| v.sucio())) { Icono::Lapiz } else if p.is_some_and(|p| p.vista.is_some()) { Icono::Archivo } else { Icono::Terminal }, cx, cy, 14.0, if act { t.texto } else { t.apagado }),
             }
             let cerrar = (en || act) && an > g.p(70.0);
             let max = (an - g.p(if cerrar { 58.0 } else { 40.0 })) as f32;
@@ -889,18 +901,26 @@ impl App {
         let hi = g.p(46.0);
         let der = (bw - m - g.p(3.0)) as f32;
         let tx = (m + g.p(31.0)) as f32;
-        let cabeza = |l: &mut Lienzo, g: &mut Grafico, y: &mut i32, s: &str, n: usize, c: u32| {
+        // Cada título pliega lo suyo, menos «Te esperan». Buscando se ve todo. Devuelve si está abierta.
+        let cabeza = |l: &mut Lienzo, g: &mut Grafico, y: &mut i32, k: u8, s: &str, n: usize, c: u32| {
             *y += g.p(6.0);
-            let w = g.txt_b(l, s, (m + g.p(2.0)) as f32, (*y + g.p(16.0)) as f32, 11.0, c);
-            if n > 0 { g.txt(l, &n.to_string(), w + 7.0 * g.s, (*y + g.p(16.0)) as f32, 11.0, t.apagado); }
+            let (y0, y1) = ((*y).max(ini), (*y + g.p(24.0)).min(pie));
+            let en = k > 0 && y1 > y0 && g.zona((g.p(5.0), y0, bw - g.p(11.0), y1 - y0), Accion::Seccion(k));
+            let cerrada = k > 0 && q.is_empty() && self.plegadas.contains(&k);
+            let by = (*y + g.p(16.0)) as f32;
+            let w = g.txt_b(l, s, (m + g.p(2.0)) as f32, by, 11.0, if en { t.texto } else { c });
+            if k < 4 || cerrada { g.txt(l, &n.to_string(), w + 7.0 * g.s, by, 11.0, t.apagado); }
+            // La flecha solo sale cuando hace falta.
+            if en || cerrada { g.icono(l, if cerrada { Icono::Derecha } else { Icono::Abajo }, der - 5.0 * g.s, by - 4.0 * g.s, 9.0, if en { t.texto } else { t.apagado }); }
             *y += g.p(25.0);
+            !cerrada
         };
         let (c0, c1) = (g.p(5.0), bw - g.p(11.0));
         let caja = |y: i32| (c0, y, c1, hi);
         for (k, (nombre, color)) in [("Te esperan", t.ambar), ("Trabajando", t.texto), ("Listos", t.tenue), ("En otras ventanas", t.tenue)].into_iter().enumerate() {
             let n = v.iter().filter(|f| grupo(f) == k).count();
             if n == 0 { continue; }
-            cabeza(l, g, &mut y, nombre, n, color);
+            if !cabeza(l, g, &mut y, k as u8, nombre, n, color) { continue; }
             for f in v.iter().filter(|f| grupo(f) == k) {
                 let r = caja(y);
                 let vis = y + hi > ini && y < pie;
@@ -915,6 +935,7 @@ impl App {
                 // Segunda línea: el proyecto y qué está pasando.
                 let que = match f.sit { Situacion::Trabajando if !f.det.is_empty() => f.det.clone(), Situacion::Trabajando if f.fuera => "trabajando".into(), Situacion::Espera if f.fuera => "te espera".into(), _ => String::new() };
                 let by = (y + g.p(35.0)) as f32;
+                let der = if f.fuera { der } else { self.pintar_cuenta(l, g, f.id, der, y + g.p(31.0), (ini, pie)) };
                 let mitad = if que.is_empty() { der - tx } else { (der - tx) * 0.5 };
                 let (s, c) = match &f.marca { Some((n, c)) => { marca(l, g, y, hi, *c); (n, mezclar(*c, t.texto, 40)) } None => (&f.proy, t.tenue) };
                 let w = g.ancho(s, 11.0).min(mitad);
@@ -923,6 +944,7 @@ impl App {
                 let que = if f.marca.as_ref().is_some_and(|m| m.0 != f.proy) && que.is_empty() { f.proy.clone() } else { que };
                 if !que.is_empty() { g.txt_max(l, &format!("·  {que}"), tx + w + 5.0 * g.s, by, 11.0, der - tx - w - 5.0 * g.s, if f.sit == Situacion::Espera { t.ambar } else { t.apagado }); }
                 y += hi + g.p(1.0);
+                if !f.fuera { y = self.pintar_subs(l, g, f.id, y, bw, (ini, pie)); }
             }
         }
         // Lo último que cerraste, para retomarlo con un clic.
@@ -930,8 +952,8 @@ impl App {
         let rec: Vec<&Sesion> = self.historial_visible().into_iter().filter(|s| (todo || s.cwd.starts_with(&aqui)) && !self.indice.fuera.contains(&s.id) && !abiertas.contains(&s.id.as_str())).take(if q.is_empty() { 6 } else { 20 }).collect();
         if !rec.is_empty() {
             let s = if todo { "Recientes".into() } else { format!("Recientes en {}", corta(&aqui)) };
-            cabeza(l, g, &mut y, &s, 0, t.tenue);
-            for s in &rec {
+            let abierta = cabeza(l, g, &mut y, 4, &s, rec.len(), t.tenue);
+            for s in rec.iter().filter(|_| abierta) {
                 let r = caja(y);
                 let vis = y + hi > ini && y < pie;
                 if vis && g.zona((r.0, y.max(ini), r.2, (y + hi).min(pie) - y.max(ini)), Accion::Retomar(s.id.clone())) { l.redondo(r.0, r.1, r.2, r.3, 8.0 * g.s, t.sobre, 255); }
@@ -1053,6 +1075,8 @@ impl App {
                     match bl.last_mut() {
                         Some(u) if u.0 == n => { if u.3.is_none() && (f == 0 || !matches!(terminal::marca_fila(&term, Line(f - off - 1)), Some((_, m)) if m == n)) { u.3 = Some(y); } }
                         // Más cerca del comando de arriba: debajo van las etiquetas, que son más altas que una fila.
+                        // Sin nada encima, el primero empieza arriba del todo: su línea se vería doble con la de las pestañas.
+                        None if f < 3 && (0..f).all(|k| rejilla[Line(k - off)].into_iter().all(|c| c.c == ' ')) => bl.push((n, r.1, r.1 + r.3, Some(y))),
                         u => { let corte = y - ch * 9 / 10; if let Some(u) = u { u.2 = corte; } bl.push((n, corte, r.1 + r.3, Some(y))); }
                     }
                 }
