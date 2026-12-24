@@ -80,7 +80,8 @@ impl Fuentes {
     pub fn new(mono: &str, ui: &str) -> Self {
         // Las rutas se recuerdan entre arranques: así no hay que despertar a fontconfig.
         let cache = crate::config::dir_cache().join("fuentes.json");
-        let clave = format!("{mono}|{ui}");
+        // El número cambia cuando cambia la forma de buscarlas, para no quedarse con las de antes.
+        let clave = format!("2|{mono}|{ui}");
         let guardado: Option<(String, Vec<(String, usize)>)> = std::fs::read(&cache).ok().and_then(|b| serde_json::from_slice(&b).ok());
         const PESOS: [(i32, bool, f32); 6] = [(80, false, 400.0), (200, false, 700.0), (80, true, 400.0), (200, true, 700.0), (80, false, 400.0), (180, false, 600.0)];
         let abrir = |v: &[(String, usize)]| -> Option<Vec<Cara>> {
@@ -88,7 +89,7 @@ impl Fuentes {
         };
         let caras = guardado.filter(|g| g.0 == clave).and_then(|g| abrir(&g.1)).unwrap_or_else(|| {
             let v: Vec<_> = PESOS.iter().enumerate()
-                .map(|(i, p)| buscar(if i < 4 { mono } else { ui }, p.0, p.1, None).expect("no hay ninguna fuente instalada")).collect();
+                .map(|(i, p)| { let (f, r) = if i < 4 { (mono, "monospace") } else { (ui, "sans-serif") }; buscar(f, r, p.0, p.1, None).expect("no hay ninguna fuente instalada") }).collect();
             let _ = std::fs::write(&cache, serde_json::to_vec(&(&clave, &v)).unwrap());
             abrir(&v).expect("no se pudieron abrir las fuentes")
         });
@@ -118,13 +119,14 @@ impl Fuentes {
                 let abrir = |n: &str| Cara::abrir(&crate::config::dir_datos().join(n).to_string_lossy(), 0, 400.0)
                     // En Windows no hay instalador: también vale al lado del programa.
                     .or_else(|| Cara::abrir(&std::env::current_exe().ok().filter(|_| cfg!(windows))?.with_file_name(n).to_string_lossy(), 0, 400.0));
-                self.emoji = Some(abrir("Emoji.ttf").or_else(|| abrir("NotoColorEmoji.ttf")).or_else(|| Cara::abrir(&buscar("Segoe UI Emoji", 80, false, None).filter(|_| cfg!(windows))?.0, 0, 400.0)).map(|k| { self.caras.push(k); (self.caras.len() - 1) as u8 }));
+                self.emoji = Some(abrir("Emoji.ttf").or_else(|| abrir("NotoColorEmoji.ttf")).or_else(|| Cara::abrir(&buscar("Segoe UI Emoji", "sans-serif", 80, false, None).filter(|_| cfg!(windows))?.0, 0, 400.0)).map(|k| { self.caras.push(k); (self.caras.len() - 1) as u8 }));
             }
             let base = letras(c).and_then(|l| l.chars().next()).unwrap_or(c);
             r = self.emoji.flatten().filter(|&e| self.caras[e as usize].fr().charmap().map(base) != 0);
         }
         if r.is_none() && self.caras.len() < 60 {
-            if let Some((ruta, idx)) = buscar(if pref < 4 { "monospace" } else { "sans-serif" }, 80, false, Some(c)) {
+            let familia = if pref < 4 { "monospace" } else { "sans-serif" };
+            if let Some((ruta, idx)) = buscar(familia, familia, 80, false, Some(c)) {
                 let k = format!("{ruta}#{idx}");
                 let n = self.rutas.get(&k).copied().or_else(|| {
                     self.caras.push(Cara::abrir(&ruta, idx, 400.0)?);

@@ -19,13 +19,15 @@ unsafe extern "C" {
     fn FcPatternGetInteger(p: *mut c_void, o: *const c_char, n: c_int, i: *mut c_int) -> c_int;
 }
 
-/// Pregunta a fontconfig por una fuente; devuelve (ruta, índice).
-pub fn buscar(familia: &str, peso: i32, cursiva: bool, ch: Option<char>) -> Option<(String, usize)> {
+/// Pregunta a fontconfig por una fuente; devuelve (ruta, índice). Si no está instalada, una de `reserva`:
+/// sin ella, fontconfig da una cualquiera, y en la terminal las letras quedarían separadas.
+pub fn buscar(familia: &str, reserva: &str, peso: i32, cursiva: bool, ch: Option<char>) -> Option<(String, usize)> {
     unsafe {
         FcInit();
-        let fam = CString::new(familia).ok()?;
+        let (fam, res) = (CString::new(familia).ok()?, CString::new(reserva).ok()?);
         let p = FcPatternCreate();
         FcPatternAddString(p, c"family".as_ptr(), fam.as_ptr() as _);
+        FcPatternAddString(p, c"family".as_ptr(), res.as_ptr() as _);
         FcPatternAddInteger(p, c"weight".as_ptr(), peso);
         FcPatternAddInteger(p, c"slant".as_ptr(), if cursiva { 100 } else { 0 });
         if let Some(ch) = ch {
@@ -56,4 +58,14 @@ pub fn familias(fijas: bool) -> Vec<String> {
     let t = o.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     // Fuera las que no se pueden dibujar (Type 1) y las de emojis. En «Inter,Inter Medium», la familia es lo primero.
     t.lines().filter_map(|l| { let mut p = l.splitn(3, '|'); let (f, c, n) = (p.next()?, p.next()?, p.next()?); (matches!(f, "TrueType" | "CFF") && c != "True").then(|| n.split(',').next().unwrap_or(n).trim().replace('\\', "")) }).collect()
+}
+
+#[cfg(test)]
+mod pruebas {
+    #[test]
+    fn sin_la_letra_pedida_usa_la_reserva() {
+        let b = |f| super::buscar(f, "monospace", 80, false, None);
+        assert!(b("monospace").is_some());
+        assert_eq!(b("Letra Que Nadie Tiene"), b("monospace"));
+    }
 }

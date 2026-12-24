@@ -2,6 +2,12 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Arreglos
+
+- Linux: sin JetBrains Mono instalada, las letras de la terminal salían separadas. Ahora usa la de ancho fijo de tu sistema.
+
 ## [0.5.0] - 2026-12-23
 
 ### Novedades

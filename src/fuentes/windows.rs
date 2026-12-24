@@ -8,19 +8,19 @@ fn todas() -> &'static Database {
 }
 
 /// Devuelve (ruta, índice). Los pesos vienen en la escala de fontconfig.
-pub fn buscar(familia: &str, peso: i32, cursiva: bool, ch: Option<char>) -> Option<(String, usize)> {
+pub fn buscar(familia: &str, reserva: &str, peso: i32, cursiva: bool, ch: Option<char>) -> Option<(String, usize)> {
     let d = todas();
     let peso = Weight(match peso { ..=80 => 400, 81..=180 => 600, _ => 700 });
     // Si la que pides no está, las que Windows trae de fábrica.
-    let mono = familia == "monospace" || ["mono", "code", "consol"].iter().any(|x| familia.to_lowercase().contains(x));
-    let reserva: &[&str] = if mono { &["Cascadia Mono", "Consolas", "Courier New"] } else { &["Segoe UI Variable Text", "Segoe UI", "Arial"] };
+    let mono = reserva == "monospace" || ["mono", "code", "consol"].iter().any(|x| familia.to_lowercase().contains(x));
+    let fabrica: &[&str] = if mono { &["Cascadia Mono", "Consolas", "Courier New"] } else { &["Segoe UI Variable Text", "Segoe UI", "Arial"] };
     let raras: &[&str] = if ch.is_some() { &["Segoe UI Symbol", "Segoe UI", "Segoe Fluent Icons", "Cambria Math", "Microsoft YaHei", "Yu Gothic", "MS Gothic", "Malgun Gothic", "Nirmala UI", "Leelawadee UI", "Ebrima"] } else { &[] };
     let lugar = |id| {
         let c = d.face(id)?;
         match &c.source { Source::File(p) | Source::SharedFile(p, _) => Some((p.to_string_lossy().into_owned(), c.index as usize)), Source::Binary(_) => None }
     };
     let tiene = |id, ch: char| d.with_face_data(id, |b, i| swash::FontRef::from_index(b, i as usize).is_some_and(|f| f.charmap().map(ch) != 0)).unwrap_or(false);
-    for n in [familia].iter().chain(reserva).chain(raras) {
+    for n in [familia].iter().chain(fabrica).chain(raras) {
         let q = Query { families: &[Family::Name(n)], weight: peso, stretch: Stretch::Normal, style: if cursiva { Style::Italic } else { Style::Normal } };
         if let Some(r) = d.query(&q).filter(|id| ch.is_none_or(|c| tiene(*id, c))).and_then(lugar) { return Some(r); }
     }
