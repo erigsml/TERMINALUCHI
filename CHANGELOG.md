@@ -4,6 +4,10 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 
 ## Sin publicar
 
+### Novedades
+
+- Si Claude se queda parado esperando tu respuesta, arriba a la derecha queda un aviso naranja que late cada medio minuto hasta que le contestes. Al tocarlo vas a esa terminal.
+
 ### Cambios
 
 - El Baúl, más sobrio: iconos sueltos, sin cuadros de colores, y filas con borde. Pasa el ratón por una fila para copiar su clave sin abrirla.

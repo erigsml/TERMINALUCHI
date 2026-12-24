@@ -129,14 +129,31 @@ impl Caret {
 fn copia(b: &[u32], ancho: i32, r: Rect) -> Vec<u32> { (0..r.3).flat_map(|f| { let i = ((r.1 + f) * ancho + r.0) as usize; b[i..i + r.2 as usize].iter().copied() }).collect() }
 fn pega(b: &mut [u32], ancho: i32, r: Rect, d: &[u32]) { for (f, d) in d.chunks_exact(r.2 as usize).enumerate() { let i = ((r.1 + f as i32) * ancho + r.0) as usize; b[i..i + r.2 as usize].copy_from_slice(d); } }
 /// Anillo que gira, con lo que tiene debajo para poder moverlo sin redibujar nada más.
-struct Giro { r: Rect, x: f32, y: f32, fondo: u32, bajo: Vec<u32>, sobre: Vec<u32> }
+/// `late`: en vez del anillo, el punto de «te espera»: desde cuándo y de qué color.
+struct Giro { r: Rect, x: f32, y: f32, fondo: u32, late: Option<(u64, u32)>, bajo: Vec<u32>, sobre: Vec<u32> }
 impl Giro {
     fn poner(&self, l: &mut Lienzo, s: f32, tinta: u32, ms: u64) {
         pega(l.buf, l.w, self.r, &self.bajo);
         let v = l.recortar(self.r.0, self.r.1, self.r.2, self.r.3);
-        anillo(l, self.x, self.y, s, self.fondo, tinta, ms);
+        match self.late {
+            Some((desde, c)) => punto_que_late(l, self.x, self.y, s, self.fondo, c, latido(ms.saturating_sub(desde)).0),
+            None => anillo(l, self.x, self.y, s, self.fondo, tinta, ms),
+        }
         l.clip = v;
     }
+}
+/// Brillo del punto de «te espera» (0 a 1) y cuánto falta para el siguiente cambio: tres latidos suaves cada medio minuto y, entre medio, fijo.
+fn latido(ms: u64) -> (f32, u64) {
+    const CADA: u64 = 30_000;
+    const UNO: u64 = 1600;
+    const VECES: u64 = 3;
+    let f = ms % CADA;
+    if f >= UNO * VECES { return (1.0, CADA - f); }
+    (0.5 + 0.5 * (f as f32 / UNO as f32 * std::f32::consts::TAU).cos(), 33)
+}
+fn punto_que_late(l: &mut Lienzo, x: f32, y: f32, s: f32, fondo: u32, c: u32, a: f32) {
+    l.circulo(x, y, 6.0 * s, mezclar(fondo, c, (80.0 * a) as u32));
+    l.circulo(x, y, 3.3 * s, mezclar(fondo, c, (60.0 + 195.0 * a) as u32));
 }
 fn anillo(l: &mut Lienzo, x: f32, y: f32, s: f32, fondo: u32, tinta: u32, ms: u64) {
     const VUELTA: u64 = 960;
@@ -255,7 +272,8 @@ impl App {
                 w.danos.truncate(4);
                 let (alfa, prox) = g.caret.as_ref().filter(|_| self.cfg.respira && self.enfocada).map(|c| respiro(c.desde.elapsed().as_millis() as u64)).unwrap_or((255, None));
                 if let Some(c) = &g.caret { c.poner(&mut b, an, alfa); }
-                let giro = (!g.giros.is_empty()).then_some(if self.enfocada { 33 } else { 66 });
+                let lento = if self.enfocada { 33 } else { 66 };
+                let giro = g.giros.iter().map(|q| q.late.map_or(lento, |(d, _)| latido(g.ms.saturating_sub(d)).1.max(lento))).min();
                 self.respiro = prox.into_iter().chain(giro).min().map(|ms| Instant::now() + Duration::from_millis(ms));
                 #[cfg(feature = "pruebas")]
                 let t1 = Instant::now();
@@ -631,6 +649,45 @@ impl App {
         l.rect(b.0, b.1 - 1, b.2, 1, if en { t.acento } else { t.linea });
     }
 
+    /// Los agentes parados hasta que respondas, del que más lleva esperando al último.
+    fn esperando(&self) -> Vec<(u64, u32, u8)> {
+        let mut v: Vec<_> = self.paneles.iter().filter_map(|(id, p)| p.agente.as_ref().filter(|a| a.sit == Situacion::Espera).map(|a| (a.desde, *id, a.agente))).collect();
+        v.sort_unstable();
+        v
+    }
+    /// Aviso que insiste hasta que respondas; al tocarlo te lleva a esa terminal. Devuelve dónde terminan las pestañas.
+    fn pintar_espera(&self, l: &mut Lienzo, g: &mut Grafico, fin: i32, alto: i32) -> i32 {
+        let t = g.t;
+        let v = if self.cfg.avisos { self.esperando() } else { vec![] };
+        let Some(&(desde, _, a)) = v.first() else { return fin };
+        // Si ya estás en uno de ellos, toca el siguiente.
+        let ir = v[v.iter().position(|x| x.1 == self.foco()).map_or(0, |i| (i + 1) % v.len())].1;
+        let nombre = AGENTES[a as usize].nombre;
+        let s = match v.len() {
+            // En una ventana angosta mandan las pestañas.
+            n if l.w < g.p(700.0) => if n > 1 { n.to_string() } else { String::new() },
+            1 => format!("{} te espera", nombre.split(' ').next().unwrap_or(nombre)),
+            n => format!("{n} te esperan"),
+        };
+        let h = g.p(24.0);
+        let w = g.p(24.0) + if s.is_empty() { 0 } else { g.ancho(&s, 11.5) as i32 + g.p(9.0) };
+        let r = (fin - w, (alto - h) / 2, w, h);
+        let fondo = mezclar(t.fondo, t.ambar, if g.zona(r, Accion::IrPanel(ir)) { 70 } else { 40 });
+        l.redondo(r.0, r.1, r.2, r.3, h as f32 / 2.0, fondo, 255);
+        g.txt(l, &s, (r.0 + g.p(23.0)) as f32, alto as f32 / 2.0 + 4.0 * g.s, 11.5, t.ambar);
+        // La flechita junto al «+» se sale un poco de lo que reservan las pestañas.
+        let libre = r.0 - g.p(22.0);
+        let (x, y) = ((r.0 + g.p(12.0)) as f32, alto as f32 / 2.0);
+        let k = 6.0 * g.s + 1.5;
+        let z = ((x - k) as i32, (y - k) as i32, (2.0 * k) as i32 + 1, (2.0 * k) as i32 + 1);
+        if !self.cfg.respira { punto_que_late(l, x, y, g.s, fondo, t.ambar, 1.0); return libre; }
+        let bajo = copia(l.buf, l.w, z);
+        punto_que_late(l, x, y, g.s, fondo, t.ambar, latido(g.ms.saturating_sub(desde)).0);
+        let sobre = copia(l.buf, l.w, z);
+        g.giros.push(Giro { r: z, x, y, fondo, late: Some((desde, t.ambar)), bajo, sobre });
+        libre
+    }
+
     // ── Pestañas ──────────────────────────────────────────────────────────────
     fn pintar_pestanas(&mut self, l: &mut Lienzo, g: &mut Grafico, bx: i32, alto: i32) {
         let t = g.t;
@@ -659,7 +716,7 @@ impl App {
         g.boton(l, Icono::Ajustes, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Ajustes)), Accion::VerAjustes);
         x -= lado + g.p(2.0);
         g.boton(l, Icono::Pulso, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Uso)), Accion::Uso);
-        let fin = x - g.p(8.0);
+        let fin = self.pintar_espera(l, g, x - g.p(8.0), alto);
         let mut x = bx;
         g.boton(l, Icono::Barra, (x + g.p(8.0), ty, lado, lado), 16.0, false, Accion::AlternarBarra);
         x += lado + g.p(16.0);
@@ -1559,7 +1616,7 @@ fn punto_estado(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32, s: Situacion, f
         let bajo = copia(l.buf, l.w, r);
         anillo(l, x, y, g.s, fondo, g.t.texto, g.ms);
         let sobre = copia(l.buf, l.w, r);
-        g.giros.push(Giro { r, x, y, fondo, bajo, sobre });
+        g.giros.push(Giro { r, x, y, fondo, late: None, bajo, sobre });
     } else { l.circulo(x, y, 3.0 * g.s, if s == Situacion::Espera { g.t.ambar } else { g.t.verde }); }
 }
 fn titulo(l: &mut Lienzo, g: &mut Grafico, a: &str, b: &str, x: i32, y: i32, w: i32, k: f32) {
@@ -1585,4 +1642,17 @@ fn guardar_png(ruta: &str, b: &[u32], w: u32, h: u32) {
     let mut e = png::Encoder::new(std::fs::File::create(ruta).unwrap(), w, h);
     e.set_color(png::ColorType::Rgb);
     e.write_header().unwrap().write_image_data(&d).unwrap();
+}
+
+#[cfg(test)]
+mod pruebas_latido {
+    #[test]
+    fn late_y_descansa() {
+        use super::latido;
+        assert_eq!(latido(0), (1.0, 33));
+        assert!(latido(800).0 < 0.01);
+        // Entre latidos no se repinta nada hasta el siguiente.
+        assert_eq!(latido(4800), (1.0, 25_200));
+        assert_eq!(latido(30_000), latido(0));
+    }
 }
