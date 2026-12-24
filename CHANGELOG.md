@@ -2,6 +2,12 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Cambios
+
+- El Baúl, más sobrio: iconos sueltos, sin cuadros de colores, y filas con borde. Pasa el ratón por una fila para copiar su clave sin abrirla.
+
 ## [0.6.0] - 2026-12-24
 
 ### Novedades

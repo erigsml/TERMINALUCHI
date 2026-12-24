@@ -19,24 +19,42 @@ fn emblema(l: &mut Lienzo, g: &mut Grafico, cx: i32, cy: i32, lado: i32, abierto
     let (i, k) = if abierto { (Icono::Visto, k * 0.56) } else { (Icono::Cerradura, k) };
     g.icono(l, i, x, y, k, contraste(c));
 }
-/// Cuadrito de una ficha: la inicial de la cuenta o una llave.
-fn retrato(l: &mut Lienzo, g: &mut Grafico, x: i32, y: i32, lado: i32, f: &Ficha) {
+/// Los iconos casi blancos no se verían en un tema claro.
+fn tinte(t: &crate::tema::Tema, c: u32) -> u32 { if contraste(t.fondo) == contraste(c) && contraste(t.fondo) == contraste(0xffffff) { t.texto } else { c } }
+/// Marcas que ya traemos dibujadas: sus sitios y cómo empieza su variable. No se pide ningún logo por internet: contaría qué cuentas tienes.
+const MARCAS: &[(Icono, &[&str], &str)] = &[
+    (Icono::Claude, &["claude.ai", "claude.com", "anthropic.com"], "ANTHROPIC_"),
+    (Icono::Codex, &["openai.com", "chatgpt.com"], "OPENAI_"),
+    (Icono::Gemini, &["gemini.google.com"], "GEMINI_"),
+    (Icono::Grok, &["x.ai", "grok.com"], "XAI_"),
+    (Icono::Cursor, &["cursor.com"], "CURSOR_"),
+];
+fn marca(tipo: Tipo, lugar: &str) -> Option<Icono> {
+    let sitio = lugar.split_once("://").map_or(lugar, |x| x.1).split(['/', ':']).next().unwrap_or_default().to_lowercase();
+    MARCAS.iter().find(|(_, d, v)| match tipo {
+        Tipo::Llave => lugar.starts_with(v),
+        Tipo::Cuenta => d.iter().any(|d| sitio.strip_suffix(d).is_some_and(|r| r.is_empty() || r.ends_with('.'))),
+    }).map(|m| m.0)
+}
+/// Icono de una ficha, suelto: el logo si lo conocemos; si no, un mundo o una llave.
+fn retrato(l: &mut Lienzo, g: &mut Grafico, cx: i32, cy: i32, lado: f32, f: &Ficha) {
     let t = g.t;
-    let c = if f.tipo == Tipo::Llave { t.ambar } else { t.base[1 + f.nombre.bytes().fold(0usize, |a, b| a * 31 + b as usize) % 6] };
-    let llave = f.tipo == Tipo::Llave;
-    l.redondo(x, y, lado, lado, lado as f32 * 0.28, if llave { c } else { mezclar(t.fondo, c, 62) }, 255);
-    if llave { g.icono(l, Icono::LlaveLlena, (x + lado / 2) as f32, (y + lado / 2) as f32, lado as f32 * 0.64 / g.s, contraste(c)); return; }
-    let s: String = f.nombre.chars().next().into_iter().flat_map(char::to_uppercase).collect();
-    let tam = lado as f32 * 0.46 / g.s;
-    let b = medio(g, y + lado / 2, tam) as i32;
-    centro(l, g, &s, x + lado / 2, b, tam, mezclar(c, t.texto, 70), true);
+    let (i, c) = match marca(f.tipo, &f.lugar) {
+        Some(i) => (i, tinte(&t, AGENTES.iter().find(|a| a.icono == i).map_or(t.texto, |a| a.color))),
+        None => (if f.tipo == Tipo::Llave { Icono::Llave } else { Icono::Mundo }, t.tenue),
+    };
+    g.icono(l, i, cx as f32, cy as f32, lado, c);
+}
+/// Icono de un agente, suelto.
+fn suelto(l: &mut Lienzo, g: &mut Grafico, cx: i32, cy: i32, a: u8) {
+    let (t, a) = (g.t, &AGENTES[a as usize]);
+    g.icono(l, a.icono, cx as f32, cy as f32, 20.0, tinte(&t, a.color));
 }
 /// Icono de un agente en su redondel.
 fn chapa(l: &mut Lienzo, g: &mut Grafico, cx: i32, cy: i32, d: i32, a: u8, viva: bool, borde: u32) {
     let (t, a) = (g.t, &AGENTES[a as usize]);
     let r = d as f32 / 2.0;
-    // Los iconos casi blancos no se verían en un tema claro.
-    let color = if contraste(t.fondo) == contraste(a.color) && contraste(t.fondo) == contraste(0xffffff) { t.texto } else { a.color };
+    let color = tinte(&t, a.color);
     l.circulo(cx as f32, cy as f32, r + 2.0 * g.s, borde);
     l.circulo(cx as f32, cy as f32, r, mezclar(t.fondo, color, if viva { 58 } else { 26 }));
     g.icono(l, a.icono, cx as f32, cy as f32, d as f32 * 0.52 / g.s, if viva { color } else { mezclar(t.fondo, color, 120) });
@@ -218,15 +236,15 @@ impl App {
         let m = g.p(10.0);
         let cy = r.1 + g.p(36.0);
         if ancha {
-            emblema(l, g, r.0 + g.p(32.0), cy, g.p(32.0), true, t.verde);
-            g.txt_b(l, "Baúl", (r.0 + g.p(60.0)) as f32, (cy - g.p(1.0)) as f32, 15.0, t.texto);
-            g.txt(l, "Abierto · cifrado", (r.0 + g.p(60.0)) as f32, (cy + g.p(14.0)) as f32, 11.0, t.verde);
-        } else { emblema(l, g, r.0 + r.2 / 2, cy, g.p(30.0), true, t.verde); }
+            emblema(l, g, r.0 + g.p(28.0), cy, g.p(28.0), true, t.verde);
+            g.txt_b(l, "Baúl", (r.0 + g.p(52.0)) as f32, (cy - g.p(1.0)) as f32, 15.0, t.texto);
+            g.txt(l, "Abierto · cifrado", (r.0 + g.p(52.0)) as f32, (cy + g.p(14.0)) as f32, 11.0, t.verde);
+        } else { emblema(l, g, r.0 + r.2 / 2, cy, g.p(28.0), true, t.verde); }
         let hf = g.p(34.0);
         let fila = |l: &mut Lienzo, g: &mut Grafico, y: i32, i: Icono, s: &str, n: Option<usize>, act: bool, a: Toca| {
             let z = (r.0 + m, y, r.2 - 2 * m, hf);
             let en = g.zona(z, Accion::Baul(a));
-            if act || en { l.redondo(z.0, z.1, z.2, z.3, 8.0 * g.s, if act { mezclar(t.fondo, t.acento, 52) } else { t.sobre }, 255); }
+            if act || en { l.redondo(z.0, z.1, z.2, z.3, 8.0 * g.s, if act { t.activo } else { t.sobre }, 255); }
             let c = if act { t.acento } else if en { t.texto } else { t.tenue };
             let cy = y + hf / 2;
             if !ancha { g.icono(l, i, (r.0 + r.2 / 2) as f32, cy as f32, 15.0, c); return; }
@@ -294,26 +312,32 @@ impl App {
         if ancha || elegida.is_none() {
             let ty = r.1 + g.p(33.0);
             let tit = match b.filtro { None => "Todo", Some(Tipo::Cuenta) => "Cuentas", Some(Tipo::Llave) => "API keys" };
-            g.txt_b(l, tit, (r.0 + m) as f32, medio(g, ty, 16.0), 16.0, t.texto);
+            let by = medio(g, ty, 16.0);
+            let x = g.txt_b(l, tit, (r.0 + m) as f32, by, 16.0, t.texto);
+            g.txt(l, &lista.len().to_string(), x + 8.0 * g.s, by, 12.5, t.apagado);
             let fin = r.0 + wl - m - if ancha { 0 } else { g.p(30.0) };
             boton(l, g, fin, ty - g.p(15.0), g.p(30.0), true, "Nueva", Some(Icono::Mas), Tono::Fuerte, Toca::Nueva(b.filtro.unwrap_or(Tipo::Cuenta)));
             let mut cy = r.1 + g.p(62.0);
             if let Some(v) = b.campos.first() { campo(l, g, (r.0 + m, cy, wl - 2 * m, g.p(36.0)), v, "Buscar", false, false, b.foco == 0, 0, Some(Icono::Buscar)); }
             cy += g.p(48.0);
-            let hf = g.p(54.0);
+            let hf = g.p(56.0);
             let caben = ((r.1 + r.3 - cy - g.p(8.0)) / hf).max(1);
             b.desliza = b.desliza.min((lista.len() as i32 - caben).max(0));
             for (n, i) in lista.iter().skip(b.desliza as usize).take(caben as usize).enumerate() {
                 let f = &bov.fichas[*i];
-                let z = (r.0 + g.p(8.0), cy + n as i32 * hf, wl - g.p(16.0), hf - g.p(3.0));
+                let z = (r.0 + m, cy + n as i32 * hf, wl - 2 * m, hf - g.p(6.0));
                 let (en, act) = (g.zona(z, Accion::Baul(Toca::Elegir(*i))), ancha && elegida == Some(*i));
-                if en || act { l.redondo(z.0, z.1, z.2, z.3, 9.0 * g.s, if act { t.activo } else { t.sobre }, 255); }
-                if act { l.redondo(z.0, z.1 + g.p(14.0), g.p(3.0), z.3 - g.p(28.0), 1.5 * g.s, t.acento, 255); }
-                let lado = g.p(34.0);
-                retrato(l, g, z.0 + g.p(10.0), z.1 + (z.3 - lado) / 2, lado, f);
-                let (tx, max, oy) = ((z.0 + g.p(54.0)) as f32, (z.2 - g.p(64.0)) as f32, z.1 + z.3 / 2);
+                l.redondo(z.0, z.1, z.2, z.3, 8.0 * g.s, if act { t.activo } else if en { t.sobre } else { mezclar(t.fondo, t.texto, 10) }, 255);
+                l.borde(z.0, z.1, z.2, z.3, 8.0 * g.s, if act { t.acento } else { t.linea }, 255);
+                let oy = z.1 + z.3 / 2;
+                retrato(l, g, z.0 + g.p(22.0), oy, 20.0, f);
+                let k = g.p(28.0);
+                let tx = (z.0 + g.p(44.0)) as f32;
+                let max = (z.2 - g.p(54.0) - if en { k } else { 0 }) as f32;
                 g.fuentes.texto_max(l, UI_B, 13.0 * g.s, &f.nombre, tx, (oy - g.p(3.0)) as f32, max, t.texto);
-                g.txt_max(l, &f.lugar, tx, (oy + g.p(14.0)) as f32, 11.5, max, t.tenue);
+                g.txt_max(l, if f.usuario.is_empty() { &f.lugar } else { &f.usuario }, tx, (oy + g.p(14.0)) as f32, 11.5, max, t.tenue);
+                // Con el ratón encima, copiar sin tener que abrirla.
+                if en { g.boton(l, Icono::Copiar, (z.0 + z.2 - k - g.p(8.0), oy - k / 2, k, k), 14.0, false, Accion::Baul(Toca::Secreto(*i))); }
             }
             if lista.is_empty() { let s = if b.campos.first().is_some_and(|c| !c.is_empty()) { "Nada coincide" } else { "Aquí todavía no hay nada" }; centro(l, g, s, r.0 + wl / 2, cy + g.p(30.0), 12.5, t.apagado, false); }
         }
@@ -326,11 +350,11 @@ impl App {
         let (ix, iw) = (d.0 + m, d.2 - 2 * m);
         let mut cy = d.1 + g.p(26.0);
         if !ancha { boton(l, g, ix, cy, g.p(28.0), false, "Volver", Some(Icono::Volver), Tono::Suave, Toca::Volver); cy += g.p(36.0); }
-        let lado = g.p(54.0);
-        retrato(l, g, ix, cy, lado, f);
-        let tx = ix + lado + g.p(14.0);
-        g.fuentes.texto_max(l, UI_B, 18.0 * g.s, &f.nombre, tx as f32, (cy + g.p(25.0)) as f32, (ix + iw - tx - g.p(24.0)) as f32, t.texto);
-        g.txt(l, if f.tipo == Tipo::Cuenta { "Cuenta de un sitio web" } else { "API key" }, tx as f32, (cy + g.p(44.0)) as f32, 12.0, t.tenue);
+        let lado = g.p(40.0);
+        retrato(l, g, ix + g.p(16.0), cy + lado / 2, 32.0, f);
+        let tx = ix + g.p(46.0);
+        g.fuentes.texto_max(l, UI_B, 18.0 * g.s, &f.nombre, tx as f32, (cy + g.p(17.0)) as f32, (ix + iw - tx - g.p(24.0)) as f32, t.texto);
+        g.txt(l, if f.tipo == Tipo::Cuenta { "Cuenta de un sitio web" } else { "API key" }, tx as f32, (cy + g.p(36.0)) as f32, 12.0, t.tenue);
         cy += lado + g.p(20.0);
         let filas: Vec<(&str, &str, bool, Toca)> = match f.tipo {
             Tipo::Cuenta => vec![("Sitio", &f.lugar, false, Toca::Lugar(i)), ("Usuario", &f.usuario, false, Toca::Usuario(i)), ("Contraseña", &f.secreto, true, Toca::Secreto(i))],
@@ -359,9 +383,9 @@ impl App {
             l.borde(ix, cy, iw, hu, 10.0 * g.s, t.linea, 255);
             let oy = cy + hu / 2;
             let ag = ult.and_then(|e| de_agente(&e.quien));
-            if let Some(a) = ag { chapa(l, g, ix + g.p(29.0), oy, g.p(30.0), a, true, mezclar(t.fondo, t.texto, 8)); } else { g.icono(l, Icono::Pulso, (ix + g.p(29.0)) as f32, oy as f32, 17.0, t.apagado); }
+            if let Some(a) = ag { suelto(l, g, ix + g.p(26.0), oy, a); } else { g.icono(l, Icono::Pulso, (ix + g.p(26.0)) as f32, oy as f32, 17.0, t.apagado); }
             let (s, q) = match ult { Some(e) => (format!("{} la usó", ag.map_or("Un comando", |a| AGENTES[a as usize].nombre)), e.cuando.clone()), None => ("Ningún agente la ha usado".into(), "Siempre te pedirán permiso".to_string()) };
-            let (tx, max) = ((ix + g.p(54.0)) as f32, (iw - g.p(66.0)) as f32);
+            let (tx, max) = ((ix + g.p(48.0)) as f32, (iw - g.p(60.0)) as f32);
             g.txt_max(l, &s, tx, (oy - g.p(3.0)) as f32, 12.5, max, t.texto);
             g.txt_max(l, &q, tx, (oy + g.p(14.0)) as f32, 11.0, max, t.tenue);
             cy += hu + g.p(14.0);
@@ -503,12 +527,12 @@ impl App {
             if n > 0 { l.rect(r.0 + m, y, r.2 - 2 * m, 1, t.linea); }
             let oy = y + hf / 2;
             let ag = de_agente(&e.quien);
-            if let Some(a) = ag { chapa(l, g, r.0 + m + g.p(16.0), oy, g.p(32.0), a, true, mezclar(t.fondo, t.texto, 18)); } else { g.icono(l, Icono::Terminal, (r.0 + m + g.p(16.0)) as f32, oy as f32, 16.0, t.tenue); }
+            if let Some(a) = ag { suelto(l, g, r.0 + m + g.p(12.0), oy, a); } else { g.icono(l, Icono::Terminal, (r.0 + m + g.p(12.0)) as f32, oy as f32, 16.0, t.tenue); }
             let (s, c) = frase(&e.que, &t);
             let fin = (r.0 + r.2 - m) as f32;
             let a1 = g.der(l, s, fin, (oy - g.p(3.0)) as f32, 12.0, c);
             let a2 = g.der(l, &e.cuando, fin, (oy + g.p(14.0)) as f32, 11.0, t.apagado);
-            let tx = (r.0 + m + g.p(44.0)) as f32;
+            let tx = (r.0 + m + g.p(36.0)) as f32;
             let max = fin - a1.max(a2) - 14.0 * g.s - tx;
             g.fuentes.texto_max(l, UI_B, 13.0 * g.s, &format!("{} · {}", ag.map_or("Un comando", |a| AGENTES[a as usize].nombre), e.nombre), tx, (oy - g.p(3.0)) as f32, max, t.texto);
             g.txt_max(l, &e.detalle, tx, (oy + g.p(14.0)) as f32, 11.0, max, t.tenue);
@@ -518,6 +542,11 @@ impl App {
 
 #[cfg(test)]
 mod pruebas {
+    #[test]
+    fn logos_de_su_sitio() {
+        use super::{Icono, Tipo::*, marca};
+        for (t, s, i) in [(Cuenta, "https://platform.openai.com/login", Some(Icono::Codex)), (Cuenta, "Claude.ai", Some(Icono::Claude)), (Cuenta, "openai.com.malo.net", None), (Cuenta, "noopenai.com", None), (Llave, "OPENAI_API_KEY", Some(Icono::Codex)), (Llave, "GROQ_API_KEY", None)] { assert_eq!(marca(t, s), i, "{s}"); }
+    }
     #[test]
     fn mide_la_clave() {
         for (s, n) in [("", 0), ("corta", 1), ("aaaaaaaaaaaaaaaaaaaaaaaa", 1), ("abcdefghij", 2), ("caballo azul 7", 3), ("tres tristes tigres comen", 4)] { assert_eq!(super::fuerza(s), n, "{s}"); }
