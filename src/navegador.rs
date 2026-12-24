@@ -331,7 +331,8 @@ impl Sesion {
         if codigo != 0 { r += &format!("\n[terminó con código {codigo}]"); }
         Ok(r)
     }
-    fn recordar(&mut self, s: &Secreto) { if !self.usadas.contains(s) { self.usadas.push(s.clone()); } }
+    /// La clave usada se conserva para taparla en las respuestas, también con el Baúl cerrado: la memoria sigue protegida.
+    fn recordar(&mut self, s: &Secreto) { crate::sistema::reservado_siempre(); if !self.usadas.contains(s) { self.usadas.push(s.clone()); } }
 
     fn entrar(&mut self, nombre: String, url: String, id: &Value) -> Result<String, String> {
         if nombre.len() > 80 || crate::boveda::nombre_corto(&nombre) != nombre { return Err("Ese nombre no es válido. Mira los que hay con baul_lista".into()); }
@@ -391,11 +392,20 @@ pub fn mismo_sitio(a: &str, b: &str) -> bool {
     n(a) == n(b)
 }
 
+/// Las direcciones exactas donde se puede escribir la contraseña de un sitio.
+fn origenes(sitio: &str) -> Vec<String> {
+    let b = sitio.strip_prefix("www.").unwrap_or(sitio).trim_end_matches(":443");
+    let mut v = vec![format!("https://{b}"), format!("https://www.{b}")];
+    if local(b) { v.push(format!("http://{b}")); }
+    v
+}
+
 /// Escribe y envía. Comprueba el sitio en el mismo paso en que escribe: entre los dos, la página no puede cambiar.
-const LLENAR: &str = r#"async (usuario, clave, sitio) => {
-  const n = s => s.replace(/^www\./, ''), d = o => JSON.stringify(o), h = location.host;
-  const seguro = () => n(location.host) === n(sitio) && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)(:|$)/.test(location.host));
-  if (!seguro()) return d({que: 'otro', sitio: location.protocol + '//' + h});
+/// La comprobación solo compara con `===`: una página tramposa puede cambiar `replace` o `test`, pero no `location.origin`.
+const LLENAR: &str = r#"async (usuario, clave, valen) => {
+  const d = o => JSON.stringify(o);
+  const seguro = () => { for (let i = 0; i < valen.length; i++) if (valen[i] === location.origin) return true; return false; };
+  if (!seguro()) return d({que: 'otro', sitio: location.origin});
   const ve = e => { if (e.disabled) return false; const c = getComputedStyle(e), b = e.getBoundingClientRect(); return c.display !== 'none' && c.visibility !== 'hidden' && b.width > 0 && b.height > 0; };
   const v = [...document.querySelectorAll('input')].filter(ve);
   const claves = v.filter(e => e.type === 'password');
@@ -412,10 +422,11 @@ const LLENAR: &str = r#"async (usuario, clave, sitio) => {
     for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, {bubbles: true}));
   };
   if (U) pone(U, usuario);
+  if (!seguro()) return d({que: 'otro', sitio: location.origin});
   if (P) pone(P, clave);
   // Muchos sitios encienden el botón un momento después de escribir.
   await new Promise(r => setTimeout(r, 250));
-  if (!seguro()) return d({que: 'otro', sitio: location.host});
+  if (!seguro()) return d({que: 'otro', sitio: location.origin});
   const E = P || U, dice = b => /entrar|iniciar|acceder|ingresar|continuar|siguiente|seguir|log ?in|sign ?in|next|continue/i.test(b.innerText || b.value || '');
   const de = r => { const b = [...r.querySelectorAll('button, input[type=submit]')].filter(b => ve(b) && b.type !== 'reset'); return b.find(b => b.type === 'submit' && dice(b)) || b.find(dice) || b.find(b => b.type === 'submit'); };
   let B = E.form && de(E.form);
@@ -432,7 +443,9 @@ const MIRAR: &str = r#"(() => {
 /// `None` si se interrumpió: entonces hay que tirar el navegador.
 fn entrar(n: &mut Nav, sitio: &str, url: &str, usuario: &str, clave: &str, sigue: &dyn Fn() -> bool) -> Option<Result<String, String>> {
     let lee = |r: Result<String, String>| r.ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
-    // Recién abierta: lo que el agente hubiera metido en la página anterior ya no existe.
+    // Recién abierta: lo que el agente hubiera metido en la página anterior ya no existe. Se pasa por una en blanco
+    // porque, si solo cambia lo que va tras el «#», un navegador puede no recargar.
+    if n.llamar("browser_navigate", json!({"url": "about:blank"}), sigue)?.is_err() { return None; }
     if let Err(e) = n.llamar("browser_navigate", json!({"url": url}), sigue)? { return Some(Err(format!("No se pudo abrir la página: {e}"))); }
     let mut fin = Err("La página tardó demasiado en responder. Mira con browser_snapshot en qué quedó".to_string());
     let mut ultima = Value::Null;
@@ -440,7 +453,7 @@ fn entrar(n: &mut Nav, sitio: &str, url: &str, usuario: &str, clave: &str, sigue
         // Si la página se dibuja sola, los campos pueden tardar un poco.
         let mut r = Value::Null;
         for _ in 0..12 {
-            let e = Zeroizing::new(format!("({LLENAR})({}, {}, {})", json!(usuario), json!(clave), json!(sitio)));
+            let e = Zeroizing::new(format!("({LLENAR})({}, {}, {})", json!(usuario), json!(clave), json!(origenes(sitio))));
             r = lee(n.llamar("browser_evaluate", json!({"expression": *e, "timeoutMs": 8000}), sigue)?);
             if r["que"] != json!("nada") { break; }
             std::thread::sleep(Duration::from_millis(300));
@@ -490,6 +503,11 @@ mod pruebas {
         for u in ["http://lata.com", "lata.com", "https://lata.com@malo.com/", "https://malo.com\\@lata.com", "javascript:alert(1)//lata.com", "https://lata.com /", "file:///etc/passwd", "http://localhost.malo.com"] { assert!(sitio_seguro(u).is_err(), "{u}"); }
         assert!(mismo_sitio("www.lata.com", "lata.com") && mismo_sitio("lata.com:443", "lata.com"));
         for b in ["lata.com.malo.com", "malo-lata.com", "api.lata.com", "lata.com:8080", "wwwlata.com"] { assert!(!mismo_sitio("lata.com", b), "{b}"); }
+    }
+    #[test]
+    fn origenes_exactos() {
+        assert_eq!(origenes("www.lata.com:443"), ["https://lata.com", "https://www.lata.com"]);
+        assert!(origenes("localhost:3000").contains(&"http://localhost:3000".to_string()));
     }
     #[test]
     fn tapa_la_clave_en_las_respuestas() {

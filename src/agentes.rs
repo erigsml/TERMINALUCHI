@@ -25,7 +25,7 @@ pub const AGENTES: &[Agente] = &[
     Agente { nombre: "opencode", bins: &["opencode"], icono: Icono::OpenCode, color: 0xe8e8ea, retomar: None },
 ];
 
-/// Agentes instalados en este equipo (se busca una vez en el PATH y en las rutas habituales).
+/// Agentes instalados en este equipo (se buscan en el PATH y en las rutas habituales).
 pub fn instalados() -> Vec<u8> {
     let h = crate::config::home();
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();

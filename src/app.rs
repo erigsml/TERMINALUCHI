@@ -774,6 +774,8 @@ impl App {
                 }
             }
         }
+        // Uno que se instaló con la ventana abierta.
+        if self.paneles.values().filter_map(|p| p.agente.as_ref()).any(|v| !self.instalados.contains(&v.agente)) { self.instalados = agentes::instalados(); }
         for (id, a, nombre, proy, ses, sit) in avisos {
             let x = avisos::ultimo_mensaje(a, ses.as_deref());
             self.avisar(id, Some(a), nombre, proy, x, if sit == Situacion::Espera { Tipo::Espera } else { Tipo::Termino });
@@ -2179,7 +2181,7 @@ impl ApplicationHandler<Aviso> for App {
                 self.enfocada = f;
                 // Al volver de una suspensión, el reloj del programa no se enteró del rato que pasó.
                 self.vigilar_baul();
-                if f { self.mirar_sistema(); self.puertos_en(300); if !self.repo.0.as_os_str().is_empty() { self.mirar_repo(self.repo.0.clone()); } self.notas.de_vuelta(); self.mirar_externos(); self.al_enfocar(); }
+                if f { self.instalados = agentes::instalados(); self.mirar_sistema(); self.puertos_en(300); if !self.repo.0.as_os_str().is_empty() { self.mirar_repo(self.repo.0.clone()); } self.notas.de_vuelta(); self.mirar_externos(); self.al_enfocar(); }
                 if let Some(t) = self.panel().and_then(|p| p.viva.as_ref()) { if t.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) { t.escribir(if f { b"\x1b[I" } else { b"\x1b[O" }); } }
                 self.repintar();
             }

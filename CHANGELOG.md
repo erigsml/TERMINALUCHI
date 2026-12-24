@@ -14,6 +14,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 ### Arreglos
 
 - Un menú abierto sobre la terminal ya no parpadea ni queda tapado a trozos.
+- Un agente recién instalado aparece en «Nueva sesión» sin reiniciar Terminaluchi.
 - Las etiquetas de carpeta y rama ya no quedan pegadas a la línea de arriba ni a lo que escribes.
 
 ## [0.5.1] - 2026-12-23

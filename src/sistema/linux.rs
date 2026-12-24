@@ -18,7 +18,13 @@ pub fn soltar_memoria() { unsafe { libc::malloc_trim(0); } }
 pub fn datos_locales() -> Option<std::path::PathBuf> { None }
 pub fn sin_prisa() { unsafe { libc::nice(10); } }
 /// Con el Baúl abierto, ningún otro programa tuyo puede leer la memoria de Terminaluchi ni quedan volcados si falla.
-pub fn reservado(si: bool) { unsafe { libc::prctl(libc::PR_SET_DUMPABLE, if si { 0 } else { 1 }, 0, 0, 0); } }
+pub fn reservado(si: bool) {
+    let si = si || RESERVA_FIJA.load(std::sync::atomic::Ordering::SeqCst);
+    unsafe { libc::prctl(libc::PR_SET_DUMPABLE, if si { 0 } else { 1 }, 0, 0, 0); }
+}
+static RESERVA_FIJA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Como `reservado(true)`, pero ya no se quita aunque el Baúl se cierre.
+pub fn reservado_siempre() { RESERVA_FIJA.store(true, std::sync::atomic::Ordering::SeqCst); reservado(true); }
 pub fn bytes_al_azar(b: &mut [u8]) -> std::io::Result<()> { std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, b) }
 
 pub fn orden(programa: &str) -> Command { Command::new(programa) }
@@ -127,4 +133,15 @@ pub fn escuchas() -> Vec<Escucha> {
         }
     }
     v.into_iter().map(|(i, puerto, red)| Escucha { pid: dueno.get(&i).copied().unwrap_or(0), puerto, red }).collect()
+}
+
+#[cfg(test)]
+mod pruebas {
+    #[test]
+    fn la_memoria_sigue_protegida() {
+        let hay = || unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) };
+        super::reservado_siempre();
+        super::reservado(false);
+        assert_eq!(hay(), 0);
+    }
 }
