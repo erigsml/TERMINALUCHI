@@ -7,11 +7,14 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 ### Novedades
 
 - El Baúl: guarda tus cuentas y API keys cifradas en tu equipo, detrás de una clave maestra. Botón «Baúl» abajo o `Ctrl+Mayús+A`. Se cierra solo tras 10 minutos sin usarlo; el tiempo se cambia en Ajustes.
-- En Linux, tus agentes pueden usar las API keys del Baúl sin verlas: `terminaluchi baul usar NOMBRE -- comando`. Una tarjeta te muestra quién la pide y la orden completa, y tú decides: una vez, 15 minutos o no. Queda anotado en el registro.
+- En Linux, tus agentes pueden usar lo que guardas en el Baúl: pulsa «Conectar agentes», elige Claude Code, Antigravity, Codex o Gemini, y pídeselo con tus palabras. Una tarjeta te muestra quién lo pide y qué va a hacer, y tú decides: una vez, 15 minutos o no. Queda anotado en el registro.
+  - Cuentas: inicia sesión en el sitio guardado, y solo en ese, con el navegador [Obscura](https://github.com/h4ckf0r0day/obscura). La contraseña no pasa por el agente.
+  - API keys: ejecuta un comando con la llave y la tapa en la salida. Los demás agentes pueden hacerlo con `terminaluchi baul usar NOMBRE -- comando`.
 
 ### Arreglos
 
 - Un menú abierto sobre la terminal ya no parpadea ni queda tapado a trozos.
+- Las etiquetas de carpeta y rama ya no quedan pegadas a la línea de arriba ni a lo que escribes.
 
 ## [0.5.1] - 2026-12-23
 

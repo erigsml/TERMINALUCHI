@@ -8,7 +8,7 @@ pub enum Icono {
     Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode,
     Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso,
     Historial, Derecha, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
-    Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Ojo, OjoTapado,
+    Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Escudo, EscudoMitad, Cerradura, LlaveLlena, Ojo, OjoTapado,
 }
 use Icono::*;
 
@@ -55,6 +55,10 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         Linux => ("M12 2.5L20.5 7.3V16.7L12 21.5L3.5 16.7V7.3ZM3.5 7.3L12 12L20.5 7.3M12 12V21.5", false),
         Candado => ("M7 10.5H17A2 2 0 0 1 19 12.5V18.5A2 2 0 0 1 17 20.5H7A2 2 0 0 1 5 18.5V12.5A2 2 0 0 1 7 10.5ZM8 10.5V7.5A4 4 0 0 1 16 7.5V10.5M12 14.5V16.5", false),
         Abierto => ("M7 10.5H17A2 2 0 0 1 19 12.5V18.5A2 2 0 0 1 17 20.5H7A2 2 0 0 1 5 18.5V12.5A2 2 0 0 1 7 10.5ZM8 10.5V7A4 4 0 0 1 15.5 5M12 14.5V16.5", false),
+        Escudo => ("M12 1.2Q12.5 1.2 13 1.4L19.8 3.8Q21 4.2 21 5.5V11.5C21 17 17.3 20.8 12 22.8C6.7 20.8 3 17 3 11.5V5.5Q3 4.2 4.2 3.8L11 1.4Q11.5 1.2 12 1.2Z", true),
+        EscudoMitad => ("M12 1.2Q12.5 1.2 13 1.4L19.8 3.8Q21 4.2 21 5.5V11.5C21 17 17.3 20.8 12 22.8Z", true),
+        Cerradura => ("M12 6.6A2.7 2.7 0 0 1 13.4 11.6L14.3 15.6Q14.4 16.4 13.6 16.4H10.4Q9.6 16.4 9.7 15.6L10.6 11.6A2.7 2.7 0 0 1 12 6.6Z", true),
+        LlaveLlena => ("M7.5 6.5A5.5 5.5 0 0 1 12.6 10H21Q22 10 22 11V15Q22 16 21 16H20Q19 16 19 15V14H17V15Q17 16 16 16H15.5Q14.5 16 14.5 15V14H12.6A5.5 5.5 0 1 1 7.5 6.5ZM6.8 10.2A1.8 1.8 0 1 0 6.8 13.8A1.8 1.8 0 1 0 6.8 10.2Z", true),
         Llave => ("M8 11.5A4.5 4.5 0 1 1 8 20.5A4.5 4.5 0 1 1 8 11.5ZM11.2 12.8L20 4M16 8L19 11", false),
         Ojo => ("M2.5 12C6 6.5 9 5.5 12 5.5C15 5.5 18 6.5 21.5 12C18 17.5 15 18.5 12 18.5C9 18.5 6 17.5 2.5 12ZM12 9A3 3 0 1 1 12 15A3 3 0 1 1 12 9Z", false),
         OjoTapado => ("M2.5 12C6 6.5 9 5.5 12 5.5C15 5.5 18 6.5 21.5 12C18 17.5 15 18.5 12 18.5C9 18.5 6 17.5 2.5 12ZM5 19L19 5", false),

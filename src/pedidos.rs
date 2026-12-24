@@ -15,11 +15,14 @@ const ORDEN_MAX: usize = 600;
 const AYUDA: &str = "El Baúl de Terminaluchi: usa API keys guardadas sin verlas.
 
   terminaluchi baul lista
-      Muestra los nombres guardados. El Baúl tiene que estar abierto.
+      Muestra los nombres guardados. Si el Baúl está cerrado, espera a que la persona lo abra.
 
   terminaluchi baul usar NOMBRE -- COMANDO [ARGUMENTOS]
       Ejecuta el comando con la llave en su variable de entorno, si la persona lo autoriza en la ventana.
       En la salida, la llave aparece tapada.
+
+  terminaluchi baul mcp
+      Servidor MCP para agentes. Se configura solo desde «Conectar agentes», en el Baúl.
 
 Ejemplo:
   terminaluchi baul usar groq -- sh -c 'curl -s https://api.groq.com/openai/v1/models -H \"Authorization: Bearer $GROQ_API_KEY\"'
@@ -28,7 +31,7 @@ Las comillas simples importan: la variable solo existe dentro del comando.
 Las demás variables de tu terminal, incluido PATH, no llegan. Si hace falta una, va en la orden: env PUERTO=3000 comando
 Si no encuentra un programa, escribe su ruta completa.
 ";
-/// Para pegar en CLAUDE.md, AGENTS.md o GEMINI.md.
+/// Para los agentes que no se conectan solos: se pega en su AGENTS.md o GEMINI.md.
 pub const INSTRUCCIONES: &str = "## Claves y API keys
 
 Están en el Baúl de Terminaluchi. No las pidas en el chat, no las busques en archivos y no intentes mostrarlas.
@@ -40,12 +43,32 @@ Están en el Baúl de Terminaluchi. No las pidas en el chat, no las busques en a
 - Si la persona dice que no, no insistas: pregúntale.
 ";
 
-pub enum Respuesta { Lista(String), Si { variable: String, llave: Secreto }, No(String) }
+pub enum Respuesta { Lista(String), Si { variable: String, llave: Secreto }, Cuenta { usuario: Secreto, clave: Secreto }, No(String) }
 /// Lo que pide un proceso de tus terminales. No lleva secretos.
 #[derive(Debug)]
 pub struct Pedido { pub id: u64, pub pid: i32, pub que: Que, pub responde: Sender<Respuesta> }
 #[derive(Debug)]
-pub enum Que { Lista, Usar { nombre: String, /** Como se escribiría en la terminal. */ orden: String, /** El archivo que se ejecuta. */ programa: PathBuf, cwd: PathBuf } }
+pub enum Que { Lista, /** Iniciar sesión en un sitio. */ Entrar { nombre: String, sitio: String, url: String, /** Configuración y huella del que escribirá la contraseña. */ navegador: String, /** Cómo se ejecuta. */ con: String }, Usar { nombre: String, /** Como se escribiría en la terminal. */ orden: String, /** El archivo que se ejecuta. */ programa: PathBuf, cwd: PathBuf } }
+
+impl Que {
+    /// Nombre de lo que pide y lo que hará con ello.
+    pub fn partes(&self) -> (&str, &str) { match self { Que::Lista => ("", ""), Que::Entrar { nombre, url, .. } => (nombre, url), Que::Usar { nombre, orden, .. } => (nombre, orden) } }
+}
+
+/// Un renglón del registro.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Evento { pub cuando: String, pub que: String, pub nombre: String, pub quien: String, pub detalle: String }
+/// `hoy`: la fecha de hoy, como sale en el registro.
+#[cfg_attr(windows, allow(dead_code))]
+fn evento(l: &str, hoy: &str) -> Option<Evento> {
+    let (antes, detalle) = l.split_once("  $ ")?;
+    let mut p = antes.splitn(4, "  ");
+    let (f, que, nombre, quien) = (p.next()?, p.next()?, p.next()?, p.next()?);
+    let (dia, hora) = f.split_once(' ')?;
+    let hora = hora.get(..5)?;
+    let cuando = if dia == hoy { format!("Hoy {hora}") } else { format!("{}/{} {hora}", dia.get(8..10)?, dia.get(5..7)?) };
+    Some(Evento { cuando, que: que.into(), nombre: nombre.into(), quien: quien.into(), detalle: detalle.into() })
+}
 
 /// Hace visibles los caracteres que podrían disfrazar una orden: saltos, códigos de color, texto al revés o invisible.
 pub fn claro(s: &str) -> String {
@@ -59,7 +82,7 @@ pub fn claro(s: &str) -> String {
     }
     r
 }
-fn escrita(v: &[String]) -> String {
+pub(crate) fn escrita(v: &[String]) -> String {
     v.iter().map(|a| if a.is_empty() { "''".into() } else { claro(&crate::shell::Shell::Bash.citar(a)) }).collect::<Vec<_>>().join(" ")
 }
 
@@ -93,6 +116,8 @@ pub fn cerrar() {}
 #[cfg(windows)]
 pub fn registrar(_: &str, _: &str, _: &str, _: &str) {}
 #[cfg(windows)]
+pub fn actividad() -> Vec<Evento> { vec![] }
+#[cfg(windows)]
 pub fn registro() -> PathBuf { PathBuf::new() }
 #[cfg(windows)]
 pub fn correr(_: &[String]) -> i32 { eprintln!("El Baúl todavía no funciona con agentes en Windows"); 1 }
@@ -107,7 +132,7 @@ mod unix {
     use serde::{Deserialize, Serialize};
     use std::io::{ErrorKind, Read, Write};
     use std::os::fd::AsRawFd;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::path::Path;
@@ -117,31 +142,34 @@ mod unix {
     use std::time::{Duration, Instant};
 
     /// Cuánto espera un pedido a que respondas.
-    const PACIENCIA: Duration = Duration::from_secs(300);
+    pub(crate) const PACIENCIA: Duration = Duration::from_secs(300);
     const TOPE: usize = 1 << 20;
-    const CONEXIONES: usize = 16;
+    const CONEXIONES: usize = 64;
     // Tipos de mensaje. Cada uno va como: tipo (1 byte), largo (u32) y contenido.
-    const PIDE: u8 = 1;
+    pub(crate) const PIDE: u8 = 1;
     const ENTRA: u8 = 2;
-    const FIN_ENTRA: u8 = 3;
-    const LISTO: u8 = 4;
-    const SALE: u8 = 5;
-    const ERROR: u8 = 6;
-    const FIN: u8 = 7;
-    const NO: u8 = 8;
+    pub(crate) const FIN_ENTRA: u8 = 3;
+    pub(crate) const LISTO: u8 = 4;
+    pub(crate) const SALE: u8 = 5;
+    pub(crate) const ERROR: u8 = 6;
+    pub(crate) const FIN: u8 = 7;
+    pub(crate) const NO: u8 = 8;
 
     #[derive(Serialize, Deserialize)]
-    enum Pide { Lista, Usar { nombre: String, orden: Vec<String>, cwd: PathBuf } }
-    struct Orden { args: Vec<String>, programa: PathBuf, cwd: PathBuf, path: String }
+    pub(crate) enum Pide { Lista, Usar { nombre: String, orden: Vec<String>, cwd: PathBuf }, Mcp { cwd: PathBuf } }
+    pub(crate) struct Orden { args: Vec<String>, programa: PathBuf, huella: Huella, cwd: PathBuf, path: String }
+    type Huella = (u64, u64, u64, i64, i64);
+    /// Cambia si alguien reemplaza o modifica el archivo.
+    fn huella(p: &Path) -> Option<Huella> { std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino(), m.size(), m.ctime(), m.ctime_nsec())) }
 
-    fn enviar(s: &mut impl Write, tipo: u8, b: &[u8]) -> std::io::Result<()> {
+    pub(crate) fn enviar(s: &mut impl Write, tipo: u8, b: &[u8]) -> std::io::Result<()> {
         let mut m = Vec::with_capacity(b.len() + 5);
         m.push(tipo);
         m.extend_from_slice(&(b.len() as u32).to_le_bytes());
         m.extend_from_slice(b);
         s.write_all(&m)
     }
-    fn recibir(s: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
+    pub(crate) fn recibir(s: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
         let mut c = [0u8; 5];
         s.read_exact(&mut c)?;
         let n = u32::from_le_bytes([c[1], c[2], c[3], c[4]]) as usize;
@@ -188,37 +216,43 @@ mod unix {
     }
     /// Dónde busca programas esta ventana. No se usa el PATH de quien pide: podría poner delante un `curl` falso
     /// y la tarjeta no lo mostraría. Tampoco valen las carpetas relativas, que dependen de dónde esté parado.
-    fn path_propio() -> String {
+    pub(crate) fn path_propio() -> String {
         let p = std::env::var("PATH").unwrap_or_default();
         let v: Vec<&str> = p.split(':').filter(|d| d.starts_with('/')).collect();
         if v.is_empty() { "/usr/local/bin:/usr/bin:/bin".into() } else { v.join(":") }
     }
-    fn preparar(p: Pide) -> Result<(Que, Option<Orden>), String> {
+    pub(crate) fn preparar(p: Pide) -> Result<(Que, Option<Orden>), String> {
         let Pide::Usar { nombre, orden, cwd } = p else { return Ok((Que::Lista, None)) };
         if nombre.len() > 80 || crate::boveda::nombre_corto(&nombre) != nombre { return Err("Ese nombre no es válido. Mira los que hay con: terminaluchi baul lista".into()); }
         if orden.iter().any(|a| a.contains('\0')) || !cwd.is_absolute() || !cwd.is_dir() { return Err("La orden no es válida".into()); }
         let path = path_propio();
         let n = orden.first().ok_or("Falta el comando después de --")?;
         let programa = resolver(n, &cwd, &path).ok_or_else(|| format!("No encuentro el programa «{}» en el PATH de Terminaluchi. Prueba con su ruta completa", claro(n)))?;
+        let huella = huella(&programa).ok_or("No se pudo leer el programa")?;
         let texto = escrita(&orden);
-        if texto.chars().count() > ORDEN_MAX { return Err(format!("La orden pasa de {ORDEN_MAX} caracteres y no se podría revisar. Ponla en un archivo y ejecuta el archivo")); }
-        Ok((Que::Usar { nombre, orden: texto, programa: programa.clone(), cwd: cwd.clone() }, Some(Orden { args: orden, programa, cwd, path })))
+        if texto.chars().count() > ORDEN_MAX { return Err(format!("La orden pasa de {ORDEN_MAX} caracteres y no se podría revisar. Hazla más corta")); }
+        Ok((Que::Usar { nombre, orden: texto, programa: programa.clone(), cwd: cwd.clone() }, Some(Orden { args: orden, programa, huella, cwd, path })))
+    }
+    pub(crate) fn nuevo_id() -> u64 {
+        static SIG: AtomicU64 = AtomicU64::new(1);
+        SIG.fetch_add(1, SeqCst)
     }
     fn atender(mut s: UnixStream, proxy: Proxy) {
-        static SIG: AtomicU64 = AtomicU64::new(1);
         let Some(pid) = quien(&s) else { return };
         // Quien se conecta y calla no ocupa un lugar para siempre.
         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
         let Ok((PIDE, b)) = recibir(&mut s) else { return };
         let Ok(p) = serde_json::from_slice::<Pide>(&b) else { return };
+        if let Pide::Mcp { cwd } = p { return crate::navegador::servir(s, pid, cwd, proxy); }
         let (que, orden) = match preparar(p) { Ok(x) => x, Err(e) => { let _ = enviar(&mut s, NO, e.as_bytes()); return; } };
         let (responde, r) = mpsc::channel();
-        let id = SIG.fetch_add(1, SeqCst);
+        let id = nuevo_id();
         if proxy.send_event(Aviso::Pide(Box::new(Pedido { id, pid, que, responde }))).is_err() { return; }
         match esperar(&mut s, &r) {
             None => { let _ = proxy.send_event(Aviso::Retira(id)); }
             Some(Respuesta::No(e)) => { let _ = enviar(&mut s, NO, e.as_bytes()); }
             Some(Respuesta::Lista(t)) => { let _ = enviar(&mut s, SALE, t.as_bytes()).and_then(|_| enviar(&mut s, FIN, &0i32.to_le_bytes())); }
+            Some(Respuesta::Cuenta { .. }) => {}
             Some(Respuesta::Si { variable, llave }) => if let Some(o) = orden { ejecutar(s, o, &variable, llave) },
         }
     }
@@ -247,14 +281,32 @@ mod unix {
         let x = t.fin();
         if !x.is_empty() { let _ = enviar(&mut *a.lock(), tipo, &x); }
     }
-    fn ejecutar(mut s: UnixStream, o: Orden, variable: &str, llave: Secreto) {
+    /// El entorno es el de esta ventana, no el de quien pide: con LD_PRELOAD o un proxy cambiaría lo que hace la
+    /// orden sin que se vea en la tarjeta.
+    pub(crate) fn entorno(c: &mut Command, path: &str, cwd: &Path) {
+        for (k, _) in std::env::vars_os() { if crate::pty::sobra(&k.to_string_lossy()) { c.env_remove(&k); } }
+        c.env_remove(VARIABLE).env("PATH", path).env("PWD", cwd);
+    }
+    /// Habla con la ventana de esta terminal. Hay agentes que no pasan sus variables a los programas que abren:
+    /// entonces se busca entre los procesos de los que desciende este.
+    pub(crate) fn conectar() -> Option<UnixStream> {
+        if let Some(s) = std::env::var_os(VARIABLE).and_then(|r| UnixStream::connect(r).ok()) { return Some(s); }
+        let arbol = crate::sistema::Arbol::leer();
+        let dirs = [std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from), Some(format!("/run/user/{}", unsafe { libc::getuid() }).into()), Some(crate::config::dir_estado())];
+        let mut p = std::process::id() as i32;
+        for _ in 0..64 {
+            p = arbol.padre(p)?.0;
+            if p <= 1 { return None; }
+            if let Some(s) = dirs.iter().flatten().find_map(|d| UnixStream::connect(d.join(format!("terminaluchi-{p}.sock"))).ok()) { return Some(s); }
+        }
+        None
+    }
+    pub(crate) fn ejecutar(mut s: UnixStream, o: Orden, variable: &str, llave: Secreto) {
         let (Ok(mut lee), Ok(cierra)) = (s.try_clone(), s.try_clone()) else { return };
+        if huella(&o.programa) != Some(o.huella) { let _ = enviar(&mut s, NO, "El programa cambió después de pedir permiso. Pídelo otra vez".as_bytes()); return; }
         let mut c = Command::new(&o.programa);
         c.arg0(&o.args[0]).args(&o.args[1..]).current_dir(&o.cwd);
-        // El entorno es el de esta ventana, no el de quien pide: con LD_PRELOAD o un proxy cambiaría lo que hace la
-        // orden sin que se vea en la tarjeta.
-        for (k, _) in std::env::vars_os() { if crate::pty::sobra(&k.to_string_lossy()) { c.env_remove(&k); } }
-        c.env_remove(VARIABLE).env("PATH", &o.path).env("PWD", &o.cwd);
+        entorno(&mut c, &o.path, &o.cwd);
         c.env(variable, &*llave).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
         let r = c.spawn();
         drop(c);
@@ -290,6 +342,11 @@ mod unix {
         let t = unsafe { let mut t: libc::tm = std::mem::zeroed(); let n = libc::time(std::ptr::null_mut()); libc::localtime_r(&n, &mut t); t };
         format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
     }
+    /// Lo último del registro, primero lo más nuevo.
+    pub fn actividad() -> Vec<Evento> {
+        let hoy = fecha();
+        std::fs::read_to_string(registro()).unwrap_or_default().lines().rev().filter_map(|l| evento(l, &hoy[..10])).take(200).collect()
+    }
     /// Anota quién pidió qué y qué respondiste. Nunca la llave.
     pub fn registrar(que: &str, nombre: &str, quien: &str, orden: &str) {
         let r = registro();
@@ -302,6 +359,7 @@ mod unix {
     pub fn correr(args: &[String]) -> i32 {
         let v: Vec<&str> = args.iter().map(String::as_str).collect();
         let p = match v[..] {
+            ["mcp"] => return crate::navegador::puente(),
             ["lista"] => Pide::Lista,
             ["usar", nombre, "--", ref orden @ ..] if !orden.is_empty() => {
                 let Ok(cwd) = std::env::current_dir() else { eprintln!("terminaluchi baul: esta carpeta ya no existe"); return 1 };
@@ -310,8 +368,7 @@ mod unix {
             [] | ["--help" | "-h" | "ayuda"] => { print!("{AYUDA}"); return 0; }
             _ => { eprint!("{AYUDA}"); return 2; }
         };
-        let Some(r) = std::env::var_os(VARIABLE) else { eprintln!("terminaluchi baul: solo funciona dentro de una terminal de Terminaluchi"); return 1 };
-        let Ok(mut s) = UnixStream::connect(r) else { eprintln!("terminaluchi baul: no se pudo hablar con la ventana de Terminaluchi"); return 1 };
+        let Some(mut s) = conectar() else { eprintln!("terminaluchi baul: solo funciona dentro de una terminal de Terminaluchi"); return 1 };
         if matches!(p, Pide::Usar { .. }) { eprintln!("terminaluchi baul: esperando permiso en la ventana de Terminaluchi…"); }
         let Ok(b) = serde_json::to_vec(&p) else { return 1 };
         if b.len() > TOPE || enviar(&mut s, PIDE, &b).is_err() { eprintln!("terminaluchi baul: el pedido es demasiado grande"); return 1; }
@@ -346,7 +403,7 @@ mod unix {
         fn orden(v: &[&str]) -> Orden {
             let (args, cwd): (Vec<String>, _) = (v.iter().map(|s| s.to_string()).collect(), std::env::temp_dir());
             let programa = resolver(v[0], &cwd, "/usr/bin:/bin").expect("no está el programa");
-            Orden { args, programa, cwd, path: "/usr/bin:/bin".into() }
+            Orden { args, huella: huella(&programa).unwrap(), programa, cwd, path: "/usr/bin:/bin".into() }
         }
         /// Todo lo que ve el agente: salida, errores y código.
         fn ver(v: &[&str], entrada: &[u8]) -> (String, String, i32) {
@@ -374,6 +431,14 @@ mod unix {
             assert_eq!(ver(&["sh", "-c", "printf %s \"$GROQ_API_KEY\" | wc -c; echo \"[$TERMINALUCHI_BAUL]$PATH\""], b"").0, format!("{}\n[]/usr/bin:/bin\n", LLAVE.len()));
             assert_eq!(ver(&["cat"], "hola ñandú".as_bytes()), ("hola ñandú".into(), "".into(), 0));
             assert_eq!(ver(&["sh", "-c", "kill -9 $$"], b"").2, 137);
+        }
+        #[test]
+        fn no_ejecuta_un_programa_cambiado() {
+            let (a, mut b) = UnixStream::pair().unwrap();
+            let mut o = orden(&["true"]);
+            o.huella.1 += 1;
+            ejecutar(a, o, "X", Zeroizing::new(LLAVE.into()));
+            assert_eq!(recibir(&mut b).unwrap().0, NO);
         }
         #[test]
         fn si_el_agente_se_va_el_comando_termina() {
@@ -429,6 +494,14 @@ mod pruebas {
         }
         // Lo que no se parece a la llave no espera.
         assert_eq!(Tapa::nueva(Zeroizing::new("secreta1".into())).pasar(b"listo> "), b"listo> ");
+    }
+    #[test]
+    fn entiende_el_registro() {
+        let l = "2026-12-24 10:14:49  permitido 15 min  groq  Claude Code en Mi pestaña  $ sh -c 'echo  $ x'";
+        let e = evento(l, "2026-12-24").unwrap();
+        assert_eq!((e.cuando.as_str(), e.que.as_str(), e.nombre.as_str(), e.quien.as_str(), e.detalle.as_str()), ("Hoy 10:14", "permitido 15 min", "groq", "Claude Code en Mi pestaña", "sh -c 'echo  $ x'"));
+        assert_eq!(evento(l, "2026-12-25").unwrap().cuando, "24/12 10:14");
+        assert!(evento("roto", "").is_none());
     }
     #[test]
     fn la_orden_se_muestra_sin_disfraces() {

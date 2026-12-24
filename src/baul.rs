@@ -7,7 +7,7 @@ use crate::fuentes::MONO;
 use crate::iconos::Icono;
 use crate::interfaz::{Grafico, contraste};
 use crate::lienzo::{Lienzo, mezclar};
-use crate::pedidos::{self, Pedido, Que, Respuesta, claro};
+use crate::pedidos::{self, Evento, Pedido, Que, Respuesta, claro};
 use crate::terminal::Aviso;
 use std::time::{Duration, Instant, SystemTime};
 use winit::keyboard::{Key, NamedKey};
@@ -15,6 +15,9 @@ use zeroize::{Zeroize, Zeroizing};
 
 /// Cuánto dura en el portapapeles una contraseña copiada.
 const COPIADA: Duration = Duration::from_secs(30);
+#[path = "baul_vista.rs"]
+mod vista;
+
 /// Cuánto vale un permiso «por un rato».
 const RATO: Duration = Duration::from_secs(15 * 60);
 /// Un clic que ya iba en camino cuando apareció el pedido no cuenta como respuesta.
@@ -23,12 +26,17 @@ const CALMA: Duration = Duration::from_millis(700);
 const LARGO: usize = 8192;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum Hoja { #[default] Entrar, Crear, Cambiar, Lista, Ficha }
+pub enum Hoja { #[default] Entrar, Crear, Cambiar, Lista, Ficha, Agentes, Actividad }
 /// Lo que se puede tocar en la ventana. Nunca lleva secretos: las acciones se comparan y se imprimen.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Toca { Ver, Salir, Echar, Campo(usize), Ojo, Aceptar, Volver, Nueva(Tipo), Abrir(usize), Usuario(usize), Secreto(usize), Borrar, Inventar, Cambiar, Pedido(u64, Dar), Registro, Instrucciones }
+pub enum Toca { Ver, Salir, Echar, Campo(usize), Ojo, Aceptar, Volver, Nueva(Tipo), Abrir(usize), Usuario(usize), Secreto(usize), Borrar, Inventar, Cambiar, Pedido(u64, Dar), Registro, Instrucciones, Filtro(Option<Tipo>), Elegir(usize), Lugar(usize), Agentes, Actividad, Conectar(u8) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Dar { No, Una, Rato, Abrir }
+
+/// Cómo está cada agente con el Baúl. `Guia`: no sabemos conectarlo solos, se copian las instrucciones.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[cfg_attr(windows, allow(dead_code))]
+pub enum Union { Falta, Lista, Hecha, Guia }
 
 /// Un pedido que espera tu respuesta. `quien`: el agente, o la shell si lo pidió otro programa.
 struct Espera { p: Pedido, panel: u32, agente: Option<u8>, quien: i32, titulo: String }
@@ -64,6 +72,15 @@ pub struct Baul {
     mostrado: Option<(u64, Instant)>,
     /// Se abrió para responder un pedido: al terminar vuelve a él.
     por_pedido: bool,
+    /// Qué se ve en la lista: todo, solo cuentas o solo API keys.
+    filtro: Option<Tipo>,
+    /// La ficha que se ve a la derecha.
+    elegida: Option<usize>,
+    /// La ventana es angosta: el detalle ocupa el lugar de la lista.
+    angosta: bool,
+    agentes: Vec<(u8, Union)>,
+    conectando: Option<u8>,
+    actividad: Vec<Evento>,
 }
 impl Baul {
     pub fn abierto(&self) -> bool { self.boveda.is_some() }
@@ -83,17 +100,18 @@ impl Baul {
     fn rotulos(&self) -> &'static [(&'static str, &'static str, bool)] {
         match (self.hoja, self.tipo) {
             (Hoja::Entrar, _) => &[("Clave maestra", "Escríbela para abrirlo", true)],
-            (Hoja::Crear, _) => &[("Clave maestra", "Al menos 10 caracteres; una frase es más fácil de recordar", true), ("Repítela", "", true)],
+            (Hoja::Crear, _) => &[("Clave maestra", "Al menos 10 caracteres", true), ("Repítela", "", true)],
             (Hoja::Cambiar, _) => &[("Clave actual", "", true), ("Clave nueva", "Al menos 10 caracteres", true), ("Repítela", "", true)],
             (Hoja::Lista, _) => &[("", "Buscar", false)],
             (Hoja::Ficha, Some(Tipo::Llave)) => &[("Nombre", "groq", false), ("Variable", "Vacía, sale del nombre: GROQ_API_KEY", false), ("API key", "Pégala aquí", true)],
+            (Hoja::Agentes | Hoja::Actividad, _) => &[],
             (Hoja::Ficha, _) => &[("Nombre", "lata-admin", false), ("Sitio", "lata.com", false), ("Usuario", "tu correo o usuario", false), ("Contraseña", "", true)],
         }
     }
     fn visibles(&self) -> Vec<usize> {
         let (Some(b), Some(q)) = (&self.boveda, self.campos.first()) else { return vec![] };
         let q = q.to_lowercase();
-        let mut v: Vec<usize> = b.fichas.iter().enumerate().filter(|(_, f)| f.nombre.contains(&q) || f.lugar.to_lowercase().contains(&q) || f.usuario.to_lowercase().contains(&q)).map(|x| x.0).collect();
+        let mut v: Vec<usize> = b.fichas.iter().enumerate().filter(|(_, f)| self.filtro.is_none_or(|t| t == f.tipo)).filter(|(_, f)| f.nombre.contains(&q) || f.lugar.to_lowercase().contains(&q) || f.usuario.to_lowercase().contains(&q)).map(|x| x.0).collect();
         v.sort_by(|a, b_| b.fichas[*a].nombre.cmp(&b.fichas[*b_].nombre));
         v
     }
@@ -106,11 +124,18 @@ impl App {
         self.vigilar_baul();
         self.baul.visible = true;
         self.baul.por_pedido = false;
+        (self.baul.filtro, self.baul.elegida) = (None, None);
+        self.poner_al_dia_baul();
         if self.baul.abierto() { self.usar_baul(); self.baul.vacios(Hoja::Lista, 1); }
         // Solo se ofrece crear uno si de verdad no hay archivo.
         else if matches!(std::fs::symlink_metadata(boveda::ruta()), Err(e) if e.kind() == std::io::ErrorKind::NotFound) { self.baul.vacios(Hoja::Crear, 2); }
         else { self.baul.vacios(Hoja::Entrar, 1); }
         self.repintar();
+    }
+    fn poner_al_dia_baul(&mut self) {
+        self.baul.actividad = pedidos::actividad();
+        #[cfg(unix)]
+        { self.baul.agentes = crate::navegador::uniones(); }
     }
     fn esconder_baul(&mut self) {
         self.baul.visible = false;
@@ -124,8 +149,11 @@ impl App {
         self.baul.boveda = None;
         self.baul.vence = None;
         self.baul.permisos.clear();
+        // Una clave que se estuviera comprobando ya no lo abre.
+        self.baul.turno += 1;
+        self.baul.ocupado = false;
         crate::sistema::reservado(false);
-        if self.baul.visible && !self.baul.ocupado { self.baul.vacios(Hoja::Entrar, 1); }
+        if self.baul.visible { self.baul.vacios(Hoja::Entrar, 1); }
         self.repintar();
     }
     /// Cada uso tuyo aplaza el cierre automático; los de los agentes no. Nunca se cierra antes de que venza un permiso.
@@ -161,17 +189,18 @@ impl App {
         if std::thread::Builder::new().name("baul".into()).spawn(move || { let _ = p.send_event(Aviso::Baul(n, Box::new(f()))); }).is_err() { self.llega_baul(n, Err(Fallo::Memoria)); }
     }
     pub fn llega_baul(&mut self, turno: u64, r: Result<Boveda, Fallo>) {
-        if turno != self.baul.turno { if !self.baul.abierto() { crate::sistema::reservado(false); } return; }
+        if turno != self.baul.turno { if !self.baul.abierto() && !self.baul.ocupado { crate::sistema::reservado(false); } return; }
         self.baul.ocupado = false;
         match r {
             Ok(b) => {
                 let nota = match self.baul.hoja { Hoja::Crear => "Listo. Si olvidas la clave maestra, no hay forma de recuperarlo", Hoja::Cambiar => "Clave maestra cambiada", _ => "" };
+                crate::sistema::reservado(true);
                 self.baul.boveda = Some(b);
                 self.usar_baul();
                 self.baul.vacios(Hoja::Lista, 1);
                 self.baul.nota = (nota.into(), false);
                 self.repasar_pedidos();
-                if self.baul.por_pedido && self.baul.hay_pedidos() { self.esconder_baul(); }
+                if self.baul.por_pedido { self.esconder_baul(); }
             }
             Err(e) => {
                 if !self.baul.abierto() { crate::sistema::reservado(false); }
@@ -195,7 +224,8 @@ impl App {
                 // Abrirlo de nuevo comprueba que quien la cambia sabe la actual.
                 None => self.probar_clave(move || { let mut b = Boveda::abrir(&boveda::ruta(), &c[0])?; b.cambiar_clave(&c[1])?; Ok(b) }),
             },
-            Hoja::Lista => if let Some(i) = self.baul.visibles().first() { self.tocar_baul(Toca::Abrir(*i)); },
+            Hoja::Lista => if let Some(i) = self.baul.visibles().first() { self.tocar_baul(Toca::Elegir(*i)); },
+            Hoja::Agentes | Hoja::Actividad => {}
             Hoja::Ficha => self.guardar_ficha(),
         }
     }
@@ -214,9 +244,15 @@ impl App {
         let f = Ficha { tipo, nombre, lugar: lugar.unwrap_or_default(), usuario: if tipo == Tipo::Cuenta { b.campos[2].clone() } else { Default::default() }, secreto };
         let i = b.editando;
         match bov.editar(|v| match i { Some(i) => v[i] = f, None => v.push(f) }) {
-            Ok(()) => { b.vacios(Hoja::Lista, 1); b.nota = ("Guardado".into(), false); }
+            Ok(()) => { let n = bov.fichas.len() - 1; b.elegida = Some(i.unwrap_or(n)); b.filtro = None; b.vacios(Hoja::Lista, 1); b.nota = ("Guardado".into(), false); }
             Err(e) => b.error(e.texto()),
         }
+    }
+    pub fn llega_conexion(&mut self, a: u8, r: Result<(), String>) {
+        self.baul.conectando = None;
+        self.poner_al_dia_baul();
+        self.baul.nota = match r { Ok(()) => (format!("Listo. Vale para los {} que abras desde ahora", AGENTES[a as usize].nombre), false), Err(e) => (e, true) };
+        self.repintar();
     }
     pub fn tocar_baul(&mut self, q: Toca) {
         self.vigilar_baul();
@@ -230,12 +266,26 @@ impl App {
             Toca::Pedido(id, d) => self.responder_pedido(id, d),
             _ if self.baul.ocupado => {}
             Toca::Registro => { self.esconder_baul(); self.ver_archivo(pedidos::registro(), None, true); }
-            Toca::Instrucciones => { self.copiar(pedidos::INSTRUCCIONES.into()); self.baul.nota = ("Copiado: pégalo en tu CLAUDE.md, AGENTS.md o GEMINI.md".into(), false); }
+            Toca::Instrucciones => { self.copiar(pedidos::INSTRUCCIONES.into()); self.baul.nota = ("Guía copiada: pégala en el AGENTS.md o GEMINI.md de ese agente".into(), false); }
+            #[cfg(unix)]
+            Toca::Conectar(a) => if self.baul.conectando.is_none() {
+                self.baul.conectando = Some(a);
+                self.baul.nota = Default::default();
+                let p = self.proxy.clone();
+                std::thread::spawn(move || { let _ = p.send_event(Aviso::Conecta(a, crate::navegador::conectar(a))); });
+            },
+            #[cfg(windows)]
+            Toca::Conectar(_) => {}
+            Toca::Agentes => if self.baul.abierto() { self.poner_al_dia_baul(); self.baul.vacios(Hoja::Agentes, 0); },
+            Toca::Actividad => if self.baul.abierto() { self.poner_al_dia_baul(); self.baul.vacios(Hoja::Actividad, 0); },
+            Toca::Filtro(f) => if self.baul.abierto() { (self.baul.filtro, self.baul.elegida) = (f, None); self.baul.vacios(Hoja::Lista, 1); },
+            Toca::Elegir(i) => { (self.baul.elegida, self.baul.ojo) = (Some(i), false); self.baul.nota = Default::default(); }
+            Toca::Lugar(i) => if let Some(f) = ficha(self, i) { self.copiar(f.lugar); self.baul.nota = (if f.tipo == Tipo::Cuenta { "Sitio copiado" } else { "Variable copiada" }.into(), false); },
             Toca::Echar => self.echar_llave(),
             Toca::Campo(i) => if i < self.baul.campos.len() { self.baul.foco = i },
             Toca::Ojo => self.baul.ojo = !self.baul.ojo,
             Toca::Aceptar => self.aceptar_baul(),
-            Toca::Volver => if self.baul.abierto() { self.baul.vacios(Hoja::Lista, 1) },
+            Toca::Volver => if self.baul.abierto() { if self.baul.hoja == Hoja::Lista { self.baul.elegida = None; } self.baul.vacios(Hoja::Lista, 1) },
             Toca::Cambiar => if self.baul.abierto() { self.baul.vacios(Hoja::Cambiar, 3) },
             Toca::Nueva(t) => if self.baul.abierto() { self.baul.tipo = Some(t); self.baul.editando = None; self.baul.vacios(Hoja::Ficha, if t == Tipo::Cuenta { 4 } else { 3 }); },
             Toca::Abrir(i) => if let Some(f) = ficha(self, i) {
@@ -250,7 +300,7 @@ impl App {
             Toca::Inventar => match boveda::inventar(24) { Ok(s) => { if let Some(c) = self.baul.campos.last_mut() { *c = s; } self.baul.ojo = true; } Err(_) => self.baul.error(Fallo::Disco.texto()) },
             Toca::Borrar if !self.baul.seguro => self.baul.seguro = true,
             Toca::Borrar => if let (Some(i), Some(b)) = (self.baul.editando, &mut self.baul.boveda) {
-                match b.editar(|v| { v.remove(i); }) { Ok(()) => { self.baul.vacios(Hoja::Lista, 1); self.baul.nota = ("Borrada".into(), false); } Err(e) => self.baul.error(e.texto()) }
+                match b.editar(|v| { v.remove(i); }) { Ok(()) => { self.baul.elegida = None; self.baul.vacios(Hoja::Lista, 1); self.baul.nota = ("Borrada".into(), false); } Err(e) => self.baul.error(e.texto()) }
             },
         }
         self.repintar();
@@ -259,7 +309,7 @@ impl App {
         self.vigilar_baul();
         self.usar_baul();
         match k {
-            Key::Named(NamedKey::Escape) => { self.tocar_baul(if matches!(self.baul.hoja, Hoja::Ficha | Hoja::Cambiar) && !self.baul.ocupado { Toca::Volver } else { Toca::Salir }); return; }
+            Key::Named(NamedKey::Escape) => { self.tocar_baul(if matches!(self.baul.hoja, Hoja::Ficha | Hoja::Cambiar | Hoja::Agentes | Hoja::Actividad) && !self.baul.ocupado || self.baul.angosta && self.baul.elegida.is_some() && self.baul.abierto() { Toca::Volver } else { Toca::Salir }); return; }
             _ if self.baul.ocupado => return,
             Key::Named(NamedKey::Enter) => { self.aceptar_baul(); self.repintar(); return; }
             _ => {}
@@ -284,155 +334,23 @@ impl App {
         self.repintar();
     }
     pub fn girar_baul(&mut self, lineas: f32) { self.usar_baul(); self.baul.desliza = (self.baul.desliza - lineas.round() as i32).max(0); self.repintar(); }
-
-    pub fn pintar_baul(&mut self, l: &mut Lienzo, g: &mut Grafico) {
-        if !self.baul.visible { return; }
-        let t = g.t;
-        let toca = Accion::Baul;
-        let rotulos = self.baul.rotulos();
-        let lista = self.baul.visibles();
-        let hay_registro = self.baul.hoja == Hoja::Lista && pedidos::registro().is_file();
-        let b = &mut self.baul;
-        l.rect_a(0, 0, l.w, l.h, 0, 130);
-        g.zona((0, 0, l.w, l.h), Accion::Nada);
-        let w = g.p(460.0).min(l.w - g.p(24.0));
-        let (hb, paso) = (g.p(34.0), g.p(60.0));
-        let intro: &[&str] = match b.hoja {
-            Hoja::Crear => &["Guarda aquí tus cuentas y API keys. Todo queda cifrado en este equipo.", "Solo se abre con esta clave, y nadie puede recuperarla si la olvidas."],
-            _ => &[],
-        };
-        let hi = if intro.is_empty() { 0 } else { intro.len() as i32 * g.p(18.0) + g.p(8.0) };
-        let es_lista = b.hoja == Hoja::Lista;
-        let h = if es_lista { g.p(500.0) } else { g.p(56.0) + hi + rotulos.len() as i32 * paso + g.p(66.0) }.min(l.h - g.p(24.0));
-        let (x, y) = ((l.w - w) / 2, (l.h - h) / 2);
-        crate::avisos::caja(l, g, (x, y, w, h));
-        let m = g.p(20.0);
-        let (ix, iw) = (x + m, w - 2 * m);
-        let e = g.s;
-        let base = move |cy: i32| cy as f32 + 4.4 * e;
-        // Cabecera.
-        let ty = y + g.p(28.0);
-        g.icono(l, if b.boveda.is_some() { Icono::Abierto } else { Icono::Candado }, (ix + g.p(8.0)) as f32, ty as f32, 16.0, if b.boveda.is_some() { t.verde } else { t.acento });
-        let tit = match (b.hoja, b.editando, b.tipo) { (Hoja::Crear, ..) => "Crea tu Baúl", (Hoja::Cambiar, ..) => "Cambiar la clave maestra", (Hoja::Ficha, None, Some(Tipo::Llave)) => "Nueva API key", (Hoja::Ficha, None, _) => "Nueva cuenta", (Hoja::Ficha, ..) => "Editar", _ => "Baúl" };
-        g.txt_b(l, tit, (ix + g.p(25.0)) as f32, base(ty) + 0.6 * g.s, 15.0, t.texto);
-        let q = g.p(26.0);
-        let mut bx = x + w - g.p(12.0) - q;
-        g.boton(l, Icono::Cerrar, (bx, ty - q / 2, q, q), 13.0, false, toca(Toca::Salir));
-        if es_lista {
-            for (s, a) in [("Cerrar con llave", Toca::Echar), ("Cambiar clave", Toca::Cambiar)].into_iter().chain(hay_registro.then_some(("Registro", Toca::Registro))) {
-                let an = g.ancho(s, 11.5) as i32 + g.p(16.0);
-                bx -= an + g.p(4.0);
-                let en = g.zona((bx, ty - q / 2, an, q), toca(a));
-                if en { l.redondo(bx, ty - q / 2, an, q, 6.0 * g.s, t.activo, 255); }
-                g.txt(l, s, (bx + g.p(8.0)) as f32, ty as f32 + 4.0 * g.s, 11.5, if en { t.texto } else { t.tenue });
-            }
-        }
-        let mut cy = y + g.p(56.0);
-        for s in intro { g.txt_max(l, s, ix as f32, (cy + g.p(8.0)) as f32, 12.0, iw as f32, t.tenue); cy += g.p(18.0); }
-        if hi > 0 { cy += g.p(8.0); }
-        // Campos.
-        for (i, (nombre, pista, oculto)) in rotulos.iter().enumerate() {
-            let Some(v) = b.campos.get(i) else { break };
-            if !nombre.is_empty() { g.txt(l, nombre, ix as f32, (cy + g.p(9.0)) as f32, 11.5, t.tenue); cy += g.p(17.0); }
-            let r: Rect = (ix, cy, iw, hb);
-            g.zona(r, toca(Toca::Campo(i)));
-            let foco = b.foco == i && !b.ocupado;
-            l.redondo(r.0, r.1, r.2, r.3, 7.0 * g.s, t.fondo, 255);
-            l.borde(r.0, r.1, r.2, r.3, 7.0 * g.s, if foco { t.acento } else { t.linea }, 255);
-            let mut max = r.2 - g.p(24.0);
-            let k = g.p(24.0);
-            if *oculto {
-                max -= k;
-                let z = (r.0 + r.2 - k - g.p(5.0), r.1 + (hb - k) / 2, k, k);
-                g.boton(l, if b.ojo { Icono::OjoTapado } else { Icono::Ojo }, z, 14.0, false, toca(Toca::Ojo));
-            }
-            let (tx, by, max) = ((r.0 + g.p(11.0)) as f32, base(r.1 + hb / 2), max as f32);
-            // Se enseña el final, que es donde se escribe.
-            let ver: Secreto = if *oculto && !b.ojo { Zeroizing::new("•".repeat(v.chars().count().min(64))) } else { v.clone() };
-            let mut corte = ver.char_indices().rev().take(200).last().map_or(0, |c| c.0);
-            while g.ancho(&ver[corte..], 12.5) > max { corte += ver[corte..].chars().next().map_or(1, char::len_utf8); }
-            if v.is_empty() { g.txt_max(l, pista, tx + if foco { 4.0 * g.s } else { 0.0 }, by, 12.5, max, t.apagado); } else { g.txt(l, &ver[corte..], tx, by, 12.5, t.texto); }
-            if foco { let a = g.ancho(&ver[corte..], 12.5); l.rect((tx + a + 1.0) as i32, r.1 + g.p(9.0), g.p(1.0).max(1), hb - g.p(18.0), t.acento); }
-            cy += if nombre.is_empty() { hb + g.p(8.0) } else { paso - g.p(17.0) };
-        }
-        let pie = y + h - g.p(54.0);
-        if es_lista {
-            let hf = g.p(44.0);
-            let total = b.boveda.as_ref().map_or(0, |b| b.fichas.len());
-            let caben = ((pie - cy) / hf).max(1);
-            b.desliza = b.desliza.min((lista.len() as i32 - caben).max(0));
-            let fichas = b.boveda.as_ref().map(|b| &b.fichas[..]).unwrap_or_default();
-            for (n, i) in lista.iter().skip(b.desliza as usize).take(caben as usize).enumerate() {
-                let f = &fichas[*i];
-                let r = (x + g.p(12.0), cy + n as i32 * hf, w - g.p(24.0), hf - g.p(2.0));
-                let en = g.zona(r, toca(Toca::Abrir(*i)));
-                if en { l.redondo(r.0, r.1, r.2, r.3, 7.0 * g.s, t.activo, 255); }
-                let oy = r.1 + r.3 / 2;
-                g.icono(l, if f.tipo == Tipo::Cuenta { Icono::Persona } else { Icono::Llave }, (r.0 + g.p(18.0)) as f32, oy as f32, 15.0, if f.tipo == Tipo::Cuenta { t.acento } else { t.ambar });
-                let mut der = r.0 + r.2 - g.p(8.0);
-                if en {
-                    let bs: &[(&str, Toca)] = if f.tipo == Tipo::Cuenta { &[("Contraseña", Toca::Secreto(*i)), ("Usuario", Toca::Usuario(*i))] } else { &[("Copiar", Toca::Secreto(*i))] };
-                    for (s, a) in bs {
-                        let an = g.ancho(s, 11.0) as i32 + g.p(27.0);
-                        der -= an;
-                        let z = (der, oy - g.p(12.0), an, g.p(24.0));
-                        let en = g.zona(z, toca(*a));
-                        l.redondo(z.0, z.1, z.2, z.3, 6.0 * g.s, mezclar(t.fondo, t.texto, if en { 60 } else { 34 }), 255);
-                        g.icono(l, Icono::Copiar, (der + g.p(12.0)) as f32, oy as f32, 11.0, if en { t.texto } else { t.tenue });
-                        g.txt(l, s, (der + g.p(20.0)) as f32, oy as f32 + 4.0 * g.s, 11.0, if en { t.texto } else { t.tenue });
-                        der -= g.p(5.0);
-                    }
-                }
-                let (tx, max) = ((r.0 + g.p(36.0)) as f32, (der - r.0 - g.p(42.0)) as f32);
-                g.txt_max(l, &f.nombre, tx, oy as f32 - 3.0 * g.s, 12.5, max, t.texto);
-                let d: Secreto = Zeroizing::new(if f.usuario.is_empty() { f.lugar.clone() } else { format!("{}  ·  {}", f.lugar, *f.usuario) });
-                g.txt_max(l, &d, tx, oy as f32 + 12.0 * g.s, 11.0, max, t.apagado);
-            }
-            if lista.is_empty() { g.txt(l, if total == 0 { "Todavía no hay nada. Agrega tu primera cuenta o API key." } else { "Nada coincide" }, ix as f32, (cy + g.p(20.0)) as f32, 12.0, t.apagado); }
-        }
-        // Botones.
-        l.rect(x + 1, pie + g.p(4.0), w - 2, 1, t.linea);
-        let by = pie + g.p(13.0);
-        let hb = g.p(30.0);
-        let mut bx = x + w - g.p(14.0);
-        let botones: Vec<(&str, Toca, u32)> = match b.hoja {
-            _ if b.ocupado => vec![],
-            Hoja::Entrar => vec![("Abrir", Toca::Aceptar, t.acento)],
-            Hoja::Crear => vec![("Crear", Toca::Aceptar, t.acento)],
-            Hoja::Cambiar => vec![("Cambiar", Toca::Aceptar, t.acento), ("Volver", Toca::Volver, 0)],
-            Hoja::Lista => vec![("Nueva cuenta", Toca::Nueva(Tipo::Cuenta), t.acento), ("Nueva API key", Toca::Nueva(Tipo::Llave), 0)],
-            Hoja::Ficha => {
-                let mut v = vec![("Guardar", Toca::Aceptar, t.acento), ("Volver", Toca::Volver, 0)];
-                if b.tipo == Some(Tipo::Cuenta) { v.push(("Inventar contraseña", Toca::Inventar, 0)); }
-                if b.editando.is_some() { v.push((if b.seguro { "¿Seguro? Borrar" } else { "Borrar" }, Toca::Borrar, if b.seguro { t.rojo } else { 0 })); }
-                v
-            }
-        };
-        for (s, a, c) in botones {
-            let an = g.ancho(s, 12.5) as i32 + g.p(24.0);
-            bx -= an;
-            let en = g.zona((bx, by, an, hb), toca(a));
-            let f = if c == 0 { if en { t.activo } else { mezclar(t.fondo, t.texto, 34) } } else { mezclar(c, 0xffffff, if en { 40 } else { 0 }) };
-            l.redondo(bx, by, an, hb, 7.0 * g.s, f, 255);
-            g.txt(l, s, (bx + g.p(12.0)) as f32, base(by + hb / 2), 12.5, if c == 0 { t.texto } else { contraste(c) });
-            bx -= g.p(8.0);
-        }
-        if es_lista && cfg!(unix) {
-            let s = "Para tus agentes";
-            let r = (ix - g.p(8.0), by, g.ancho(s, 11.5) as i32 + g.p(16.0), hb);
-            let en = g.zona(r, toca(Toca::Instrucciones));
-            if en { l.redondo(r.0, r.1, r.2, r.3, 7.0 * g.s, t.activo, 255); }
-            g.txt(l, s, ix as f32, base(by + hb / 2), 11.5, if en { t.texto } else { t.tenue });
-        }
-        let (s, c) = if b.ocupado { ("Comprobando…", t.tenue) } else { (b.nota.0.as_str(), if b.nota.1 { t.rojo } else { t.tenue }) };
-        // En la ficha los botones ocupan toda la fila: el mensaje va encima de ellos.
-        let (my, max) = if b.hoja == Hoja::Ficha || es_lista { (pie - g.p(3.0), iw) } else { (by + hb / 2, bx - ix) };
-        if !s.is_empty() && es_lista { l.rect(x + 1, pie - g.p(20.0), w - 2, g.p(24.0), mezclar(t.fondo, t.texto, 18)); }
-        g.txt_max(l, s, ix as f32, my as f32 + if my > pie { 4.2 * g.s } else { 0.0 }, 11.5, max as f32, c);
-    }
 }
 
 // ── Lo que piden los agentes ──────────────────────────────────────────────────
+/// Una API key solo va a un comando, y una cuenta solo a su propio sitio.
+fn sirve(f: &Ficha, q: &Que) -> bool {
+    match q {
+        #[cfg(unix)]
+        Que::Entrar { sitio, .. } => f.tipo == Tipo::Cuenta && crate::navegador::mismo_sitio(&f.lugar, sitio),
+        Que::Usar { .. } => f.tipo == Tipo::Llave,
+        _ => false,
+    }
+}
+/// Escribir una contraseña en un navegador que no aprobaste siempre se pregunta.
+fn conocido(b: &Boveda, q: &Que) -> bool { match q { Que::Entrar { navegador, .. } => b.navegador() == Some(navegador.as_str()), _ => true } }
+fn entrega(f: &Ficha) -> Respuesta {
+    match f.tipo { Tipo::Llave => Respuesta::Si { variable: f.lugar.clone(), llave: f.secreto.clone() }, Tipo::Cuenta => Respuesta::Cuenta { usuario: f.usuario.clone(), clave: f.secreto.clone() } }
+}
 impl App {
     /// De qué terminal salió un proceso, y qué agente lo lanzó. Se sigue la cadena de padres: el proceso no puede mentir.
     fn de_quien(&self, pid: i32) -> Option<(u32, i32, Option<u8>)> {
@@ -450,20 +368,13 @@ impl App {
         self.vigilar_baul();
         let no = |p: &Pedido, s: &str| { let _ = p.responde.send(Respuesta::No(s.into())); };
         let Some((panel, quien, agente)) = self.de_quien(p.pid) else { no(&p, "Solo se puede pedir desde una terminal de esta ventana"); return };
-        if matches!(p.que, Que::Lista) {
-            let Some(b) = &self.baul.boveda else { no(&p, "El Baúl está cerrado. Pídele a la persona que lo abra con el botón «Baúl»"); return };
-            let mut v: Vec<String> = b.fichas.iter().map(|f| format!("{}\t{}\t{}\n", f.nombre, if f.tipo == Tipo::Llave { "API key" } else { "cuenta" }, f.lugar)).collect();
-            v.sort();
-            let _ = p.responde.send(Respuesta::Lista(if v.is_empty() { "El Baúl está vacío\n".into() } else { v.concat() }));
-            return;
-        }
         if self.baul.esperan.iter().filter(|e| e.panel == panel).count() >= 4 { no(&p, "Ya hay varios pedidos esperando respuesta"); return; }
         let id = p.id;
         let titulo = claro(&self.titulo(panel));
         self.baul.esperan.push(Espera { p, panel, agente, quien, titulo: titulo.clone() });
         self.repasar_pedidos();
         if let Some(e) = self.baul.esperan.iter().find(|e| e.p.id == id) {
-            let s = match &e.p.que { Que::Usar { nombre, .. } => format!("Quiere usar «{nombre}» del Baúl"), Que::Lista => String::new() };
+            let s = match &e.p.que { Que::Usar { nombre, .. } => format!("Quiere usar «{nombre}» del Baúl"), Que::Entrar { sitio, .. } => format!("Quiere entrar a {sitio}"), Que::Lista => "Quiere ver qué hay en el Baúl".into() };
             // En la ventana ya se ve la tarjeta del pedido.
             if !self.enfocada { let d = corta(&self.cwd(panel)); self.avisar(panel, agente, titulo, d, s, TipoAviso::Espera); }
         }
@@ -477,13 +388,23 @@ impl App {
         let (Some(b), permisos) = (&self.baul.boveda, &mut self.baul.permisos) else { return };
         permisos.retain(|p| p.hasta > ahora);
         self.baul.esperan.retain(|e| {
-            let Que::Usar { nombre, orden, .. } = &e.p.que else { return false };
-            let r = match b.fichas.iter().find(|f| f.nombre == *nombre) {
+            let (nombre, orden) = e.p.que.partes();
+            if matches!(e.p.que, Que::Lista) {
+                let mut v: Vec<String> = b.fichas.iter().map(|f| format!("{}\t{}\t{}\n", f.nombre, if f.tipo == Tipo::Llave { "API key" } else { "cuenta" }, f.lugar)).collect();
+                v.sort();
+                let _ = e.p.responde.send(Respuesta::Lista(if v.is_empty() { "El Baúl está vacío\n".into() } else { v.concat() }));
+                return false;
+            }
+            let r = match b.fichas.iter().find(|f| f.nombre == nombre) {
                 None => Respuesta::No(format!("No hay nada con el nombre «{nombre}» en el Baúl. Mira los que hay con: terminaluchi baul lista")),
-                Some(f) if f.tipo == Tipo::Cuenta => Respuesta::No(format!("«{nombre}» es una cuenta, no una API key: no se puede entregar a un comando")),
-                Some(f) if permisos.iter().any(|p| p.quien == e.quien && p.nombre == *nombre) => {
+                Some(f) if !sirve(f, &e.p.que) => Respuesta::No(match (&e.p.que, f.tipo) {
+                    (Que::Entrar { sitio, .. }, Tipo::Cuenta) => format!("«{nombre}» es una cuenta de {}, no de {sitio}", f.lugar),
+                    (Que::Entrar { .. }, _) => format!("«{nombre}» es una API key, no una cuenta: úsala con un comando"),
+                    _ => format!("«{nombre}» es una cuenta, no una API key: no se puede entregar a un comando"),
+                }),
+                Some(f) if permisos.iter().any(|p| p.quien == e.quien && p.nombre == nombre) && conocido(b, &e.p.que) => {
                     pedidos::registrar("permiso vigente", nombre, &format!("{} en {}", e.nombre(), e.titulo), orden);
-                    Respuesta::Si { variable: f.lugar.clone(), llave: f.secreto.clone() }
+                    entrega(f)
                 }
                 Some(_) => return true,
             };
@@ -497,16 +418,20 @@ impl App {
         // Si se cerró solo mientras leías, primero hay que abrirlo otra vez.
         if d == Dar::Abrir || d != Dar::No && !self.baul.abierto() { self.ver_baul(); self.baul.por_pedido = true; return; }
         let e = self.baul.esperan.remove(i);
-        let Que::Usar { nombre, orden, .. } = &e.p.que else { return };
-        let ficha = self.baul.boveda.as_ref().and_then(|b| b.fichas.iter().find(|f| f.nombre == *nombre && f.tipo == Tipo::Llave));
+        let (nombre, orden) = e.p.que.partes();
+        if let (Que::Entrar { navegador, con, .. }, Some(b)) = (&e.p.que, &mut self.baul.boveda) && d != Dar::No && b.navegador() != Some(navegador) {
+            if let Err(x) = b.aprobar_navegador(navegador) { let _ = e.p.responde.send(Respuesta::No(x.texto().into())); return; }
+            pedidos::registrar("navegador aprobado", nombre, &format!("{} en {}", e.nombre(), e.titulo), con);
+        }
+        let ficha = self.baul.boveda.as_ref().and_then(|b| b.fichas.iter().find(|f| f.nombre == nombre && sirve(f, &e.p.que)));
         let (que, r) = match (d, ficha) {
             (Dar::No, _) => ("negado", Respuesta::No("La persona no lo autorizó. No insistas: pregúntale".into())),
             (_, None) => ("ya no existe", Respuesta::No(format!("«{nombre}» ya no está en el Baúl"))),
-            (_, Some(f)) => (if d == Dar::Rato { "permitido 15 min" } else { "permitido una vez" }, Respuesta::Si { variable: f.lugar.clone(), llave: f.secreto.clone() }),
+            (_, Some(f)) => (if d == Dar::Rato { "permitido 15 min" } else { "permitido una vez" }, entrega(f)),
         };
         pedidos::registrar(que, nombre, &format!("{} en {}", e.nombre(), e.titulo), orden);
-        if d == Dar::Rato && matches!(r, Respuesta::Si { .. }) {
-            self.baul.permisos.push(Permiso { quien: e.quien, nombre: nombre.clone(), hasta: Instant::now() + RATO });
+        if d == Dar::Rato && !matches!(r, Respuesta::No(_)) {
+            self.baul.permisos.push(Permiso { quien: e.quien, nombre: nombre.into(), hasta: Instant::now() + RATO });
             self.usar_baul();
         }
         let _ = e.p.responde.send(r);
@@ -519,7 +444,9 @@ impl App {
         let abierto = self.baul.abierto();
         let b = &mut self.baul;
         let Some(e) = b.esperan.first() else { b.mostrado = None; return };
-        let Que::Usar { nombre, orden, programa, cwd } = &e.p.que else { return };
+        let (nombre, orden) = e.p.que.partes();
+        let nuevo = b.boveda.as_ref().is_some_and(|b| !conocido(b, &e.p.que));
+        let orden = match &e.p.que { Que::Lista => "Solo verá los nombres y los sitios, no las claves".to_string(), Que::Entrar { con, .. } if nuevo => format!("{orden}\nCon el navegador {con}"), _ => orden.to_string() };
         let id = e.p.id;
         // Debajo de la ventana del Baúl no se ve: el tiempo cuenta desde que vuelve a verse.
         if b.visible { b.mostrado = None; } else if b.mostrado.is_none_or(|m| m.0 != id) { b.mostrado = Some((id, Instant::now())); }
@@ -534,6 +461,7 @@ impl App {
         let mut v: Vec<String> = vec![String::new()];
         let mut n = 0;
         for c in orden.chars() {
+            if c == '\n' { v.push(String::new()); n = 0; continue; }
             let k = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
             if n + k > caben { v.push(String::new()); n = 0; }
             if let Some(u) = v.last_mut() { u.push(c); }
@@ -553,16 +481,16 @@ impl App {
         match e.agente { Some(a) => { let a = &AGENTES[a as usize]; g.icono(l, a.icono, (ix + g.p(8.0)) as f32, (y + g.p(24.0)) as f32, 16.0, a.color); } None => g.icono(l, Icono::Llave, (ix + g.p(8.0)) as f32, (y + g.p(24.0)) as f32, 16.0, t.ambar) }
         let mas = b.esperan.len() - 1;
         let der = if mas > 0 { g.der(l, &format!("y {mas} más"), (x + w - m) as f32, (y + g.p(28.0)) as f32, 11.0, t.apagado) } else { 0.0 };
-        g.fuentes.texto_max(l, crate::fuentes::UI_B, 13.5 * g.s, &format!("{} quiere usar «{nombre}»", e.nombre()), (ix + g.p(24.0)) as f32, (y + g.p(28.5)) as f32, (iw - g.p(32.0)) as f32 - der, t.texto);
+        g.fuentes.texto_max(l, crate::fuentes::UI_B, 13.5 * g.s, &match &e.p.que { Que::Usar { .. } => format!("{} quiere usar «{nombre}»", e.nombre()), Que::Entrar { sitio, .. } => format!("{} quiere entrar a {sitio}", e.nombre()), Que::Lista => format!("{} quiere ver qué hay en tu Baúl", e.nombre()) }, (ix + g.p(24.0)) as f32, (y + g.p(28.5)) as f32, (iw - g.p(32.0)) as f32 - der, t.texto);
         let ruta = |p: &std::path::Path| claro(&p.strip_prefix(&casa).map(|r| if r.as_os_str().is_empty() { "~".into() } else { format!("~/{}", r.display()) }).unwrap_or_else(|_| p.display().to_string()));
-        g.txt_max(l, &format!("En «{}»  ·  {}", e.titulo, ruta(cwd)), ix as f32, (y + g.p(49.0)) as f32, 11.5, iw as f32, t.tenue);
+        g.txt_max(l, &if let Que::Usar { cwd, .. } = &e.p.que { format!("En «{}»  ·  {}", e.titulo, ruta(cwd)) } else { format!("En «{}»", e.titulo) }, ix as f32, (y + g.p(49.0)) as f32, 11.5, iw as f32, t.tenue);
         let hc = v.len() as i32 * hl + g.p(12.0);
         let cy = y + g.p(59.0);
         l.redondo(ix, cy, iw, hc, 7.0 * g.s, t.fondo, 255);
         for (i, s) in v.iter().enumerate() { g.fuentes.texto(l, MONO, tam, s, (ix + g.p(10.0)) as f32, (cy + g.p(18.5)) as f32 + (i as i32 * hl) as f32, t.texto); }
         let ty = (cy + hc + g.p(17.0)) as f32;
-        g.txt_max(l, &format!("Ejecuta {}", ruta(programa)), ix as f32, ty, 11.0, iw as f32, t.apagado);
-        let (s, c) = if !entera { ("La orden no cabe: agranda la ventana para poder revisarla", t.rojo) } else if abierto { ("Quien lo pide no ve la llave; ese programa sí. 15 min: cualquier orden suya", t.apagado) } else { ("El Baúl está cerrado", t.apagado) };
+        g.txt_max(l, &match &e.p.que { Que::Usar { programa, .. } => format!("Ejecuta {}", ruta(programa)), Que::Entrar { .. } => format!("Con tu cuenta «{nombre}»"), Que::Lista => String::new() }, ix as f32, ty, 11.0, iw as f32, t.apagado);
+        let (s, c) = if !entera { ("La orden no cabe: agranda la ventana para poder revisarla", t.rojo) } else if nuevo { ("Navegador nuevo o actualizado: acepta solo si es el tuyo", t.ambar) } else if abierto { (if matches!(e.p.que, Que::Entrar { .. }) { "No verá tu contraseña, pero podrá hacer cosas con tu sesión" } else { "Ese programa recibe la llave. 15 min: cualquier orden suya" }, t.apagado) } else { ("El Baúl está cerrado", t.apagado) };
         g.txt_max(l, s, ix as f32, ty + 16.0 * g.s, 11.0, iw as f32, c);
         let hb = g.p(30.0);
         let by = y + h - hb - g.p(12.0);

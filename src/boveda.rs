@@ -60,9 +60,16 @@ pub struct Boveda {
     llave: Zeroizing<[u8; 32]>,
     cabecera: [u8; CAB],
     pub fichas: Vec<Ficha>,
+    /// El navegador que aprobaste para escribir contraseñas. Va aquí dentro para que nadie más lo pueda cambiar.
+    navegador: Option<String>,
     /// El archivo tal como lo dejamos, para no pisar lo que guarde otra ventana.
     visto: Option<Vec<u8>>,
 }
+/// Lo que va cifrado. Los primeros archivos solo traían la lista de fichas.
+#[derive(Deserialize)]
+struct Dentro { fichas: Vec<Ficha>, navegador: Option<String> }
+#[derive(Serialize)]
+struct Guarda<'a> { fichas: &'a [Ficha], navegador: &'a Option<String> }
 // Sin esto, un `{:?}` descuidado podría enseñar las claves.
 impl std::fmt::Debug for Boveda { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Boveda(…)") } }
 
@@ -94,7 +101,7 @@ impl Boveda {
     fn crear_con(ruta: &Path, clave: &str, c: Costo) -> Result<Boveda, Fallo> {
         if leer(ruta)?.is_some() { return Err(Fallo::Existe); }
         let cabecera = cabecera(c)?;
-        let mut b = Boveda { ruta: ruta.into(), llave: derivar(clave, &cabecera)?, cabecera, fichas: vec![], visto: None };
+        let mut b = Boveda { ruta: ruta.into(), llave: derivar(clave, &cabecera)?, cabecera, fichas: vec![], navegador: None, visto: None };
         b.guardar()?;
         Ok(b)
     }
@@ -107,8 +114,9 @@ impl Boveda {
         let c = XChaCha20Poly1305::new_from_slice(&*llave).map_err(|_| Fallo::Danado)?;
         // Una clave equivocada y un archivo tocado se ven igual desde aquí: ninguno autentica.
         let claro = Zeroizing::new(c.decrypt(&nonce, Payload { msg: &b[CAB + NONCE..], aad: &cabecera }).map_err(|_| Fallo::Clave)?);
-        let fichas = serde_json::from_slice(&claro).map_err(|_| Fallo::Danado)?;
-        Ok(Boveda { ruta: ruta.into(), llave, cabecera, fichas, visto: Some(b) })
+        let (fichas, navegador) = if claro.first() == Some(&b'[') { (serde_json::from_slice(&claro).map_err(|_| Fallo::Danado)?, None) }
+            else { let d: Dentro = serde_json::from_slice(&claro).map_err(|_| Fallo::Danado)?; (d.fichas, d.navegador) };
+        Ok(Boveda { ruta: ruta.into(), llave, cabecera, fichas, navegador, visto: Some(b) })
     }
     /// Pasa todo a una clave maestra nueva, con otra sal.
     pub fn cambiar_clave(&mut self, nueva: &str) -> Result<(), Fallo> { self.cambiar_con(nueva, COSTO) }
@@ -127,12 +135,19 @@ impl Boveda {
         if r.is_err() { self.fichas = antes; }
         r
     }
+    pub fn navegador(&self) -> Option<&str> { self.navegador.as_deref() }
+    pub fn aprobar_navegador(&mut self, n: &str) -> Result<(), Fallo> {
+        let antes = self.navegador.replace(n.into());
+        let r = self.guardar();
+        if r.is_err() { self.navegador = antes; }
+        r
+    }
     fn guardar(&mut self) -> Result<(), Fallo> {
         if leer(&self.ruta)? != self.visto { return Err(Fallo::Cambio); }
         // Con sitio de sobra desde el principio, el búfer no se muda dejando copias sin borrar.
         let n: usize = self.fichas.iter().map(|f| 6 * (f.nombre.len() + f.lugar.len() + f.usuario.len() + f.secreto.len()) + 100).sum();
-        let mut claro = Zeroizing::new(Vec::with_capacity(n + 16));
-        serde_json::to_writer(&mut *claro, &self.fichas).map_err(|_| Fallo::Disco)?;
+        let mut claro = Zeroizing::new(Vec::with_capacity(n + 6 * self.navegador.as_ref().map_or(0, |n| n.len()) + 64));
+        serde_json::to_writer(&mut *claro, &Guarda { fichas: &self.fichas, navegador: &self.navegador }).map_err(|_| Fallo::Disco)?;
         // Un nonce nuevo cada vez que se guarda.
         let mut nonce = [0u8; NONCE];
         crate::sistema::bytes_al_azar(&mut nonce).map_err(|_| Fallo::Disco)?;
@@ -302,5 +317,22 @@ mod pruebas {
         assert_eq!(variable("", "groq").as_deref(), Some("GROQ_API_KEY"));
         assert_eq!(variable("MI_LLAVE", "x").as_deref(), Some("MI_LLAVE"));
         for s in ["1X", "A-B", "A B", "A=B", "ñ"] { assert_eq!(variable(s, "x"), None, "{s}"); }
+    }
+    #[test]
+    fn recuerda_el_navegador_y_abre_los_de_antes() {
+        let r = std::env::temp_dir().join(format!("tlu-baul-nav-{}.tlu", std::process::id()));
+        let _ = std::fs::remove_file(&r);
+        let mut b = Boveda::crear_con(&r, "una clave larga", (64, 1, 1)).unwrap();
+        b.aprobar_navegador("uno").unwrap();
+        assert_eq!(Boveda::abrir(&r, "una clave larga").unwrap().navegador(), Some("uno"));
+        // Uno guardado cuando adentro solo iba la lista.
+        let f = [Ficha { tipo: Tipo::Llave, nombre: "groq".into(), lugar: "G".into(), usuario: Default::default(), secreto: Zeroizing::new("s".into()) }];
+        let c = XChaCha20Poly1305::new_from_slice(&*b.llave).unwrap();
+        let msg = serde_json::to_vec(&f[..]).unwrap();
+        let cif = c.encrypt(&XNonce::from([7u8; NONCE]), Payload { msg: &msg, aad: &b.cabecera }).unwrap();
+        std::fs::write(&r, [&b.cabecera[..], &[7u8; NONCE], &cif].concat()).unwrap();
+        let v = Boveda::abrir(&r, "una clave larga").unwrap();
+        assert_eq!((v.fichas[0].nombre.as_str(), v.navegador()), ("groq", None));
+        let _ = std::fs::remove_file(&r);
     }
 }

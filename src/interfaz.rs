@@ -995,7 +995,8 @@ impl App {
                     let y = oy + f * ch;
                     match bl.last_mut() {
                         Some(u) if u.0 == n => { if u.3.is_none() && (f == 0 || !matches!(terminal::marca_fila(&term, Line(f - off - 1)), Some((_, m)) if m == n)) { u.3 = Some(y); } }
-                        u => { let corte = y - ch / 2; if let Some(u) = u { u.2 = corte; } bl.push((n, corte, r.1 + r.3, Some(y))); }
+                        // Más cerca del comando de arriba: debajo van las etiquetas, que son más altas que una fila.
+                        u => { let corte = y - ch * 9 / 10; if let Some(u) = u { u.2 = corte; } bl.push((n, corte, r.1 + r.3, Some(y))); }
                     }
                 }
             }

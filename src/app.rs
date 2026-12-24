@@ -2099,6 +2099,7 @@ impl ApplicationHandler<Aviso> for App {
             }
             Aviso::Pide(p) => self.llega_pedido(*p),
             Aviso::Retira(id) => self.retirar_pedido(id),
+            Aviso::Conecta(a, r) => self.llega_conexion(a, r),
             Aviso::Baul(n, r) => self.llega_baul(n, *r),
             Aviso::Config => self.releer_cfg(),
             Aviso::Mural(r, w, h) => {

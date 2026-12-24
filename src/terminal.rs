@@ -27,6 +27,9 @@ pub enum Aviso {
     Pide(Box<crate::pedidos::Pedido>),
     #[cfg_attr(windows, allow(dead_code))]
     Retira(u64),
+    /// Terminó de agregarse el Baúl a un agente.
+    #[cfg_attr(windows, allow(dead_code))]
+    Conecta(u8, Result<(), String>),
     /// Terminó de probarse la clave maestra.
     Baul(u64, Box<Result<crate::boveda::Boveda, crate::boveda::Fallo>>),
     Fin(u32),

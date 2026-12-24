@@ -97,7 +97,7 @@ Pon **tu foto de fondo** y regula su intensidad y su desenfoque. Terminaluchi ba
 
 - Pestañas, grupos y paneles divididos, con terminales abajo; si cierras una pestaña sin querer, `Ctrl+Mayús+Z` la reabre
 - El Baúl guarda tus cuentas y API keys cifradas en tu equipo (Argon2id y XChaCha20-Poly1305). Si olvidas la clave maestra, no se pueden recuperar
-- En Linux, un agente puede usar una API key del Baúl con tu permiso y sin verla: `terminaluchi baul usar groq -- comando`. El programa que autorizas sí la recibe, así que lee la orden antes de aceptar
+- En Linux, con «Conectar agentes», Claude Code, Antigravity, Codex o Gemini inician sesión en tus sitios (con Obscura) y usan tus API keys, siempre con tu permiso. No reciben la contraseña, pero sí pueden actuar con la sesión abierta. Un comando que autorizas recibe la llave, y un programa malicioso de tu usuario podría leerla mientras corre: lee la orden antes de aceptar
 - Proyectos de varias carpetas que se abren juntos; lee las *launch configurations* de Warp
 - Puertos en uso por tus proyectos, para abrirlos o detenerlos
 - Estadísticas de uso de tus agentes

@@ -15,6 +15,8 @@ mod iconos;
 mod interfaz;
 mod lienzo;
 mod mural;
+#[cfg(unix)]
+mod navegador;
 mod avisos;
 mod baul;
 mod boveda;

@@ -107,7 +107,7 @@ impl App {
             if p.is_empty() { p.push(("sin cambios".into(), t.tenue)); }
             v.push(Etiqueta { icono: Icono::Cambios, color: t.tenue, partes: p, accion: Accion::VerCambios });
         }
-        let (tam, hueco, alto) = (g.px * 0.94, g.p(8.0), g.celda.1 + g.p(6.0));
+        let (tam, hueco, alto) = (g.px * 0.94, g.p(8.0), g.celda.1 + g.p(4.0));
         let fijo = g.p(31.0) as f32;
         let sep = 7.0 * g.s;
         let ancho = |g: &mut Grafico, e: &Etiqueta| fijo + e.partes.iter().map(|p| g.fuentes.ancho(LETRA, tam, &p.0)).sum::<f32>() + sep * e.partes.len().saturating_sub(1) as f32;
@@ -118,7 +118,7 @@ impl App {
         let ruta = ruta_corta(cwd, |s| celda.borrow_mut().fuentes.ancho(LETRA, tam, s) <= libre);
         v[carpeta].partes[0].0 = ruta;
         // La fila de arriba del prompt está vacía: se sube un poco para no tocar lo que se escribe.
-        let (y, mut x) = (y - g.p(7.0), x);
+        let (y, mut x) = (y - g.p(9.0), x);
         for e in &v {
             let w = ancho(g, e) as i32;
             if x + w > fin { break; }
