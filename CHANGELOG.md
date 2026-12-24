@@ -2,7 +2,7 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [0.6.0] - 2026-12-24
 
 ### Novedades
 
