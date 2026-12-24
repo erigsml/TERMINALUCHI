@@ -41,6 +41,7 @@ pub fn abrir(a: &Pedido) -> std::io::Result<(Pty, Lazo)> {
     };
     for (k, _) in std::env::vars_os() { if super::sobra(&k.to_string_lossy()) { cmd.env_remove(&k); } }
     cmd.envs(ENTORNO).env("TLU_CLAVE", a.clave).current_dir(a.cwd).env("PWD", a.cwd);
+    if let Some(r) = crate::pedidos::ruta() { cmd.env(crate::pedidos::VARIABLE, r); }
     cmd.stdin(Stdio::from(esclavo.try_clone()?)).stdout(Stdio::from(esclavo.try_clone()?)).stderr(Stdio::from(esclavo));
     let mut reserva = None;
     let mut lado_hijo = None;

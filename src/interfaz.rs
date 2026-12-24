@@ -269,7 +269,8 @@ impl App {
                     }
                     w.filas = nuevas;
                     if a < z { danos.push((0, a as i32, an, (z - a) as i32)); }
-                    if let Some(Some(d)) = w.danos.front_mut() { *d = (a as i32, z as i32); }
+                    // Con un menú abierto, esas filas son solo de las animaciones: apuntarlas haría que el otro búfer pintara la terminal encima.
+                    if !self.tapado() && let Some(Some(d)) = w.danos.front_mut() { *d = (a as i32, z as i32); }
                     // El búfer siempre se entrega: así el otro también se pone al día.
                     if danos.is_empty() { danos.push((0, 0, 1, 1)); }
                 }
@@ -311,6 +312,10 @@ impl App {
         h.finish()
     }
 
+    /// Hay algo dibujado encima de las terminales: retocar solo una franja lo borraría.
+    fn tapado(&self) -> bool {
+        self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.editor.is_some() || self.baul.visible || self.baul.hay_pedidos() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista()
+    }
     /// Franja de la ventana donde cambió el texto de alguna terminal; `None` si hay que redibujar todo.
     fn franja_nueva(&self, g: &mut Grafico) -> Option<Franja> {
         let (ch, pad) = (g.celda.1, g.pad.1);
@@ -336,8 +341,7 @@ impl App {
             let y = |f: i32| r.1 + pad + f * ch;
             fr = unir(fr, (if a <= 1 { r.1 } else { y(a - 1) }, if z >= filas - 2 { r.1 + r.3 } else { y(z + 2) }));
         }
-        let tapado = self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.editor.is_some() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista();
-        (fr == NADA || !tapado).then_some(fr)
+        (fr == NADA || !self.tapado()).then_some(fr)
     }
 
     /// Redibuja una franja de las terminales; lo demás del búfer ya está bien.
@@ -465,9 +469,11 @@ impl App {
         self.pintar_asoma(l, g, h - pie);
         self.pintar_notas(l, g, alto);
         self.pintar_puertos(l, g, h - pie);
+        self.pintar_pedido(l, g, alto, h - pie);
         self.pintar_menu(l, g);
         self.pintar_paleta(l, g);
         self.pintar_editor(l, g);
+        self.pintar_baul(l, g);
         self.pintar_confirma(l, g);
     }
 
@@ -527,6 +533,14 @@ impl App {
         if self.puertos.abierto || en { l.redondo(x, y, w, h, 6.0 * g.s, if self.puertos.abierto { t.activo } else { t.sobre }, 255); }
         g.icono(l, Icono::Enchufe, (x + g.p(13.0)) as f32, cy, 13.0, if np > 0 { t.verde } else { t.tenue });
         g.txt(l, &s, (x + g.p(24.0)) as f32, by, 11.5, if self.puertos.abierto || en { t.texto } else { t.tenue });
+        // El Baúl: verde mientras está abierto.
+        let w = g.ancho("Baúl", 11.5) as i32 + g.p(33.0);
+        x -= w + g.p(4.0);
+        let en = g.zona((x, y, w, h), Accion::Baul(crate::baul::Toca::Ver));
+        if en { l.redondo(x, y, w, h, 6.0 * g.s, t.sobre, 255); }
+        let ab = self.baul.abierto();
+        g.icono(l, if ab { Icono::Abierto } else { Icono::Candado }, (x + g.p(13.0)) as f32, cy, 13.0, if ab { t.verde } else { t.tenue });
+        g.txt(l, "Baúl", (x + g.p(24.0)) as f32, by, 11.5, if en { t.texto } else { t.tenue });
         let limite = x - g.p(8.0);
         // Terminales de abajo.
         let (n, ab) = (p.abajo.as_ref().map(|a| a.ids.len()).unwrap_or(0), p.abajo_act().is_some());

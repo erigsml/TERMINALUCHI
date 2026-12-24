@@ -22,6 +22,13 @@ use std::time::{Duration, Instant};
 #[derive(Debug)]
 pub enum Aviso {
     Cambio,
+    /// Un proceso pide algo del Baúl, o dejó de esperarlo.
+    #[cfg_attr(windows, allow(dead_code))]
+    Pide(Box<crate::pedidos::Pedido>),
+    #[cfg_attr(windows, allow(dead_code))]
+    Retira(u64),
+    /// Terminó de probarse la clave maestra.
+    Baul(u64, Box<Result<crate::boveda::Boveda, crate::boveda::Fallo>>),
     Fin(u32),
     Portapapeles(String),
     Mensaje(u32, String),

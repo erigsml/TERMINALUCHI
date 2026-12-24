@@ -17,6 +17,8 @@ pub fn pide_pintar(_: &winit::window::Window) -> bool { false }
 pub fn soltar_memoria() { unsafe { libc::malloc_trim(0); } }
 pub fn datos_locales() -> Option<std::path::PathBuf> { None }
 pub fn sin_prisa() { unsafe { libc::nice(10); } }
+/// Con el Baúl abierto, ningún otro programa tuyo puede leer la memoria de Terminaluchi ni quedan volcados si falla.
+pub fn reservado(si: bool) { unsafe { libc::prctl(libc::PR_SET_DUMPABLE, if si { 0 } else { 1 }, 0, 0, 0); } }
 pub fn bytes_al_azar(b: &mut [u8]) -> std::io::Result<()> { std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, b) }
 
 pub fn orden(programa: &str) -> Command { Command::new(programa) }

@@ -47,7 +47,7 @@ pub enum Accion {
     NuevaSesion(u8), Buscador, IrPanel(u32), Retomar(String), Historial,
     Uso, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
-    Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Detalles, GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
+    Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
     Arbol(PathBuf, bool), Menu(Orden), BuscarOtro(bool), CerrarBusqueda,
 }
 /// Opciones de los menús.
@@ -254,6 +254,7 @@ pub struct App {
     pub en_enlace: Option<Enlace>,
     pub marcas: std::collections::HashMap<String, u32>,
     pub confirma: Option<Confirma>,
+    pub baul: crate::baul::Baul,
     /// Próximo cuadro del cursor que respira.
     pub respiro: Option<Instant>,
     /// Repositorio de la carpeta actual, para la barra de abajo.
@@ -297,6 +298,8 @@ impl App {
         // Solo la primera ventana guarda y restaura las pestañas.
         let dueno = std::fs::File::create(config::dir_estado().join("bloqueo")).ok()
             .filter(|f| f.try_lock().is_ok());
+        // Antes de abrir terminales, que heredan la dirección.
+        crate::pedidos::escuchar(proxy.clone());
         let mut a = App {
             proxy, win: None, g: None, pestanas: vec![], activa: 0, paneles: HashMap::new(), sig: 1, reserva: None, pedir_reserva: None,
             mods: ModifiersState::empty(), raton: (-1.0, -1.0), sobre: usize::MAX, arrastre: Arrastre::Nada, clics: (inicio, (0.0, 0.0), 0), movio: false,
@@ -304,7 +307,7 @@ impl App {
             arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
-            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
+            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
             #[cfg(feature = "pruebas")]
             guion: (std::env::var("TLU_GUION").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default().lines().map(String::from).collect(), inicio),
             #[cfg(feature = "pruebas")]
@@ -721,6 +724,9 @@ impl App {
     }
     pub fn salir(&mut self, el: &ActiveEventLoop) {
         avisos::cerrar_escritorio();
+        self.olvidar_copiado();
+        self.echar_llave();
+        crate::pedidos::cerrar();
         self.guardar();
         self.paneles.clear();
         self.reserva = None;
@@ -1142,6 +1148,7 @@ impl App {
             Accion::Detalles => self.detalles(),
             Accion::GuardarCierre => self.guardar_y_cerrar(el),
             Accion::Editor(q) => self.tocar_editor(q),
+            Accion::Baul(q) => self.tocar_baul(q),
             Accion::Puertos => { self.puertos.abierto = !self.puertos.abierto; if self.puertos.abierto { self.mirar_puertos(); } }
             Accion::OtrosPuertos => self.puertos.otros = !self.puertos.otros,
             Accion::Puerto(p, n, b) => self.boton_puerto(p, n, b),
@@ -1223,6 +1230,7 @@ impl App {
         let (ct, sh, al) = (m.control_key(), m.shift_key(), m.alt_key());
         if matches!(k, Key::Named(NamedKey::Control | NamedKey::Shift | NamedKey::Alt | NamedKey::AltGraph | NamedKey::Super | NamedKey::CapsLock)) { return; }
         let esc = *k == Key::Named(NamedKey::Escape);
+        if self.baul.visible && self.confirma.is_none() { self.teclear_baul(k, texto, ct); return; }
         if self.editor.is_some() { self.teclear_editor(k, texto, ct); return; }
         // Con la pregunta de cierre en pantalla, el teclado es solo para ella.
         if self.confirma.is_some() { if esc { self.responder_cierre(false, el); } else if *k == Key::Named(NamedKey::Enter) { if self.hay_sucios() { self.guardar_y_cerrar(el) } else { self.responder_cierre(true, el) } } return; }
@@ -1406,6 +1414,7 @@ impl App {
             Atajo::Archivos => self.accion(Accion::Modo(!self.modo_archivos), el),
             Atajo::Historial => { self.barra = true; self.modo_archivos = false; self.accion(Accion::Historial, el) }
             Atajo::Uso => self.accion(Accion::Uso, el),
+            Atajo::Baul => self.ver_baul(),
             Atajo::Ajustes => self.accion(Accion::VerAjustes, el),
             Atajo::Mas => self.acercar(1),
             Atajo::Menos => self.acercar(-1),
@@ -1787,6 +1796,7 @@ impl App {
             if n != 0.0 { self.rueda -= n; self.acercar(n as i32); }
             return;
         }
+        if self.baul.visible { self.girar_baul(lineas); return; }
         if self.editor.is_some() { self.girar_editor(lineas); return; }
         let (x, y) = self.raton;
         let s = self.g.as_ref().map(|g| g.s).unwrap_or(1.0);
@@ -1915,6 +1925,8 @@ impl App {
                 "sin_agente" => self.tocar_editor(Toque::Agente(None)),
                 "proyecto" => self.editar_proyecto(None, None),
                 "marca" => { let p = PathBuf::from(r); self.tocar_editor(Toque::Carpeta(p)) }
+                "baul" => self.ver_baul(),
+                "baul_en" => { let z = self.g.as_ref().and_then(|g| g.zonas.iter().find(|z| matches!(&z.1, Accion::Baul(q) if format!("{q:?}") == r)).map(|z| z.0)); if let Some(z) = z { self.mover(z.0 as f32 + 5.0, z.1 as f32 + 5.0); self.boton(true, MouseButton::Left, el); self.boton(false, MouseButton::Left, el); } else { eprintln!("[baul_en] no está: {r}"); } }
                 "puertos" => self.accion(Accion::Puertos, el),
                 "cerrar" => self.pedir_cierre(if r == "todo" { Cierre::Todo } else { Cierre::Pestanas(vec![self.pestanas[r.parse::<usize>().unwrap()].foco]) }, el),
                 "campana" => { self.notas.abierta = true; self.repintar(); }
@@ -2059,6 +2071,7 @@ impl ApplicationHandler<Aviso> for App {
         if self.notas.vence().is_some_and(|t| t <= ahora) { self.vencer_tarjetas(); }
         if self.puertos.proxima.is_some_and(|t| t <= ahora) { self.mirar_puertos(); }
         if self.espera.as_ref().is_some_and(|e| e.cuando <= ahora) { self.fin_espera(); }
+        if self.baul.proxima().is_some_and(|t| t <= ahora) { self.vigilar_baul(); }
         if self.respiro.is_some_and(|t| t <= ahora) { self.respirar(); }
         if self.pedir_reserva.is_some_and(|t| t <= ahora) {
             self.pedir_reserva = None;
@@ -2071,7 +2084,7 @@ impl ApplicationHandler<Aviso> for App {
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         #[allow(unused_mut)]
-        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.espera.as_ref().map(|e| e.cuando)].into_iter().flatten().min();
+        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.espera.as_ref().map(|e| e.cuando)].into_iter().flatten().min();
         #[cfg(feature = "pruebas")]
         if !self.guion.0.is_empty() { t = Some(t.map_or(self.guion.1, |x| x.min(self.guion.1))); }
         el.set_control_flow(match t { Some(t) => ControlFlow::WaitUntil(t), None => ControlFlow::Wait });
@@ -2084,6 +2097,9 @@ impl ApplicationHandler<Aviso> for App {
                 if self.reserva.as_ref().is_some_and(|r| r.comun.id.load(Relaxed) == id) { self.reserva = None; }
                 else if self.paneles.contains_key(&id) { self.cerrar_panel(id, el); }
             }
+            Aviso::Pide(p) => self.llega_pedido(*p),
+            Aviso::Retira(id) => self.retirar_pedido(id),
+            Aviso::Baul(n, r) => self.llega_baul(n, *r),
             Aviso::Config => self.releer_cfg(),
             Aviso::Mural(r, w, h) => {
                 self.mural.ocupado = false;
@@ -2160,6 +2176,8 @@ impl ApplicationHandler<Aviso> for App {
             WindowEvent::ModifiersChanged(m) => { self.mods = m.state(); if self.en_enlace.is_some() { if let Some(w) = &self.win { w.v.set_cursor(if self.mods.control_key() { CursorIcon::Pointer } else { CursorIcon::Text }); } self.repintar(); } }
             WindowEvent::Focused(f) => {
                 self.enfocada = f;
+                // Al volver de una suspensión, el reloj del programa no se enteró del rato que pasó.
+                self.vigilar_baul();
                 if f { self.mirar_sistema(); self.puertos_en(300); if !self.repo.0.as_os_str().is_empty() { self.mirar_repo(self.repo.0.clone()); } self.notas.de_vuelta(); self.mirar_externos(); self.al_enfocar(); }
                 if let Some(t) = self.panel().and_then(|p| p.viva.as_ref()) { if t.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) { t.escribir(if f { b"\x1b[I" } else { b"\x1b[O" }); } }
                 self.repintar();

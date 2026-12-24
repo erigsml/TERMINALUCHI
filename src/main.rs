@@ -16,6 +16,8 @@ mod interfaz;
 mod lienzo;
 mod mural;
 mod avisos;
+mod baul;
+mod boveda;
 mod procesos;
 mod proyectos;
 mod pty;
@@ -23,6 +25,7 @@ mod shell;
 mod sistema;
 mod editar;
 mod parche;
+mod pedidos;
 mod sugerir;
 mod teclas;
 mod tema;
@@ -48,7 +51,8 @@ fn main() {
     let arg = std::env::args().nth(1);
     match arg.as_deref() {
         Some("--version" | "-V") => { println!("terminaluchi {}", env!("CARGO_PKG_VERSION")); return; }
-        Some("--help" | "-h") => { println!("Uso: terminaluchi [carpeta]\n\nConfiguración: ~/.config/terminaluchi/config.toml"); return; }
+        Some("--help" | "-h") => { println!("Uso: terminaluchi [carpeta]\n     terminaluchi baul    API keys del Baúl para tus agentes\n\nConfiguración: ~/.config/terminaluchi/config.toml"); return; }
+        Some("baul") => std::process::exit(pedidos::correr(&std::env::args().skip(2).collect::<Vec<_>>())),
         _ => {}
     }
     let carpeta = arg.and_then(|a| std::fs::canonicalize(a).ok()).filter(|p| p.is_dir()).map(sin_prefijo);

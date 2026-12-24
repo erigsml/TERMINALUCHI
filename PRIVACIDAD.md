@@ -9,6 +9,7 @@
 - **Lo suyo:** tu configuración, las pestañas y carpetas que tenías abiertas, el historial de comandos, tus espacios de trabajo y las fotos de fondo que elijas.
 - **Tus carpetas:** muestra los archivos y los cambios de git de las carpetas que abres.
 - **Tus agentes:** si usas Claude Code u otro agente, lee las sesiones que este ya guarda en tu equipo para mostrarte el historial y el uso, y conserva un índice para buscar más rápido.
+- **El Baúl:** si lo usas, las cuentas y API keys que guardes, cifradas con tu clave maestra. La clave no se guarda en ningún lado, así que nadie puede recuperarla. Si tus agentes piden API keys, se anota la fecha, quién la pidió, su nombre, la orden y tu respuesta, nunca la llave.
 
 Todo se queda en tu equipo. Para borrarlo, elimina estas carpetas:
 
@@ -29,4 +30,4 @@ Si esto cambia, se actualizará esta página. ¿Dudas? Abre un [issue](https://g
 
 ## Privacy (English)
 
-**Terminaluchi does not collect or send your data.** It has no accounts, ads or usage tracking, and its author receives nothing about what you do in it. Your settings, open tabs, command history and workspaces, and an index of the agent sessions already stored on your computer, stay on your computer. Programs you run inside the terminal may connect to the internet on their own, under their own privacy policies. Questions: open an [issue](https://github.com/erigsml/TERMINALUCHI/issues) (public, so please leave out personal data).
+**Terminaluchi does not collect or send your data.** It has no accounts, ads or usage tracking, and its author receives nothing about what you do in it. Your settings, open tabs, command history and workspaces, and an index of the agent sessions already stored on your computer, stay on your computer. If you use the vault (Baúl), your credentials are stored encrypted with your master password, which is never saved. Programs you run inside the terminal may connect to the internet on their own, under their own privacy policies. Questions: open an [issue](https://github.com/erigsml/TERMINALUCHI/issues) (public, so please leave out personal data).

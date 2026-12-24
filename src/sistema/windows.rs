@@ -55,6 +55,8 @@ pub fn datos_locales() -> Option<PathBuf> {
     }).clone()
 }
 pub fn sin_prisa() { unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); } }
+/// Windows no tiene un equivalente sencillo.
+pub fn reservado(_: bool) {}
 pub fn bytes_al_azar(b: &mut [u8]) -> std::io::Result<()> {
     #[link(name = "advapi32")]
     unsafe extern "system" { fn SystemFunction036(b: *mut u8, n: u32) -> u8; }

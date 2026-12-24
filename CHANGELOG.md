@@ -2,6 +2,17 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Novedades
+
+- El Baúl: guarda tus cuentas y API keys cifradas en tu equipo, detrás de una clave maestra. Botón «Baúl» abajo o `Ctrl+Mayús+A`. Se cierra solo tras 10 minutos sin usarlo; el tiempo se cambia en Ajustes.
+- En Linux, tus agentes pueden usar las API keys del Baúl sin verlas: `terminaluchi baul usar NOMBRE -- comando`. Una tarjeta te muestra quién la pide y la orden completa, y tú decides: una vez, 15 minutos o no. Queda anotado en el registro.
+
+### Arreglos
+
+- Un menú abierto sobre la terminal ya no parpadea ni queda tapado a trozos.
+
 ## [0.5.1] - 2026-12-23
 
 ### Arreglos
