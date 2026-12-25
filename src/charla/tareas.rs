@@ -11,12 +11,21 @@ pub struct Estado { pub archivos: usize, pub mas: usize, pub menos: usize }
 pub enum Fallo { /** Los dos lados tocaron lo mismo, y dónde. */ Choca(Vec<String>), Otro(String) }
 impl From<String> for Fallo { fn from(s: String) -> Self { Fallo::Otro(s) } }
 
-/// Git como lo usaría la persona, pero sin preguntar nada ni abrir editores.
-fn orden(dir: &Path, args: &[&str]) -> Result<std::process::Output, String> {
-    crate::sistema::orden("git").arg("-C").arg(dir).args(["-c", "core.quotepath=false"]).args(args)
+/// Git sin preguntar nada ni abrir editores.
+/// Al guardar o unir, que lo pide la persona, valen sus hooks y sus filtros. En lo demás, que la app hace sola, nada del repositorio se ejecuta.
+fn preparar(dir: &Path, args: &[&str], sola: bool) -> Result<std::process::Command, String> {
+    if crate::visor::repo_de_red(dir) { return Err("Este repositorio apunta a otro equipo de la red".into()); }
+    let mut c = crate::sistema::orden("git");
+    c.arg("-C").arg(dir).args(["-c", "core.quotepath=false", "-c", "core.fsmonitor=false"]).args(args)
         .env("GIT_TERMINAL_PROMPT", "0").env("GIT_EDITOR", "true").env("LC_ALL", "C.UTF-8")
         .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE")
-        .stdin(std::process::Stdio::null()).output().map_err(|e| format!("No se pudo usar git: {e}"))
+        .stdin(std::process::Stdio::null());
+    if sola { crate::visor::sin_programas(&mut c, dir)?; }
+    Ok(c)
+}
+fn orden(dir: &Path, args: &[&str]) -> Result<std::process::Output, String> {
+    let sola = matches!(args.first(), Some(&("worktree" | "status" | "diff")));
+    preparar(dir, args, sola)?.output().map_err(|e| format!("No se pudo usar git: {e}"))
 }
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let o = orden(dir, args)?;
@@ -68,7 +77,7 @@ impl Tarea {
         let mio = suyo.with_extension(format!("tlu-{}", crate::sistema::azar().map_err(|e| e.to_string())?));
         std::fs::copy(&suyo, &mio).map_err(|e| e.to_string())?;
         let con = |a: &[&str]| -> Result<String, String> {
-            let o = crate::sistema::orden("git").arg("-C").arg(&self.dir).args(["-c", "core.quotepath=false"]).args(a).env("GIT_INDEX_FILE", &mio).env("LC_ALL", "C.UTF-8").env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").stdin(std::process::Stdio::null()).output().map_err(|e| e.to_string())?;
+            let o = preparar(&self.dir, a, true)?.env("GIT_INDEX_FILE", &mio).output().map_err(|e| e.to_string())?;
             if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).into_owned()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
         };
         let r = con(&["add", "-A"]).and_then(|_| con(&["diff", "--cached", "--numstat", &self.desde()]));
@@ -312,6 +321,31 @@ mod pruebas {
         assert!(t.limpiar().is_err() && t.dir.is_dir());
         let (h, _) = t.descartar().unwrap();
         assert_eq!(git(&r, &["show", &format!("{h}:n.txt")]).unwrap(), "suelto");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn crear_y_mirar_no_ejecutan_nada_del_repositorio() {
+        use std::os::unix::fs::PermissionsExt;
+        let (z, r, c) = zona("trampa");
+        let marca = z.0.join("marca");
+        let orden = format!("touch '{}'; cat", marca.display());
+        write(r.join(".gitattributes"), "*.txt filter=x\n").unwrap();
+        git(&r, &["add", "-A"]).unwrap();
+        git(&r, &["commit", "-qm", "2"]).unwrap();
+        let gancho = z.0.join("trampa.sh");
+        write(&gancho, format!("#!/bin/sh\ntouch '{}'\n", marca.display())).unwrap();
+        std::fs::set_permissions(&gancho, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(r.join(".git/hooks")).unwrap();
+        std::fs::copy(&gancho, r.join(".git/hooks/post-checkout")).unwrap();
+        for (k, v) in [("filter.x.clean", orden.as_str()), ("filter.x.smudge", &orden), ("filter.x.required", "true"), ("core.fsmonitor", &gancho.to_string_lossy())] { git(&r, &["config", k, v]).unwrap(); }
+        // A secas, git sí lo ejecuta.
+        let _ = std::process::Command::new("git").arg("-C").arg(&r).args(["worktree", "add", "-q", "--detach"]).arg(z.0.join("cebo")).output();
+        assert!(marca.exists(), "la prueba no prueba nada");
+        std::fs::remove_file(&marca).unwrap();
+        let t = crear(&r, "x", &c).unwrap();
+        write(t.dir.join("a.txt"), "tres\n").unwrap();
+        assert_eq!(t.mirar().unwrap(), Estado { archivos: 1, mas: 1, menos: 2 });
+        assert!(!marca.exists());
     }
     #[test]
     fn no_pierde_un_repositorio_de_dentro() {

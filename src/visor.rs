@@ -136,24 +136,35 @@ fn orden_git(dir: &Path) -> Command {
         .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     c
 }
+/// Los «filter» que trae el repositorio son programas: así se apagan.
+/// Los que configuraste tú para todo el equipo (git-lfs, por ejemplo) siguen valiendo.
+fn filtros_fuera(dir: &Path) -> Option<Vec<(String, String)>> {
+    let o = orden_git(dir).args(["config", "--show-scope", "--null", "--name-only", "--get-regexp", r"^filter\."]).output().ok()?;
+    let t = String::from_utf8(o.stdout).ok()?;
+    let v: Vec<&str> = t.split_terminator('\0').collect();
+    let fs = v.chunks_exact(2).filter(|x| matches!(x[0], "local" | "worktree")).filter_map(|x| x[1].rsplit_once('.'));
+    Some(fs.flat_map(|(f, _)| [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")].map(|(k, v)| (format!("{f}.{k}"), v.to_string()))).collect())
+}
+fn con_ajustes(c: &mut Command, v: &[(String, String)]) {
+    if v.is_empty() { return; }
+    for (n, (k, x)) in v.iter().enumerate() { c.env(format!("GIT_CONFIG_KEY_{n}"), k).env(format!("GIT_CONFIG_VALUE_{n}"), x); }
+    c.env("GIT_CONFIG_COUNT", v.len().to_string());
+}
+/// Para lo que la app hace sola en un repositorio, aunque escriba en él: ni filtros, ni hooks, ni programas suyos.
+pub fn sin_programas(c: &mut Command, dir: &Path) -> Result<(), String> {
+    let mut v = filtros_fuera(dir).ok_or("No se pudo leer la configuración de git")?;
+    // Una carpeta que no existe: ahí no hay ningún hook.
+    v.push(("core.hooksPath".into(), crate::config::dir_estado().join("sin-hooks").to_string_lossy().into_owned()));
+    v.push(("core.fsmonitor".into(), "false".into()));
+    con_ajustes(c, &v);
+    c.env("GIT_NO_LAZY_FETCH", "1").env("GIT_ALLOW_PROTOCOL", "ninguno");
+    Ok(())
+}
+pub fn repo_de_red(dir: &Path) -> bool { cfg!(windows) && git_de_red(dir) }
 pub fn git_crudo(dir: &Path, args: &[&str]) -> Option<std::process::Output> {
     let mut c = orden_git(dir);
-    // Al comparar con los archivos, git pasa cada uno por los «filter» del repositorio, que son programas: se apagan.
-    // Los que configuraste tú para todo el equipo (git-lfs, por ejemplo) siguen valiendo.
-    if args.iter().any(|a| matches!(*a, "status" | "diff" | "blame")) {
-        let o = orden_git(dir).args(["config", "--show-scope", "--null", "--name-only", "--get-regexp", r"^filter\."]).output().ok()?;
-        let t = String::from_utf8(o.stdout).ok()?;
-        let v: Vec<&str> = t.split_terminator('\0').collect();
-        let mut n = 0;
-        for x in v.chunks_exact(2).filter(|x| matches!(x[0], "local" | "worktree")) {
-            let Some((f, _)) = x[1].rsplit_once('.') else { continue };
-            for (k, val) in [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")] {
-                c.env(format!("GIT_CONFIG_KEY_{n}"), format!("{f}.{k}")).env(format!("GIT_CONFIG_VALUE_{n}"), val);
-                n += 1;
-            }
-        }
-        if n > 0 { c.env("GIT_CONFIG_COUNT", n.to_string()); }
-    }
+    // Al comparar con los archivos, git los pasaría por esos filtros.
+    if args.iter().any(|a| matches!(*a, "status" | "diff" | "blame")) { con_ajustes(&mut c, &filtros_fuera(dir)?); }
     c.args(args).output().ok()
 }
 pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
