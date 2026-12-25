@@ -1115,7 +1115,8 @@ fn fecha_de(id: &str) -> Option<std::time::SystemTime> { std::fs::metadata(archi
 /// Si se cierra a mitad de una respuesta, lo dicho hasta ahí no se pierde.
 impl Drop for Charla { fn drop(&mut self) { if let Some(q) = self.corre.take() { q.parar(); } let (b, a) = self.sin_enviar(); if self.turno.is_some() || b != self.g.borrador || a != self.g.adjuntos { self.guardar(); } } }
 /// Si lo aceptado para una carpeta vale en otra: es la misma o está dentro, y no es un sitio delicado como `.git` o `.claude`.
-fn de_la_casa(casa: &Path, d: &Path) -> bool { matches!((casa.canonicalize(), d.canonicalize()), (Ok(a), Ok(b)) if a == b) || suyos(casa, &[d.into()]) }
+/// Tiene que existir y venir entera: ante la duda, se pregunta.
+fn de_la_casa(casa: &Path, d: &Path) -> bool { d.is_absolute() && matches!((casa.canonicalize(), d.canonicalize()), (Ok(a), Ok(b)) if b.is_dir() && (a == b || suyos(&a, &[d.into()]))) }
 /// ¿Son todos archivos de su carpeta? Lo de git y lo que da órdenes a los agentes se sigue preguntando.
 fn suyos(cwd: &Path, v: &[PathBuf]) -> bool {
     let Ok(cwd) = cwd.canonicalize() else { return false };
@@ -1228,7 +1229,9 @@ mod pruebas {
         // Una sesión delegada solo hereda el permiso dentro del proyecto, y nunca en sus carpetas delicadas.
         std::fs::create_dir_all(p.join(".git/hooks")).unwrap();
         assert!(de_la_casa(&p, &p) && de_la_casa(&p, &p.join("src")));
-        for r in [d.clone(), p.join(".git"), p.join(".git/hooks"), p.join("src/../.."), "/etc".into()] { assert!(!de_la_casa(&p, &r), "{r:?}"); }
+        for r in [d.clone(), p.join(".git"), p.join(".git/hooks"), p.join("src/../.."), "/etc".into(), " /etc".into(), "src".into(), p.join("no-existe")] { assert!(!de_la_casa(&p, &r), "{r:?}"); }
+        let pide = |t: &str| orquesta::carpeta(&serde_json::json!(t));
+        assert!(pide(" /etc\n") == Some("/etc".into()) && pide("  ").is_none());
         assert!(!suyos(&p, &[]) && !suyos(&p, &["src/a".into(), "/x".into()]));
         std::fs::remove_dir_all(&d).unwrap();
     }

@@ -139,6 +139,8 @@ fn cual_modelo(v: &[(String, String)], q: &str) -> Option<String> {
     if q.is_empty() { return None; }
     v.iter().find(|m| plano(&m.0) == todo || plano(&m.0) == q || plano(&m.1) == q).or_else(|| v.iter().find(|m| plano(&m.1).contains(q))).map(|m| m.0.clone())
 }
+/// La carpeta que pide `delegar`. La leen igual quien da el permiso y quien abre la sesión: si no, se aprobaría una y se abriría otra.
+pub fn carpeta(v: &Value) -> Option<PathBuf> { v.as_str().map(str::trim).filter(|d| !d.is_empty()).map(|d| PathBuf::from(config::expandir(d))) }
 impl Charla {
     pub fn corto(&self) -> &str { self.g.id.get(..8).unwrap_or(&self.g.id) }
     fn ultima(&self) -> String { self.g.cosas.iter().rev().find_map(|c| if let Cosa::Dice { texto, .. } = c && !matches!(c, Cosa::Dice { de, .. } if de == super::ejecutar::DE) { Some(texto.trim().chars().take(RESUMEN).collect()) } else { None }).unwrap_or_default() }
@@ -190,7 +192,7 @@ impl App {
                     (Some(m), None) if !m.starts_with('-') => Some(m.to_string()),
                     _ => None,
                 };
-                let cwd = match texto("carpeta") { Some(d) => PathBuf::from(config::expandir(d)), None => casa.clone() };
+                let cwd = carpeta(&a["carpeta"]).unwrap_or_else(|| casa.clone());
                 if !cwd.is_absolute() || !cwd.is_dir() { return Err(format!("La carpeta {} no existe", cwd.display())); }
                 let mut h = Charla::nueva(cwd.clone(), &self.gustos, &self.cfg);
                 h.hermanas = self.carpetas_de(&cwd).into_iter().filter(|d| *d != cwd).collect();
