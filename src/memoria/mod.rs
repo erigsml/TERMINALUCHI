@@ -522,6 +522,7 @@ pub(crate) mod pruebas {
         std::fs::create_dir_all(d.join("tienda/.git/worktrees/t1")).unwrap();
         std::fs::create_dir_all(d.join("tienda/src")).unwrap();
         std::fs::create_dir_all(d.join("copia")).unwrap();
+        std::fs::write(d.join("tienda/.git/worktrees/t1/HEAD"), "ref: refs/heads/t1\n").unwrap();
         std::fs::write(d.join("copia/.git"), format!("gitdir: {}\n", d.join("tienda/.git/worktrees/t1").display())).unwrap();
         assert_eq!(repo(&d.join("copia")), Some(d.join("copia")));
         std::fs::write(d.join("tienda/.git/worktrees/t1/gitdir"), format!("{}\n", d.join("copia/.git").display())).unwrap();

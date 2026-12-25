@@ -30,7 +30,12 @@ impl Linea {
     /// La letra más cercana a esa posición.
     pub fn letra_en(&self, px: f32, s: f32, m: Medir) -> usize {
         let mut k = 0;
-        for t in &self.trozos { let mut x = t.x; for c in t.t.chars() { let a = m(t.e.cara, t.e.tam * s, c); if px < x + a / 2.0 { return k; } x += a; k += 1; } }
+        for (i, t) in self.trozos.iter().enumerate() { let mut x = t.x; let mut letras = t.t.chars().peekable(); while let Some(c) = letras.next() {
+            let mut a = m(t.e.cara, t.e.tam * s, c);
+            // La última llega hasta el trozo siguiente, igual que se pinta: tras la viñeta de una lista hay un hueco.
+            if letras.peek().is_none() && let Some(q) = self.trozos.get(i + 1) { a = q.x - x; }
+            if px < x + a / 2.0 { return k; } x += a; k += 1;
+        } }
         k
     }
 }

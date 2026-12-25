@@ -232,7 +232,7 @@ mod pruebas {
         let _ = std::fs::remove_dir_all(&z);
         let r = z.join("Mi proyecto ñ");
         std::fs::create_dir_all(r.join("sub")).unwrap();
-        for a in [&["init", "-q", "-b", "main"][..], &["config", "user.name", "x"], &["config", "user.email", "x@x"], &["config", "commit.gpgsign", "false"]] { git(&r, a).unwrap(); }
+        for a in [&["init", "-q", "-b", "main"][..], &["config", "user.name", "x"], &["config", "user.email", "x@x"], &["config", "commit.gpgsign", "false"], &["config", "core.autocrlf", "false"]] { git(&r, a).unwrap(); }
         write(r.join("a.txt"), "uno\ndos\n").unwrap();
         write(r.join("sub/b.txt"), "b\n").unwrap();
         git(&r, &["add", "-A"]).unwrap();
