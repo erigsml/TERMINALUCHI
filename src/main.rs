@@ -17,6 +17,7 @@ mod gestor;
 mod iconos;
 mod interfaz;
 mod lienzo;
+mod memoria;
 mod mural;
 #[cfg(unix)]
 mod navegador;

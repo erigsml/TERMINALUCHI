@@ -43,6 +43,19 @@ pub fn bytes_al_azar(b: &mut [u8]) -> std::io::Result<()> { std::io::Read::read_
 
 pub fn orden(programa: &str) -> Command { Command::new(programa) }
 pub fn abrir_fuera(que: &str) { let mut c = Command::new("xdg-open"); c.arg(que); crate::app::lanzar(c); }
+/// La carpeta de documentos, la que diga el escritorio.
+pub fn documentos() -> PathBuf {
+    let h = crate::config::home();
+    let c = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| h.join(".config"));
+    // Si se quitó, el escritorio la apunta a la carpeta personal: eso no es una carpeta de documentos.
+    documentos_en(&std::fs::read_to_string(c.join("user-dirs.dirs")).unwrap_or_default(), &h).filter(|p| *p != h)
+        .or_else(|| ["Documentos", "Documents"].iter().map(|n| h.join(n)).find(|p| p.is_dir())).unwrap_or(h)
+}
+fn documentos_en(t: &str, h: &std::path::Path) -> Option<PathBuf> {
+    let v = t.lines().rev().find_map(|l| l.trim().strip_prefix("XDG_DOCUMENTS_DIR="))?.trim().trim_matches('"');
+    let p = match v.strip_prefix("$HOME") { Some(r) => h.join(r.trim_matches('/')), None => PathBuf::from(v) };
+    p.is_absolute().then(|| p.components().collect())
+}
 /// Solo lo puede leer su dueño.
 pub fn privado(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions { std::os::unix::fs::OpenOptionsExt::mode(o, 0o600) }
 
@@ -182,5 +195,17 @@ mod pruebas {
         super::reservado_siempre();
         super::reservado(false);
         assert_eq!(hay(), 0);
+    }
+}
+
+#[cfg(test)]
+mod pruebas_documentos {
+    #[test]
+    fn lee_xdg() {
+        let h = std::path::Path::new("/home/ana");
+        let d = |t: &str| super::documentos_en(t, h);
+        assert_eq!(d("# x\nXDG_DOCUMENTS_DIR=\"$HOME/Mis cosas\"\n"), Some("/home/ana/Mis cosas".into()));
+        assert_eq!(d("XDG_DOCUMENTS_DIR=\"$HOME/\""), Some(h.into()));
+        assert_eq!((d("XDG_DOCUMENTS_DIR=\"/datos/doc\""), d(""), d("XDG_DOCUMENTS_DIR=\"raro\"")), (Some("/datos/doc".into()), None, None));
     }
 }

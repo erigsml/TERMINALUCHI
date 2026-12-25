@@ -179,6 +179,19 @@ pub fn privado(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions { o }
 
 /// Abre el diálogo de Windows para elegir una foto. `Ok(None)` si se canceló.
 pub fn elegir_foto() -> Result<Option<PathBuf>, String> { Ok(elegir("Fotos\0*.jpg;*.jpeg;*.png;*.webp;*.bmp\0\0", 0).into_iter().next()) }
+/// La carpeta de documentos, aunque esté en OneDrive o se haya movido.
+pub fn documentos() -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath};
+    let mut p: *mut u16 = std::ptr::null_mut();
+    unsafe {
+        let r = SHGetKnownFolderPath(&FOLDERID_Documents, 0, std::ptr::null_mut(), &mut p);
+        let d = (r == 0 && !p.is_null()).then(|| { let n = (0..).take_while(|i| *p.add(*i) != 0).count(); PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(p, n))) });
+        CoTaskMemFree(p as _);
+        d.unwrap_or_else(|| crate::config::home().join("Documents"))
+    }
+}
 /// Diálogo para elegir una carpeta. `Ok(None)` si se canceló.
 pub fn elegir_carpeta() -> Result<Option<PathBuf>, String> {
     use std::os::windows::ffi::OsStringExt;
