@@ -5,7 +5,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 pub enum Atajo {
     Paleta, Espacios, Abajo, Agrupar, PorCarpeta, NuevaPestana, NuevaSesion, CerrarPanel, Reabrir, Siguiente, Anterior, DividirLado, DividirAbajo,
     Copiar, CopiarSalida, Pegar, Buscar, Limpiar, BloqueArriba, BloqueAbajo,
-    Barra, Archivos, Historial, Uso, Ajustes, Mas, Menos, TamanoNormal, Completa, Baul,
+    Barra, Archivos, Historial, Uso, Ajustes, Mas, Menos, TamanoNormal, Completa, Baul, Memoria,
 }
 use Atajo::*;
 #[rustfmt::skip]
@@ -34,6 +34,7 @@ pub const TODOS: &[(Atajo, &str, &str, &str)] = &[
     (Archivos, "archivos", "Carpetas o agentes", "ctrl+shift+o"),
     (Historial, "historial", "Historial de sesiones", "ctrl+shift+h"),
     (Uso, "estadisticas", "Estadísticas de uso", "ctrl+shift+u"),
+    (Memoria, "memoria", "Memoria de los agentes", "ctrl+shift+m"),
     (Baul, "baul", "Baúl de claves", "ctrl+shift+a"),
     (Ajustes, "ajustes", "Ajustes", "ctrl+,"),
     (Mas, "texto_mas", "Agrandar todo", "ctrl++"),

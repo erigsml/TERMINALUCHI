@@ -3,6 +3,7 @@
 pub mod agentes;
 pub mod nota;
 pub mod secretos;
+pub mod vista;
 use crate::config;
 pub use nota::{Clase, Nota};
 use nota::llano;
@@ -34,9 +35,9 @@ struct Estado { /** Lo que decía Ajustes, y la carpeta que salió de ahí. */ #
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Cambio { pub id: String, pub ruta: String, pub titulo: String, pub antes: Option<String>, pub version: String }
 /// Un proyecto: cómo se le reconoce y cómo se llama.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Proyecto { pub clave: String, pub nombre: String }
-#[derive(Clone, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Pedido { pub titulo: String, pub resumen: String, pub texto: String, pub clase: Option<Clase>, pub proyecto: Option<Proyecto>, /** La que se leyó, para actualizarla. */ pub version: Option<String>, /** Se parece a otra, pero es distinta. */ pub distinta: bool, /** Qué agente la escribe. */ pub origen: String }
 
 #[derive(Clone)]
@@ -65,6 +66,12 @@ static CARPETA: Mutex<String> = Mutex::new(String::new());
 static AVISO: Mutex<Option<String>> = Mutex::new(None);
 pub fn ajustar(c: &config::Config) { USAR.store(c.memoria, Relaxed); TOPE.store(c.memoria_indice as usize, Relaxed); *CARPETA.lock().unwrap() = c.memoria_carpeta.clone(); }
 pub fn encendida() -> bool { USAR.load(Relaxed) }
+/// La carpeta, para mostrarla en Ajustes. No la crea.
+pub fn donde(e: &str) -> String {
+    let r = Estado::leer(&config::dir_estado());
+    let p = r.raiz.filter(|_| r.eleccion == e).unwrap_or_else(|| if e == "propia" { crate::sistema::documentos().join(NOMBRE) } else { config::expandir(e) });
+    match p.strip_prefix(config::home()) { Ok(q) => format!("~/{}", q.display()), _ => p.display().to_string() }
+}
 pub fn aviso() -> Option<String> { AVISO.lock().unwrap().take() }
 /// La memoria de esta persona. Se crea la primera vez que hace falta.
 pub fn casa() -> Result<Almacen, String> {
@@ -242,7 +249,10 @@ impl Almacen {
         self.notas().into_iter().filter(|n| match (&n.clase, &n.proyecto) { (Clase::Proyecto, None) => false, (_, Some(x)) => Some(llano(x)) == c, _ => true }).collect()
     }
 
-    pub fn guardar(&self, p: &Pedido) -> Result<Cambio, String> {
+    pub fn guardar(&self, p: &Pedido) -> Result<Cambio, String> { self.escribir(p, false) }
+    /// Todo lo que se comprueba al guardar, sin guardar. Dice cómo quedaría.
+    pub fn revisar(&self, p: &Pedido) -> Result<Cambio, String> { self.escribir(p, true) }
+    fn escribir(&self, p: &Pedido, solo_ver: bool) -> Result<Cambio, String> {
         let titulo = nota::titulo(&p.titulo)?;
         let texto: String = p.texto.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
         let texto = texto.trim();
@@ -251,7 +261,6 @@ impl Almacen {
         if resumen.chars().count() > 200 { return Err("El resumen es muy largo: que quepa en 200 letras".into()); }
         if texto.is_empty() { return Err("Falta el texto de la nota".into()); }
         let _c = candado(&self.estado)?;
-        let mut e = Estado::leer(&self.estado);
         let vistas = self.visibles(p.proyecto.as_ref());
         let ya = vistas.iter().filter(|n| llano(&n.titulo) == llano(&titulo)).find(|n| p.version.as_ref().is_none_or(|v| *v == n.version) || !vistas.iter().any(|m| m.version == *p.version.as_ref().unwrap() && llano(&m.titulo) == llano(&titulo)));
         let clase = match (ya, p.clase) { (Some(n), _) => n.clase, (None, Some(c)) => c, (None, None) => return Err("Falta el tipo: persona, metodologia, skill o proyecto".into()) };
@@ -275,18 +284,11 @@ impl Almacen {
             None => {
                 if p.version.is_some() { return Err(format!("No hay ninguna nota que se llame «{titulo}». Si es nueva, guárdala sin version")); }
                 if !p.distinta { let v: Vec<String> = vistas.iter().filter(|n| !n.secreta && parecidos(&n.titulo, &titulo)).take(4).map(|n| format!("«{}»: {}", n.titulo, n.resumen)).collect(); if !v.is_empty() { return Err(format!("Ya hay algo parecido:\n{}\nSi es lo mismo, lee esa nota y actualízala. Si de verdad es otra cosa, repite con distinta: true", v.join("\n"))); } }
-                let mut d = clase.carpeta().to_string();
-                if clase == Clase::Proyecto {
-                    let q = p.proyecto.as_ref().ok_or("Este chat no está en ningún proyecto: guárdala como persona, metodologia o skill")?;
-                    let c = self.elegir_carpeta(&e, q).ok_or("El nombre del proyecto no sirve para una carpeta")?;
-                    d = format!("{d}/{c}");
-                    let m = self.raiz.join(&d);
-                    std::fs::create_dir_all(&m).and_then(|_| if m.join(DUENO).exists() { Ok(()) } else { std::fs::write(m.join(DUENO), nota::version(&q.clave)) }).map_err(|e| format!("No se pudo crear la carpeta del proyecto: {e}"))?;
-                    if e.proyectos.insert(q.clave.clone(), c.clone()).as_ref() != Some(&c) { e.guardar(&self.estado); }
-                }
-                (format!("{d}/{titulo}.md"), None, escrita(&resumen, texto, &p.origen))
+                (format!("{}/{titulo}.md", if solo_ver { clase.carpeta().into() } else { self.carpeta_para(clase, p.proyecto.as_ref())? }), None, escrita(&resumen, texto, &p.origen))
             }
         };
+        if clase == Clase::Proyecto && p.proyecto.is_none() && ya.is_none() { return Err("Este chat no está en ningún proyecto: guárdala como persona, metodologia o skill".into()); }
+        if solo_ver { return Ok(Cambio { id: String::new(), titulo: ya.map_or(titulo, |n| n.titulo.clone()), ruta, antes, version: String::new() }); }
         match &antes { Some(a) => self.cambiar(&ruta, &nota::version(a), &nuevo)?, None => self.crear(&ruta, &nuevo)? }
         let c = Cambio { id: crate::sistema::azar().map_err(|e| e.to_string())?, titulo: ya.map_or(titulo, |n| n.titulo.clone()), ruta, antes, version: nota::version(&nuevo) };
         let mut v = self.cambios();
@@ -303,11 +305,24 @@ impl Almacen {
         if nota::version(&self.crudo(&c.ruta)?.0) != c.version { return Err("La nota cambió después: ábrela y corrígela a mano".into()); }
         match &c.antes { Some(a) => self.cambiar(&c.ruta, &c.version, a), None => (self.tirar)(&[self.dentro(&c.ruta)?]) }
     }
+    /// La carpeta donde va una nota nueva. La de un proyecto se aparta la primera vez.
+    fn carpeta_para(&self, c: Clase, p: Option<&Proyecto>) -> Result<String, String> {
+        if c != Clase::Proyecto { return Ok(c.carpeta().into()); }
+        let q = p.ok_or("Esta carpeta no es de ningún proyecto: guárdala como persona, metodologia o skill")?;
+        let mut e = Estado::leer(&self.estado);
+        let n = self.elegir_carpeta(&e, q).ok_or("El nombre del proyecto no sirve para una carpeta")?;
+        let d = format!("{}/{n}", c.carpeta());
+        let m = self.raiz.join(&d);
+        std::fs::create_dir_all(&m).and_then(|_| if m.join(DUENO).exists() { Ok(()) } else { std::fs::write(m.join(DUENO), nota::version(&q.clave)) }).map_err(|e| format!("No se pudo crear la carpeta del proyecto: {e}"))?;
+        if e.proyectos.insert(q.clave.clone(), n.clone()).as_ref() != Some(&n) { e.guardar(&self.estado); }
+        Ok(d)
+    }
     /// Una nota en blanco para que la escriba la persona. Devuelve su ruta.
-    pub fn nueva(&self, clase: Clase) -> Result<String, String> {
+    pub fn nueva(&self, t: &str, c: Clase, p: Option<&Proyecto>) -> Result<String, String> {
+        let t = nota::titulo(t)?;
         let _c = candado(&self.estado)?;
-        let hay: HashSet<String> = self.archivos().iter().map(|r| llano(r)).collect();
-        let r = std::iter::once("Nota nueva".to_string()).chain((2..).map(|n| format!("Nota nueva {n}"))).map(|t| format!("{}/{t}.md", clase.carpeta())).find(|r| !hay.contains(&llano(r))).unwrap();
+        let r = format!("{}/{t}.md", self.carpeta_para(c, p)?);
+        if self.archivos().iter().any(|x| llano(x) == llano(&r)) { return Err(format!("Ya hay una nota que se llama «{t}»")); }
         self.crear(&r, &escrita("", "", "la persona"))?;
         Ok(r)
     }
@@ -336,8 +351,10 @@ pub fn proyecto(d: &Path) -> Option<Proyecto> {
 /// La raíz de su repositorio. La copia de una tarea es del mismo proyecto que el original, si el original también la reconoce:
 /// un `.git` inventado no abre la memoria de otro proyecto.
 fn repo(d: &Path) -> Option<PathBuf> {
-    let r = d.ancestors().find(|a| a.join(".git").exists())?;
+    let r = d.ancestors().find(|a| std::fs::symlink_metadata(a.join(".git")).is_ok())?;
     let g = r.join(".git");
+    // En Windows, un repositorio ajeno puede apuntar a otro equipo: no se sigue.
+    if cfg!(windows) && crate::visor::git_de_red(r) { return Some(r.into()); }
     if g.is_file() { if let Some(o) = std::fs::read_to_string(&g).ok().and_then(|t| { let p = PathBuf::from(t.strip_prefix("gitdir:")?.trim()); let w = p.parent()?; let g = w.parent()?; (p.is_absolute() && !crate::visor::de_red(&p.to_string_lossy())).then_some(())?; let vuelta = std::fs::read_to_string(p.join("gitdir")).ok()?; (w.ends_with("worktrees") && g.ends_with(".git") && Path::new(vuelta.trim()).canonicalize().ok()? == r.join(".git").canonicalize().ok()?).then(|| g.parent().map(Path::to_path_buf))? }) { return Some(o); } }
     Some(r.into())
 }
@@ -435,6 +452,8 @@ pub(crate) mod pruebas {
     fn deshace_una_nueva() {
         let d = carpeta("des");
         let a = abre(&d);
+        a.revisar(&pide("Efímera", Clase::Skill)).unwrap();
+        assert_eq!(a.notas().len(), 1);
         let c = a.guardar(&pide("Efímera", Clase::Skill)).unwrap();
         a.deshacer(&c.id).unwrap();
         assert!(a.leer(&c.ruta).is_err() && a.deshacer(&c.id).is_err());
@@ -470,6 +489,14 @@ pub(crate) mod pruebas {
         std::fs::write(a.raiz.join("Proyectos/Web/Colores.md"), "azul").unwrap();
         assert_eq!(ve(proy("carpeta:/w/web", "web").as_ref()).len(), 2);
         assert_eq!(a.guardar(&Pedido { proyecto: proy("carpeta:/x", "../../fuera"), ..pide("Rara", Clase::Proyecto) }).unwrap().ruta, "Proyectos/fuera/Rara.md");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn crea_la_persona() {
+        let d = carpeta("crea");
+        let a = abre(&d);
+        assert_eq!(a.nueva("Mis: pasos", Clase::Skill, None).unwrap(), "Skills/Mis pasos.md");
+        assert!(a.nueva("mis PASOS", Clase::Skill, None).is_err() && a.nueva("x", Clase::Proyecto, None).is_err() && a.nueva("../x", Clase::Persona, None).is_err());
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]

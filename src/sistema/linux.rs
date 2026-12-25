@@ -102,8 +102,8 @@ pub fn elegir_foto() -> Result<Option<PathBuf>, String> {
 /// Diálogo para elegir una carpeta. `Ok(None)` si se canceló.
 pub fn elegir_carpeta() -> Result<Option<PathBuf>, String> {
     let desde = crate::config::home().join("");
-    let k = || { let mut c = Command::new("kdialog"); c.args(["--title", "Elige la carpeta del proyecto", "--getexistingdirectory"]).arg(&desde); c };
-    let z = || { let mut c = Command::new("zenity"); c.args(["--file-selection", "--directory", "--title=Elige la carpeta del proyecto"]); c };
+    let k = || { let mut c = Command::new("kdialog"); c.args(["--title", "Elige una carpeta", "--getexistingdirectory"]).arg(&desde); c };
+    let z = || { let mut c = Command::new("zenity"); c.args(["--file-selection", "--directory", "--title=Elige una carpeta"]); c };
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE"));
     for mut c in if kde { [k(), z()] } else { [z(), k()] } {
         let Ok(o) = c.output() else { continue };

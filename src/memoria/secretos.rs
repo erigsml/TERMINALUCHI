@@ -31,13 +31,15 @@ fn hueco(v: &str) -> bool { v.starts_with(['$', '<', '{', '%', '[', '(']) || v.c
 fn con_nombre(l: &str) -> Option<&'static str> {
     // Letra por letra, para que las posiciones valgan en los dos.
     let orig: Vec<char> = l.chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).collect();
-    let bajo: String = orig.iter().map(|c| llano(&c.to_string()).chars().next().unwrap_or(' ')).collect();
-    for n in NOMBRES { for (i, _) in bajo.match_indices(n) {
-        let ini = bajo[..i].chars().count() + n.chars().count();
+    let bajo: String = orig.iter().map(|c| if c.is_ascii() { c.to_ascii_lowercase() } else { llano(&c.to_string()).chars().next().unwrap_or(' ') }).collect();
+    for n in NOMBRES { let mut va = (0, 0); for (i, _) in bajo.match_indices(n) {
+        // Se cuenta desde el anterior: un renglón enorme no debe tardar.
+        va = (i, va.1 + bajo[va.0..i].chars().count());
+        let ini = va.1 + n.chars().count();
         // Que no sea parte de otra palabra: «enclave», «tokenizar», «pino».
         let pega = |c: Option<&char>| c.is_some_and(|c| c.is_alphabetic());
         if pega(orig.get(ini - n.chars().count() - usize::from(ini > n.chars().count())).filter(|_| ini > n.chars().count())) || pega(orig.get(ini).filter(|c| **c != 's')) { continue; }
-        let r: String = orig[ini..].iter().collect();
+        let r: String = orig[ini..].iter().take(600).collect();
         let es = |s: &str| r.find(s).map(|i| (i, i + s.len()));
         let Some((antes, fin)) = [es(":"), es("="), es(" es "), es(" is "), es(" son ")].into_iter().flatten().min().filter(|x| r[..x.0].chars().count() <= 40) else { continue };
         let firme = !r[antes..fin].starts_with(' ');
@@ -58,6 +60,13 @@ fn con_nombre(l: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    #[test]
+    fn un_renglon_enorme_no_traba() {
+        let t = std::time::Instant::now();
+        assert_eq!(parece(&"el pin ".repeat(36_000)), None);
+        assert!(parece(&format!("{}la contraseña es Perro123!", "ñandú pin ".repeat(9_000))).is_some());
+        assert!(t.elapsed().as_secs() < 5);
+    }
     #[test]
     fn frena_claves() {
         // Inventadas, y partidas para que ningún buscador de claves se asuste con este archivo.

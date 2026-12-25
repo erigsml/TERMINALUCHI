@@ -56,7 +56,7 @@ pub enum Cosa {
     /// Algo que hizo la app: crear una copia, unir una tarea…
     Nota(String),
     /// Un agente guardó algo en la memoria. `id` es el cambio, para deshacerlo.
-    Memoria { id: String, ruta: String, titulo: String, de: String, #[serde(default)] nueva: bool, #[serde(default)] deshecha: bool },
+    Memoria { id: String, ruta: String, titulo: String, de: String, #[serde(default)] nueva: bool, #[serde(default)] deshecha: bool, /** Todavía no se guardó: espera a que la persona la acepte. */ #[serde(default)] propuesta: Option<Box<crate::memoria::Pedido>> },
     Fin { de: String, #[serde(default)] modelo: String, ms: u64, #[serde(default)] falla: Option<String> },
 }
 /// Lo que cada agente sabe de esta conversación.
@@ -95,7 +95,7 @@ pub fn es_foto(p: &Path) -> bool { p.extension().and_then(|e| e.to_str()).is_som
 pub fn nombre_motor(clave: &str) -> &'static str { AGENTES[motor::agente(clave) as usize].nombre }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Boton { Campo, Enviar, Parar, Adjuntar, Quitar(usize), QuitarCola(usize), /** Que lo reciba ya, sin esperar a que termine. */ Forzar(usize), /** Que otro agente compruebe la última respuesta. */ Revisar, RevisaCon(String), Modelo, /** Este agente y, si se sabe, este modelo. */ Usar(String, Option<String>), Permiso(usize), Plegar(usize), Copiar(usize), Codigo(usize, usize), Enlace(String), Ver(PathBuf), Navegar(PathBuf), Abrir(String), AlFinal, /** Cambiar de proyecto. */ Proyecto, EnProyecto(PathBuf), OtraCarpeta, Donde, /** Seguir esta conversación en otra carpeta. */ Mover(PathBuf), ElegirMover, /** Quitar de la lista una sesión cerrada. */ OlvidarHija(String), Aparte(bool), Permisos, PonerModo(Modo), Pedirselo(String), Sugerencia(usize), VerTarea, Unir, Arreglar, Descartar, Callar, /** Abre el agente en una terminal, para iniciar sesión. */ Entrar(String), /** Una nota de la memoria. */ VerNota(String), DeshacerNota(usize) }
+pub enum Boton { Campo, Enviar, Parar, Adjuntar, Quitar(usize), QuitarCola(usize), /** Que lo reciba ya, sin esperar a que termine. */ Forzar(usize), /** Que otro agente compruebe la última respuesta. */ Revisar, RevisaCon(String), Modelo, /** Este agente y, si se sabe, este modelo. */ Usar(String, Option<String>), Permiso(usize), Plegar(usize), Copiar(usize), Codigo(usize, usize), Enlace(String), Ver(PathBuf), Navegar(PathBuf), Abrir(String), AlFinal, /** Cambiar de proyecto. */ Proyecto, EnProyecto(PathBuf), OtraCarpeta, Donde, /** Seguir esta conversación en otra carpeta. */ Mover(PathBuf), ElegirMover, /** Quitar de la lista una sesión cerrada. */ OlvidarHija(String), Aparte(bool), Permisos, PonerModo(Modo), Pedirselo(String), Sugerencia(usize), VerTarea, Unir, Arreglar, Descartar, Callar, /** Abre el agente en una terminal, para iniciar sesión. */ Entrar(String), /** Una nota de la memoria. */ VerNota(String), DeshacerNota(usize), /** Aceptar o no una propuesta. */ AceptarNota(usize, bool) }
 /// Lo que se está escribiendo tras «@» o «/»: desde dónde, qué se ofrece (nombre y detalle) y cuál está elegida.
 pub struct Sugerencias { ini: usize, pub ops: Vec<(String, String)>, pub sel: usize }
 #[derive(Debug)]
@@ -619,7 +619,7 @@ fn contexto(v: &[Cosa]) -> String {
         Cosa::Dice { texto, de } => Some(format!("[{}]\n{}\n", nombre_motor(de), texto.trim())),
         Cosa::Paso { nombre, dato, de, salida, .. } => Some(format!("[{} usó {nombre}] {dato}{}\n", nombre_motor(de), if matches!(salida, Some((_, true))) { " (falló)" } else { "" })),
         Cosa::Nota(t) => Some(format!("[Nota] {t}\n")),
-        Cosa::Memoria { titulo, de, deshecha, .. } => Some(format!("[{} guardó «{titulo}» en la memoria{}]\n", nombre_motor(de), if *deshecha { ", y la persona lo deshizo" } else { "" })),
+        Cosa::Memoria { titulo, de, deshecha, propuesta, .. } => Some(format!("[{} {} «{titulo}» en la memoria{}]\n", nombre_motor(de), if propuesta.is_some() { "propuso guardar" } else { "guardó" }, if *deshecha { ", y la persona no quiso" } else { "" })),
         Cosa::Fin { falla: Some(f), .. } => Some(format!("[Se interrumpió: {f}]\n")),
         Cosa::Fin { .. } => None,
     };
@@ -717,6 +717,7 @@ impl App {
             Boton::Ver(p) => { if p.is_file() { self.ver_archivo(p, None, false); } else if p.is_dir() { crate::app::abrir_fuera(&p.to_string_lossy()); } return; }
             Boton::Abrir(r) => { self.abrir_charla(id, &r); return; }
             Boton::VerNota(r) => return self.ver_nota(&r),
+            Boton::AceptarNota(i, si) => return self.aceptar_nota(id, i, si),
             _ => {}
         }
         let Some(c) = self.paneles.get_mut(&id).and_then(|p| p.charla.as_deref_mut()) else { return };

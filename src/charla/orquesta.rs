@@ -16,7 +16,7 @@ const RESUMEN: usize = 12_000;
 
 static PUERTO: OnceLock<Option<u16>> = OnceLock::new();
 /// Cada agente encendido tiene su llave, que dice de qué chat es. Vale mientras siga encendido.
-static LLAVES: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
+static LLAVES: Mutex<BTreeMap<String, (u32, &'static str)>> = Mutex::new(BTreeMap::new());
 
 /// Lo que necesita un agente para pedir sesiones y usar la memoria. Se empieza a escuchar con el primero.
 /// Lo segundo dice cuáles de las dos: `todo`, `memoria` o `sesiones`.
@@ -25,7 +25,7 @@ impl Llave {
     pub fn nueva(panel: u32, que: &'static str, px: &Proxy) -> Option<Llave> {
         (*PUERTO.get_or_init(|| escuchar(px.clone())))?;
         let k = crate::sistema::azar().ok()?;
-        LLAVES.lock().unwrap().insert(k.clone(), panel);
+        LLAVES.lock().unwrap().insert(k.clone(), (panel, que));
         Some(Llave(k, que))
     }
     fn valor(&self) -> String { format!("{}:{}", PUERTO.get().copied().flatten().unwrap_or(0), self.0) }
@@ -54,6 +54,7 @@ fn escuchar(px: Proxy) -> Option<u16> {
     }).ok()?;
     Some(puerto)
 }
+fn permite(que: &str, nombre: &str) -> bool { match que { "memoria" => nombre.starts_with("memoria_"), "sesiones" => !nombre.starts_with("memoria_"), _ => true } }
 fn atender(mut s: TcpStream, px: Proxy) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let mut b = String::new();
@@ -61,7 +62,9 @@ fn atender(mut s: TcpStream, px: Proxy) {
     if BufReader::new(l.take(1 << 20)).read_line(&mut b).is_err() { return; }
     let Ok(v) = serde_json::from_str::<Value>(&b) else { return };
     // Sin una llave de las repartidas no se contesta nada.
-    let Some(panel) = v["llave"].as_str().and_then(|k| LLAVES.lock().unwrap().get(k).copied()) else { return };
+    let Some((panel, que)) = v["llave"].as_str().and_then(|k| LLAVES.lock().unwrap().get(k).copied()) else { return };
+    // Y con ella, solo lo que se le dio.
+    if !permite(que, v["nombre"].as_str().unwrap_or_default()) { let _ = writeln!(s, "{}", json!({"error": "Este agente no puede usar esa herramienta"})); return; }
     let (tx, rx) = mpsc::channel();
     let r = match px.send_event(Aviso::Orquesta(panel, v["nombre"].as_str().unwrap_or_default().into(), v["args"].clone(), tx)) { Ok(()) => rx.recv_timeout(Duration::from_secs(30)).unwrap_or(Err("Terminaluchi no respondió".into())), Err(_) => Err("Terminaluchi se está cerrando".into()) };
     let r = match r { Ok(t) => json!({"texto": t}), Err(e) => json!({"error": e}) };
@@ -322,6 +325,7 @@ mod pruebas {
         assert_eq!(contestar(&json!({"id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}), "todo", si).unwrap()["result"]["protocolVersion"], "2024-11-05");
         assert_eq!(contestar(&json!({"id": 2, "method": "tools/list"}), "todo", si).unwrap()["result"]["tools"].as_array().unwrap().len(), 8);
         let v = |q: &str| herramientas(q).as_array().unwrap().iter().map(|h| h["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert!(permite("todo", "delegar") && permite("memoria", "memoria_leer") && !permite("memoria", "delegar") && !permite("sesiones", "memoria_leer"));
         // Una delegada lee la memoria, pero ni la escribe ni abre otras.
         assert_eq!((v("memoria"), v("sesiones").len()), (vec!["memoria_buscar".to_string(), "memoria_leer".into()], 5));
         assert_eq!(contestar(&json!({"id": 3, "method": "tools/call", "params": {"name": "motores"}}), "todo", si).unwrap()["result"]["isError"], false);

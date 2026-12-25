@@ -19,7 +19,7 @@ pub fn agente(clave: &str) -> u8 { AGENTES.iter().position(|a| a.bins[0] == clav
 #[derive(Debug)]
 pub struct Opcion { pub texto: String, pub si: bool, respuesta: Value }
 #[derive(Debug)]
-pub struct Permiso { pub clave: Value, pub titulo: String, /** Entero: lo que no se ve no se puede autorizar. */ pub detalle: String, pub opciones: Vec<Opcion>, /** Si solo cambia archivos, cuáles. */ pub rutas: Vec<PathBuf>, /** La herramienta que lo pide. */ pub paso: String, /** Es de la propia app: abrir otra sesión, ver cómo va… */ pub propia: bool, /** Solo lee la memoria, que la persona ya escribió para ellos. */ pub memoria: bool }
+pub struct Permiso { pub clave: Value, pub titulo: String, /** Entero: lo que no se ve no se puede autorizar. */ pub detalle: String, pub opciones: Vec<Opcion>, /** Si solo cambia archivos, cuáles. */ pub rutas: Vec<PathBuf>, /** La herramienta que lo pide. */ pub paso: String, /** Es de la propia app: abrir otra sesión, ver cómo va… */ pub propia: bool, /** Usa la memoria: leerla no hace daño, y lo que se guarda lo pregunta la app. */ pub memoria: bool }
 #[derive(Debug)]
 pub enum Evento {
     /// Ya se le puede hablar. `nueva`: no sabe nada de lo anterior.
@@ -359,7 +359,7 @@ fn permiso_claude(clave: &Value, r: &Value) -> Permiso {
         opciones.push(Opcion { texto: t, si: true, respuesta: json!({"behavior": "allow", "updatedInput": i, "updatedPermissions": v}) });
     }
     opciones.push(Opcion { texto: "No".into(), si: false, respuesta: json!({"behavior": "deny", "message": "La persona no lo autorizó. Pregúntale cómo seguir."}) });
-    Permiso { clave: clave.clone(), titulo, detalle: if n == "ExitPlanMode" { cadena(&i["plan"]) } else { detalle(i) } + &largo, paso: cadena(&r["tool_use_id"]), propia: n.strip_prefix("mcp__").and_then(|n| n.strip_prefix(orquesta::NOMBRE)).is_some_and(|n| n.starts_with("__")), memoria: n.strip_prefix("mcp__").and_then(|n| n.strip_prefix(orquesta::NOMBRE)).is_some_and(|n| matches!(n, "__memoria_buscar" | "__memoria_leer")), opciones, rutas: if matches!(n, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") { ["file_path", "notebook_path"].iter().filter_map(|k| i[*k].as_str()).map(PathBuf::from).collect() } else { vec![] } }
+    Permiso { clave: clave.clone(), titulo, detalle: if n == "ExitPlanMode" { cadena(&i["plan"]) } else { detalle(i) } + &largo, paso: cadena(&r["tool_use_id"]), propia: n.strip_prefix("mcp__").and_then(|n| n.strip_prefix(orquesta::NOMBRE)).is_some_and(|n| n.starts_with("__")), memoria: n.strip_prefix("mcp__").and_then(|n| n.strip_prefix(orquesta::NOMBRE)).is_some_and(|n| matches!(n, "__memoria_buscar" | "__memoria_leer" | "__memoria_guardar")), opciones, rutas: if matches!(n, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") { ["file_path", "notebook_path"].iter().filter_map(|k| i[*k].as_str()).map(PathBuf::from).collect() } else { vec![] } }
 }
 fn traducir(s: &str) -> String {
     for (a, b) in [("Yes, and don't ask again for ", "Sí, y no preguntar más por "), ("No, and don't ask again for ", "No, y no preguntar más por ")] {

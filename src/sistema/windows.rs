@@ -197,7 +197,7 @@ pub fn elegir_carpeta() -> Result<Option<PathBuf>, String> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
     use windows_sys::Win32::UI::Shell::{BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW, SHGetPathFromIDListW};
-    let titulo: Vec<u16> = "Elige la carpeta del proyecto\0".encode_utf16().collect();
+    let titulo: Vec<u16> = "Elige una carpeta\0".encode_utf16().collect();
     let mut b = [0u16; 260];
     unsafe {
         let com = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) >= 0;

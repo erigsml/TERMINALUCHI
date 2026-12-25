@@ -495,6 +495,7 @@ impl App {
                 if propia == Some(Propia::Uso) { self.pintar_uso(l, g, r); }
                 else if propia == Some(Propia::Ajustes) { self.pintar_ajustes(l, g, r); }
                 else if propia == Some(Propia::Sub) { self.pintar_sub(l, g, r); }
+                else if propia == Some(Propia::Memoria) { self.pintar_memoria(l, g, r); }
                 else if self.paneles.get(&id).is_some_and(|p| p.charla.is_some()) { self.pintar_charla(l, g, id, r, id == foco); }
                 else if self.paneles.get(&id).is_some_and(|p| p.vista.is_some()) { self.pintar_vista(l, g, id, r); } else { if self.paneles.get(&id).is_some_and(|p| p.viva.is_some()) { g.terms.push((id, r, 0)); } self.pintar_panel(l, g, id, r, id == foco); }
                 if varias && id != foco && self.cfg.atenuar { l.rect_a(r.0, r.1, r.2, r.3, g.t.fondo, 105); }
@@ -752,6 +753,8 @@ impl App {
         g.boton(l, Icono::Ajustes, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Ajustes)), Accion::VerAjustes);
         x -= lado + g.p(2.0);
         g.boton(l, Icono::Pulso, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Uso)), Accion::Uso);
+        x -= lado + g.p(2.0);
+        g.boton(l, Icono::Grafo, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Memoria)), Accion::VerMemoria);
         let fin = self.pintar_espera(l, g, x - g.p(8.0), alto);
         let mut x = bx;
         g.boton(l, Icono::Barra, (x + g.p(8.0), ty, lado, lado), 16.0, false, Accion::AlternarBarra);
@@ -803,7 +806,7 @@ impl App {
             let (cx, cy) = ((x + g.p(18.0)) as f32, alto as f32 / 2.0);
             match ag {
                 Some((a, s)) => { let a = &AGENTES[a as usize]; g.icono(l, a.icono, cx, cy, 14.0, a.color); punto_estado(l, g, cx + 7.0 * g.s, cy - 6.0 * g.s, s, if act { fondo_act } else { t.barra }); }
-                None => g.icono(l, if let Some(q) = p.and_then(|p| p.propia) { match q { Propia::Uso => Icono::Pulso, Propia::Ajustes => Icono::Ajustes, Propia::Sub => Icono::Ramas } } else if p.is_some_and(|p| p.vista.as_ref().is_some_and(|v| v.sucio())) { Icono::Lapiz } else if p.is_some_and(|p| p.vista.is_some()) { Icono::Archivo } else { Icono::Terminal }, cx, cy, 14.0, if act { t.texto } else { t.apagado }),
+                None => g.icono(l, if let Some(q) = p.and_then(|p| p.propia) { match q { Propia::Uso => Icono::Pulso, Propia::Ajustes => Icono::Ajustes, Propia::Sub => Icono::Ramas, Propia::Memoria => Icono::Grafo } } else if p.is_some_and(|p| p.vista.as_ref().is_some_and(|v| v.sucio())) { Icono::Lapiz } else if p.is_some_and(|p| p.vista.is_some()) { Icono::Archivo } else { Icono::Terminal }, cx, cy, 14.0, if act { t.texto } else { t.apagado }),
             }
             let cerrar = (en || act) && an > g.p(70.0);
             let max = (an - g.p(if cerrar { 58.0 } else { 40.0 })) as f32;

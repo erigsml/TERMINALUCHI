@@ -1,7 +1,7 @@
 //! Una nota: un `.md` normal, con el formato de Obsidian. Arriba, si las tiene, sus propiedades en YAML; dentro, `[[enlaces]]`.
 use std::collections::HashSet;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Clase { Persona, Metodologia, Skill, Proyecto, /** Suelta, o en una carpeta que hizo la persona. */ Otra }
 impl Clase {
     pub const TODAS: [Clase; 4] = [Clase::Persona, Clase::Metodologia, Clase::Skill, Clase::Proyecto];
@@ -107,12 +107,14 @@ pub fn poner(props: &str, k: &str, v: &str) -> String {
 pub fn entre_comillas(s: &str) -> String { serde_json::to_string(s).unwrap_or_default() }
 
 /// A qué notas enlaza un texto. Lo que va como código no cuenta.
+/// Nadie enlaza tantas desde una nota: es para que un archivo raro no trabe la app.
+pub const LAZOS: usize = 100;
 pub fn enlaces(t: &str) -> Vec<String> {
     let (mut v, mut vistos, mut cerca) = (vec![], HashSet::new(), false);
     let mut suma = |d: &str| {
         let d = una_linea(sin_md(d.split(['#', '^']).next().unwrap_or("").trim()));
         let ajeno = d.rsplit_once('.').is_some_and(|(_, e)| ["png", "jpg", "jpeg", "webp", "gif", "svg", "bmp", "pdf", "mp3", "mp4", "canvas", "base"].contains(&e.to_lowercase().as_str()));
-        if !d.is_empty() && !ajeno && vistos.insert(llano(&d)) { v.push(d); }
+        if v.len() < LAZOS && !d.is_empty() && !ajeno && vistos.insert(llano(&d)) { v.push(d); }
     };
     for l in t.lines() {
         let q = l.trim_start();

@@ -113,6 +113,7 @@ impl App {
     }
     pub fn archivos_listos(&mut self, que: &'static str, r: Result<Vec<PathBuf>, String>) {
         self.arbol.recargar();
+        self.mirar_memoria();
         match r { Ok(v) => self.arbol.sel = v, Err(e) => self.fallo_archivos(que, e) }
         self.repintar();
     }

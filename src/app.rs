@@ -48,7 +48,7 @@ pub enum Accion {
     Uso, MirarConsumo, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
     /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
-    Arbol(PathBuf, bool), Menu(Orden), Charla(u32, crate::charla::Boton), BuscarOtro(bool), CerrarBusqueda,
+    Arbol(PathBuf, bool), Menu(Orden), Charla(u32, crate::charla::Boton), BuscarOtro(bool), CerrarBusqueda, VerMemoria, Memoria(crate::memoria::vista::Toque),
 }
 /// Opciones de los menús.
 #[derive(Clone, Debug, PartialEq)]
@@ -111,7 +111,7 @@ impl Nodo {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Propia { Uso, Ajustes, /** Un subagente. */ Sub }
+pub enum Propia { Uso, Ajustes, /** Un subagente. */ Sub, Memoria }
 pub struct Panel {
     pub viva: Option<Terminal>,
     pub shell: Shell,
@@ -291,6 +291,8 @@ pub struct App {
     /// La tecla llega repetida, por tenerla pulsada.
     pub repite: bool,
     pub bienvenida: Option<crate::bienvenida::Bienvenida>,
+    /// La página Memoria, si está abierta.
+    pub mem: Option<crate::memoria::vista::Pagina>,
     pub llevar: Option<crate::sistema::Llevar>,
     /// Lo que salió del árbol arrastrado: si vuelve a caer ahí, no se hace nada.
     sacando: (Vec<PathBuf>, Instant),
@@ -331,7 +333,7 @@ impl App {
             proxy, gustos: crate::charla::Gustos::leer(), consumo: crate::charla::consumo::Consumo::leer(), win: None, g: None, pestanas: vec![], activa: 0, paneles: HashMap::new(), sig: 1, reserva: None, pedir_reserva: None,
             mods: ModifiersState::empty(), raton: (-1.0, -1.0), sobre: usize::MAX, arrastre: Arrastre::Nada, clics: (inicio, (0.0, 0.0), 0), movio: false,
             menu: None, barra: true, modo_archivos: false, historial: false, buscador: String::new(), campo: Campo::Ninguno, paleta: None, grupos: vec![], espacios: vec![], renombra: None, toque: (inicio, 0), desliza: 0.0,
-            arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], elige: Default::default(), bienvenida: None, repite: false, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
+            arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], elige: Default::default(), bienvenida: None, mem: None, repite: false, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
             busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
@@ -514,6 +516,7 @@ impl App {
         let h = self.pestanas[self.activa].visibles();
         if self.enfocada { self.notas.visto(&h); for i in h { if let Some(p) = self.paneles.get_mut(&i) { p.sin_ver = false; } } }
         if self.modo_archivos { self.situar_arbol(false); }
+        if self.panel().is_some_and(|p| p.propia == Some(Propia::Memoria)) { self.mirar_memoria(); }
         self.repintar();
     }
     fn grupo_actual(&self) -> Option<&Grupo> { let g = self.pestanas.get(self.activa)?.grupo?; self.grupos.iter().find(|x| x.id == g) }
@@ -609,7 +612,7 @@ impl App {
     pub fn abrir_propia(&mut self, q: Propia) -> bool {
         if let Some(id) = self.panel_de(q) { self.ir_a(id); return false; }
         let id = self.nuevo_panel(self.cwd(self.foco()), None, None);
-        if let Some(p) = self.paneles.get_mut(&id) { p.propia = Some(q); p.nombre = match q { Propia::Uso => "Estadísticas", Propia::Ajustes => "Ajustes", Propia::Sub => "Subagente" }.into(); }
+        if let Some(p) = self.paneles.get_mut(&id) { p.propia = Some(q); p.nombre = match q { Propia::Uso => "Estadísticas", Propia::Ajustes => "Ajustes", Propia::Sub => "Subagente", Propia::Memoria => "Memoria" }.into(); }
         self.insertar_pestana(id);
         true
     }
@@ -676,7 +679,7 @@ impl App {
     }
     fn quitar_panel(&mut self, id: u32, el: &ActiveEventLoop) {
         self.apuntar_hija(id);
-        match self.paneles.remove(&id).and_then(|p| p.propia) { Some(Propia::Uso) => self.uso = None, Some(Propia::Sub) => self.sub = None, Some(Propia::Ajustes) => { self.temas = vec![]; self.grabando = None; } None => {} }
+        match self.paneles.remove(&id).and_then(|p| p.propia) { Some(Propia::Uso) => self.uso = None, Some(Propia::Sub) => self.sub = None, Some(Propia::Ajustes) => { self.temas = vec![]; self.grabando = None; } Some(Propia::Memoria) => self.mem = None, None => {} }
         if let Some(i) = self.pestanas.iter().position(|p| p.todas().contains(&id)) {
             let mut p = self.pestanas.remove(i);
             if let Some(a) = &mut p.abajo {
@@ -1286,6 +1289,9 @@ impl App {
             Accion::Bienvenida(t) => self.tocar_bienvenida(t),
             Accion::Modelos(k) => self.filtrar_modelos(k),
             Accion::VerFondo(j) => self.ver_fondo(&j),
+            Accion::VerMemoria => self.abrir_memoria(),
+            Accion::Memoria(crate::memoria::vista::Toque::Ajustes) => { self.accion(Accion::VerAjustes, el); self.ir_a_seccion(4); }
+            Accion::Memoria(q) => self.tocar_memoria(q),
             Accion::BuscaAjustes => self.campo = Campo::Ajustes,
             Accion::Tema(i) => self.elegir_tema(i),
             Accion::Opcion(k, i) => self.mover_opcion(k, i),
@@ -1403,6 +1409,7 @@ impl App {
             self.repintar();
             return;
         }
+        if self.campo == Campo::Ninguno && self.teclear_memoria(k, texto, ct, al) { return; }
         // En Ajustes, escribir busca.
         if self.campo == Campo::Ninguno && !ct && !al && self.panel().is_some_and(|p| p.propia == Some(Propia::Ajustes)) && texto.is_some_and(|t| !t.trim().is_empty() && !t.chars().any(|c| c.is_control())) { self.campo = Campo::Ajustes; }
         if self.campo != Campo::Ninguno {
@@ -1529,6 +1536,7 @@ impl App {
             Atajo::Archivos => self.accion(Accion::Modo(!self.modo_archivos), el),
             Atajo::Historial => { self.barra = true; self.modo_archivos = false; self.accion(Accion::Historial, el) }
             Atajo::Uso => self.accion(Accion::Uso, el),
+            Atajo::Memoria => self.abrir_memoria(),
             Atajo::Baul => self.ver_baul(),
             Atajo::Ajustes => self.accion(Accion::VerAjustes, el),
             Atajo::Mas => self.acercar(1),
@@ -1971,7 +1979,7 @@ impl App {
         if let (Some(Accion::Panel(id)), Some(d)) = (&z, &mut self.sub) {
             if self.paneles.get(id).is_some_and(|p| p.propia == Some(Propia::Sub)) { d.girar(-lineas * 18.0 * s); self.repintar(); return; }
         }
-        if self.girar_ajustes(lineas) { return; }
+        if self.girar_ajustes(lineas) || self.girar_memoria(lineas) { return; }
         if let Some(Accion::Panel(id) | Accion::Charla(id, _)) = z { if self.charla(id).is_some() { self.girar_charla(id, -lineas * 18.0 * s); self.repintar(); return; } }
         if let Some(Accion::Panel(id) | Accion::Vista(id, _)) = z {
             if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.girar(lineas, x, y); self.repintar(); return; }
@@ -2308,6 +2316,7 @@ impl ApplicationHandler<Aviso> for App {
                 self.repintar();
             }
             Aviso::Mini(p, v) => { self.mural.minis.insert(p, Some(std::sync::Arc::new(v))); self.repintar(); }
+            Aviso::CarpetaMemoria(r) => self.carpeta_memoria(r),
             Aviso::Foto(r) => { match r { Ok(p) => self.poner_foto(&p), Err(e) => self.mural.error = Some(e) } self.repintar(); }
             Aviso::Oscuro(o) => if self.oscuro != o { self.oscuro = o; self.poner_tema(); self.repintar(); },
             Aviso::Portapapeles(t) => self.copiar(t),

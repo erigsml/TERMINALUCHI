@@ -24,6 +24,9 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - Claude puede usar tu Chrome desde el chat, con la extensión Claude in Chrome. Se activa en Ajustes, Chat, y las sesiones delegadas no lo reciben.
 - **Tareas en una copia aparte**: el agente trabaja en su propio worktree y su propia rama. Ves los cambios y, si te gustan, «Aceptar y unir» los lleva a tu rama. Si algo choca no se toca nada, y lo descartado queda en un commit por si te arrepientes. Todo es local.
 - **Suscripciones** en Estadísticas: cuánto te queda en cada ventana, cuándo vuelve y si vas más rápido de la cuenta. Debajo del chat, lo que ocupa la conversación y la ventana más apretada.
+- **Memoria compartida**: lo que le enseñas a un agente lo saben todos, también al cambiar de agente y en las sesiones delegadas. Son notas `.md` normales en Documentos, en «Memoria», que también se abren con Obsidian. La carpeta se cambia en Ajustes, Chat.
+- Cuando un agente guarda algo, se ve en el chat y se puede deshacer. Si no son tus palabras tal cual, te pregunta antes. Las contraseñas y las claves no entran: para eso está el Baúl.
+- La página Memoria (`Ctrl+Mayús+M`): tus notas por carpetas, con buscador, su formato y quién las enlaza. Se editan ahí mismo, y al borrarlas van a la papelera.
 - Ajustes, Chat: tamaño, ancho, con qué se envía, permisos, tareas y cuándo se apaga un agente sin uso.
 - Si Claude se queda parado esperando tu respuesta, arriba a la derecha queda un aviso naranja que late cada medio minuto hasta que le contestes. Al tocarlo vas a esa terminal.
 - Los subagentes de Claude, bajo su sesión en la barra izquierda: un numerito avisa cuántos hay y al tocarlo se despliegan. Toca uno para ver su conversación en una pestaña, como en Claude Code.

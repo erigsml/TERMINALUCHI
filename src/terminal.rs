@@ -51,6 +51,7 @@ pub enum Aviso {
     /// Lo que va diciendo un `!orden` de un chat y, si ya terminó, con qué código.
     Orden(u32, std::sync::Arc<std::sync::atomic::AtomicBool>, String, Option<i32>),
     /// La carpeta elegida para un chat, si no se canceló, y si es para seguir ahí la misma conversación.
+    CarpetaMemoria(Result<Option<std::path::PathBuf>, String>),
     CarpetaChat(u32, bool, Result<Option<std::path::PathBuf>, String>),
     /// El agente de un chat le pide algo a la app: abrir otra sesión, saber cómo va…
     Orquesta(u32, String, serde_json::Value, std::sync::mpsc::Sender<Result<String, String>>),

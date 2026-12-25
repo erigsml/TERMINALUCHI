@@ -68,6 +68,7 @@ impl App {
         self.poner_opcion(if !self.cfg.tema_sistema { "tema" } else if self.oscuro { "tema_oscuro" } else { "tema_claro" }, &n);
     }
     pub fn desplegar(&mut self, k: &'static str) {
+        if k == "memoria_carpeta" { let px = self.proxy.clone(); std::thread::spawn(move || { let _ = px.send_event(Aviso::CarpetaMemoria(crate::sistema::elegir_carpeta())); }); return; }
         if self.hoja.abierta == Some(k) { self.hoja.abierta = None; return; }
         self.hoja.lista = match opcion(k).map(|o| &o.tipo) {
             Some(Tipo::Tema) => self.temas.iter().map(|t| t.0.clone()).collect(),
@@ -471,14 +472,16 @@ impl App {
                     bx += an[i];
                 }
             }
-            (_, Dato::Txt(s)) => {
+            (q, Dato::Txt(s)) => {
+                let c = matches!(q, Tipo::Carpeta);
+                let s = &if c { crate::memoria::donde(s) } else { s.to_string() };
                 let an = (g.ancho(s, 12.5) as i32 + g.p(40.0)).min(w / 2);
                 iz -= an;
                 let en = g.zona((iz, by, an, hb), Accion::AbrirOpcion(k));
                 let ab = self.hoja.abierta == Some(k);
                 l.redondo(iz, by, an, hb, 7.0 * g.s, if en || ab { t.activo } else { t.sobre }, 255);
                 g.txt_max(l, s, (iz + g.p(12.0)) as f32, cy as f32 + 4.4 * g.s, 12.5, (an - g.p(36.0)) as f32, t.texto);
-                g.icono(l, Icono::Abajo, (iz + an - g.p(14.0)) as f32, cy as f32, 12.0, t.tenue);
+                g.icono(l, if c { Icono::Carpeta } else { Icono::Abajo }, (iz + an - g.p(14.0)) as f32, cy as f32, 12.0, t.tenue);
             }
             _ => {}
         }

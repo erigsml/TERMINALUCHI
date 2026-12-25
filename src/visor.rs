@@ -73,7 +73,7 @@ pub fn ancho(c: char, col: usize) -> usize { if c == '\t' { 4 - col % 4 } else {
 /// ¿Este repositorio manda a git a una ruta de red? En Windows, abrirla enviaría tus credenciales a ese equipo.
 /// Ante la duda dice que sí: solo se pierde ver los cambios de ese repositorio.
 /// No busca repositorios metidos en subcarpetas: habría que recorrer el proyecto entero cada vez. Clonar no los trae; un .zip, sí.
-fn git_de_red(dir: &Path) -> bool {
+pub fn git_de_red(dir: &Path) -> bool {
     let leer = |p: PathBuf| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     // Git también prueba si cada carpeta es ella misma un repositorio, y entonces sigue su «commondir».
     // Se pregunta sin seguir enlaces: seguir uno ya sería abrir la ruta a la que apunta.

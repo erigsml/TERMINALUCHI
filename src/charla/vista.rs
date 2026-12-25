@@ -43,8 +43,7 @@ pub struct Vista {
     zona_permiso: Rect,
     tope_permiso: f32,
 }
-const VER: &str = "Ver";
-const DESHACER: &str = "Deshacer";
+fn de_nota(b: &Boton) -> &'static str { match b { Boton::VerNota(_) => "Ver", Boton::DeshacerNota(_) => "Deshacer", Boton::AceptarNota(_, true) => "Guardar", Boton::AceptarNota(..) => "No", _ => "" } }
 fn metro(f: &mut Fuentes) -> impl FnMut(u8, f32, char) -> f32 + '_ { |cara, px, c| { let mut b = [0; 4]; f.ancho(cara, px, c.encode_utf8(&mut b)) } }
 fn metro_de(f: &mut Fuentes, px: f32, t: &str) -> i32 { f.ancho(UI, px, t).ceil() as i32 }
 fn color(t: &Tema, q: Tono) -> u32 { match q { Tono::Texto => t.texto, Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Verde => t.verde, Tono::Rojo => t.rojo } }
@@ -225,13 +224,21 @@ impl Vista {
                     b.h = h.h + p(18.0);
                     b.hoja = h;
                 }
-                Cosa::Memoria { ruta, titulo, de, nueva, deshecha, .. } => {
-                    let t = if *deshecha { format!("Deshecho: «{titulo}» quedó como estaba en la memoria") } else { format!("{} {} en la memoria: «{titulo}»", nombre_motor(de), if *nueva { "guardó" } else { "actualizó" }) };
+                Cosa::Memoria { id, ruta, titulo, de, nueva, deshecha, propuesta } => {
+                    let t = match propuesta { _ if *deshecha && id.is_empty() => format!("«{titulo}» no se guardó en la memoria"), _ if *deshecha => format!("Deshecho: «{titulo}» quedó como estaba en la memoria"), Some(_) => format!("{} quiere {} en la memoria: «{titulo}»", nombre_motor(de), if *nueva { "guardar" } else { "actualizar" }), None => format!("{} {} en la memoria: «{titulo}»", nombre_motor(de), if *nueva { "guardó" } else { "actualizó" }) };
                     let mut h = plano(&t, (ancho - p(52.0)) as f32, Estilo::de(UI, 12.5, if *deshecha { Tono::Apagado } else { Tono::Texto }), p(19.0), s, &mut metro(f));
+                    // Entera: lo que no se ve no se puede aceptar.
+                    if let Some(q) = propuesta {
+                        let d = plano(&format!("{}\n\n{}", q.resumen, q.texto), (ancho - p(52.0)) as f32, Estilo::de(UI, 12.5, Tono::Tenue), p(19.0), s, &mut metro(f));
+                        let y = h.h + p(6.0);
+                        for mut l in d.lineas { l.y += y; h.lineas.push(l); }
+                        h.h = y + d.h;
+                    }
                     for l in &mut h.lineas { l.y += p(10.0); for t in &mut l.trozos { t.x += p(36.0) as f32; } }
                     if !*deshecha {
                         let (mut x, y) = (p(36.0), h.h + p(17.0));
-                        for (t, q) in [(VER, Boton::VerNota(ruta.clone())), (DESHACER, Boton::DeshacerNota(i))] { let w = metro_de(f, 12.0 * s, t) + p(26.0); b.toques.push(((x, y, w, p(28.0)), q)); x += w + p(8.0); }
+                        let v = if propuesta.is_some() { [Boton::AceptarNota(i, true), Boton::AceptarNota(i, false)] } else { [Boton::VerNota(ruta.clone()), Boton::DeshacerNota(i)] };
+                        for q in v { let w = metro_de(f, 12.0 * s, de_nota(&q)) + p(26.0); b.toques.push(((x, y, w, p(28.0)), q)); x += w + p(8.0); }
                         h.h += p(36.0);
                     }
                     b.h = h.h + p(32.0);
@@ -694,7 +701,7 @@ impl App {
                 let Some(k) = recorte(z, area) else { continue };
                 let en = g.zona(k, Accion::Charla(id, q.clone()));
                 if let Boton::Pedirselo(k) | Boton::Entrar(k) = q { l.redondo(z.0, z.1, z.2, z.3, 8.0 * s, if en { t.activo } else { t.sobre }, 255); g.txt(l, &format!("{} {}", if matches!(q, Boton::Entrar(_)) { "Abrir" } else { "Pedírselo a" }, nombre_motor(k)), z.0 as f32 + 13.0 * s, z.1 as f32 + 18.4 * s, 12.0, t.texto); continue; }
-                if let Boton::VerNota(_) | Boton::DeshacerNota(_) = q { l.redondo(z.0, z.1, z.2, z.3, 8.0 * s, if en { t.activo } else { t.sobre }, 255); g.txt(l, if matches!(q, Boton::VerNota(_)) { VER } else { DESHACER }, z.0 as f32 + 13.0 * s, z.1 as f32 + 18.4 * s, 12.0, t.texto); continue; }
+                if !de_nota(q).is_empty() { let fuerte = matches!(q, Boton::AceptarNota(_, true)); l.redondo(z.0, z.1, z.2, z.3, 8.0 * s, if fuerte { if en { t.texto } else { t.acento } } else if en { t.activo } else { t.sobre }, 255); g.txt(l, de_nota(q), z.0 as f32 + 13.0 * s, z.1 as f32 + 18.4 * s, 12.0, if fuerte { t.fondo } else { t.texto }); continue; }
                 if en { l.redondo(z.0 - g.p(4.0), z.1, z.2 + g.p(8.0), z.3, 6.0 * s, t.sobre, 255); }
                 let Boton::Plegar(k) = q else { continue };
                 let (cx, cy) = (z.0 as f32 + 8.0 * s, z.1 as f32 + z.3 as f32 / 2.0);
