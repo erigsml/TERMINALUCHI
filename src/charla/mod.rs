@@ -29,7 +29,7 @@ use tareas::{Estado, Fallo, Tarea};
 static OCIO: AtomicU64 = AtomicU64::new(300);
 static CONTEXTO: AtomicU64 = AtomicU64::new(48_000);
 /// Si Claude Code se abre con la extensión de Chrome.
-static NAVEGADOR: AtomicBool = AtomicBool::new(true);
+static NAVEGADOR: AtomicBool = AtomicBool::new(false);
 pub fn ajustar(c: &config::Config) { NAVEGADOR.store(c.chat_navegador, Relaxed); OCIO.store((c.chat_minutos * 60.0) as u64, Relaxed); CONTEXTO.store(c.chat_contexto as u64, Relaxed); MODO.store(Modo::de(&c.chat_permisos) as u8, Relaxed); }
 static MODO: AtomicU8 = AtomicU8::new(0);
 /// Cuánto hace el agente sin preguntar.

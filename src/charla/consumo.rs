@@ -87,8 +87,11 @@ fn preguntar(clave: &str) -> Result<Cuenta, String> {
     let ruta = agentes::ruta(clave).ok_or("no está instalado")?;
     let mut c = crate::sistema::orden(&ruta.to_string_lossy());
     let claude = clave == "claude";
-    if claude { c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"]); } else { c.args(["usage", "--json"]); }
-    let mut p = c.current_dir(std::env::temp_dir()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    if claude { c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--setting-sources", "user"]); } else { c.args(["usage", "--json"]); }
+    // En /tmp cualquiera del equipo podría dejar ajustes que el agente obedecería: se pregunta desde una carpeta propia y vacía.
+    let dir = crate::config::dir_estado().join("consulta");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut p = c.current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
     let mut e = p.stdin.take().unwrap();
     if claude { for q in [json!({"type": "control_request", "request_id": "i", "request": {"subtype": "initialize"}}), json!({"type": "control_request", "request_id": "uso", "request": {"subtype": "get_usage", "skip_behaviors": true}})] { let _ = writeln!(e, "{q}"); } }
     let sal = p.stdout.take().unwrap();

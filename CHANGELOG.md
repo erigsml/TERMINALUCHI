@@ -20,8 +20,8 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - **Delegar**: pídele a cualquier agente del chat que levante otra sesión, con el motor y el modelo que digas. Sale en la barra bajo la suya, y al terminar le cuenta el resultado.
 - Las sesiones que Claude tiene en segundo plano salen en la barra; al tocarlas se abren.
 - En el chat: fotos y archivos adjuntos, tablas y código con copiar, permisos a la vista, mensajes en cola, `@` para mencionar archivos, `/` para los comandos del agente y las conversaciones recientes.
-- Pide un mockup y míralo en el mismo mensaje: el chat dibuja los `.html` del equipo con el navegador que ya tienes, sin internet y sin tus sesiones. Tócalo para abrirlo de verdad.
-- Claude puede usar tu Chrome desde el chat, con la extensión Claude in Chrome. Se apaga en Ajustes, Chat.
+- Pide un mockup y míralo en el mismo mensaje: el chat dibuja los `.html` del equipo con el navegador que ya tienes, sin internet y sin tus sesiones. Tócalo para abrirlo de verdad. Por ahora, solo en Linux.
+- Claude puede usar tu Chrome desde el chat, con la extensión Claude in Chrome. Se activa en Ajustes, Chat, y las sesiones delegadas no lo reciben.
 - **Tareas en una copia aparte**: el agente trabaja en su propio worktree y su propia rama. Ves los cambios y, si te gustan, «Aceptar y unir» los lleva a tu rama. Si algo choca no se toca nada, y lo descartado queda en un commit por si te arrepientes. Todo es local.
 - **Suscripciones** en Estadísticas: cuánto te queda en cada ventana, cuándo vuelve y si vas más rápido de la cuenta. Debajo del chat, lo que ocupa la conversación y la ventana más apretada.
 - Ajustes, Chat: tamaño, ancho, con qué se envía, permisos, tareas y cuándo se apaga un agente sin uso.
