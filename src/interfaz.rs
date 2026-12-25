@@ -899,16 +899,16 @@ impl App {
 
         if self.historial { self.pintar_historial(l, g, bw, y, pie); return; }
 
-        struct Fila { marca: Option<(String, u32)>, proy: String, id: u32, ag: u8, nom: String, det: String, sit: Situacion, desde: u64, fuera: bool, /** El chat que la pidió, y el suyo. */ madre: Option<String>, chat: String, /** Una de Claude en segundo plano. */ fondo: Option<String> }
+        struct Fila { es_chat: bool, marca: Option<(String, u32)>, proy: String, id: u32, ag: u8, nom: String, det: String, sit: Situacion, desde: u64, fuera: bool, /** El chat que la pidió, y el suyo. */ madre: Option<String>, chat: String, /** Una de Claude en segundo plano. */ fondo: Option<String> }
         let mut v: Vec<Fila> = vec![];
         for p in &self.pestanas {
             let hs = p.todas();
             for id in hs {
                 if let Some(c) = self.paneles.get(&id).and_then(|p| p.charla.as_ref()).filter(|c| !c.g.cosas.is_empty()) {
-                    v.push(Fila { marca: self.proyecto_de(&c.g.casa()), proy: corta(&c.g.casa()), id, ag: c.agente(), nom: c.titulo(), det: String::new(), sit: c.situacion(), desde: c.desde(), fuera: false, madre: c.g.madre.clone(), chat: c.g.id.clone(), fondo: None });
+                    v.push(Fila { es_chat: true, marca: self.proyecto_de(&c.g.casa()), proy: corta(&c.g.casa()), id, ag: c.agente(), nom: c.titulo(), det: String::new(), sit: c.situacion(), desde: c.desde(), fuera: false, madre: c.g.madre.clone(), chat: c.g.id.clone(), fondo: None });
                 }
                 if let Some(a) = self.paneles.get(&id).and_then(|p| p.agente.as_ref()) {
-                    v.push(Fila { marca: p.grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g)).filter(|g| !g.carpetas.is_empty()).map(|g| (g.nombre.clone(), crate::proyectos::color_grupo(g))).or_else(|| self.proyecto_de(&self.cwd(id))), proy: corta(&self.cwd(id)), id, ag: a.agente, nom: if a.nombre.is_empty() { AGENTES[a.agente as usize].nombre.into() } else { a.nombre.clone() }, det: a.detalle.clone(), sit: a.sit, desde: a.desde, fuera: false, madre: None, chat: String::new(), fondo: None });
+                    v.push(Fila { es_chat: false, marca: p.grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g)).filter(|g| !g.carpetas.is_empty()).map(|g| (g.nombre.clone(), crate::proyectos::color_grupo(g))).or_else(|| self.proyecto_de(&self.cwd(id))), proy: corta(&self.cwd(id)), id, ag: a.agente, nom: if a.nombre.is_empty() { AGENTES[a.agente as usize].nombre.into() } else { a.nombre.clone() }, det: a.detalle.clone(), sit: a.sit, desde: a.desde, fuera: false, madre: None, chat: String::new(), fondo: None });
                 }
             }
         }
@@ -919,7 +919,7 @@ impl App {
         let vistas: Vec<&str> = self.paneles.values().filter_map(|p| p.agente.as_ref()?.sesion.as_deref()).collect();
         for f in self.externos.iter().filter(|f| !vistas.contains(&f.session_id.as_str())).filter(|f| todo || f.fondo().is_some() || std::path::Path::new(&f.cwd).starts_with(&aqui)) {
             let sit = match f.status.as_deref() { Some("busy" | "shell") => Situacion::Trabajando, Some("idle") | None => Situacion::Listo, _ => Situacion::Espera };
-            v.push(Fila { marca: self.proyecto_de(std::path::Path::new(&f.cwd)), proy: corta(std::path::Path::new(&f.cwd)), id: 0, ag: 0, nom: f.name.clone().unwrap_or_else(|| "Claude Code".into()), det: String::new(), sit, desde: f.status_updated_at.unwrap_or(0), fuera: true, madre: None, chat: String::new(), fondo: f.fondo().map(String::from) });
+            v.push(Fila { es_chat: false, marca: self.proyecto_de(std::path::Path::new(&f.cwd)), proy: corta(std::path::Path::new(&f.cwd)), id: 0, ag: 0, nom: f.name.clone().unwrap_or_else(|| "Claude Code".into()), det: String::new(), sit, desde: f.status_updated_at.unwrap_or(0), fuera: true, madre: None, chat: String::new(), fondo: f.fondo().map(String::from) });
         }
         let q = self.buscador.to_lowercase();
         v.retain(|f| q.is_empty() || f.nom.to_lowercase().contains(&q) || f.proy.to_lowercase().contains(&q));
@@ -967,7 +967,8 @@ impl App {
                 if !f.fuera && f.id == foco { l.redondo(r.0, r.1, r.2, r.3, 8.0 * g.s, t.activo, 255); } else if en { l.redondo(r.0, r.1, r.2, r.3, 8.0 * g.s, t.sobre, 255); }
                 let d = &AGENTES[f.ag as usize];
                 let (cx, cy) = ((m + g.p(12.0)) as f32, (y + hi / 2) as f32);
-                g.icono(l, d.icono, cx, cy, 17.0, if f.fuera { mezclar(t.barra, d.color, 150) } else { d.color });
+                let bajo = if !f.fuera && f.id == foco { t.activo } else if en { t.sobre } else { t.barra };
+                icono_sesion(l, g, (cx, cy), f.ag, f.es_chat, if f.fuera { mezclar(t.barra, crate::agentes::visible(d.color, &t), 150) } else { d.color }, bajo);
                 punto_estado(l, g, cx + 8.0 * g.s, cy - 7.5 * g.s, f.sit, if !f.fuera && f.id == foco { t.activo } else { t.barra });
                 let w = g.reloj(l, f.desde, der, (y + g.p(19.0)) as f32, 10.5, t.apagado);
                 g.txt_max(l, &f.nom, tx, (y + g.p(19.0)) as f32, 13.0, der - tx - w - 8.0 * g.s, if f.fuera { mezclar(t.barra, t.texto, 190) } else { t.texto });
@@ -1031,23 +1032,16 @@ impl App {
             }
         }
         // Lo último que cerraste, para retomarlo con un clic.
-        let abiertas: Vec<&str> = self.paneles.values().filter_map(|p| p.agente.as_ref()?.sesion.as_deref()).collect();
-        let rec: Vec<&Sesion> = self.historial_visible().into_iter().filter(|s| (todo || s.cwd.starts_with(&aqui)) && !self.indice.fuera.contains(&s.id) && !abiertas.contains(&s.id.as_str())).take(if q.is_empty() { 6 } else { 20 }).collect();
+        let abiertas: Vec<&str> = self.paneles.values().flat_map(|p| [p.agente.as_ref().and_then(|a| a.sesion.as_deref()), p.charla.as_ref().map(|c| c.g.id.as_str())]).flatten().collect();
+        // En un proyecto, las de todas sus carpetas.
+        let mio = self.proyecto_de(&aqui).map(|p| p.0);
+        let de_aqui = |s: &Sesion| s.cwd.starts_with(&aqui) || mio.is_some() && self.proyecto_de(&s.cwd).map(|p| p.0) == mio;
+        let rec: Vec<&Sesion> = self.historial_visible().into_iter().filter(|s| !self.indice.fuera.contains(&s.id) && !abiertas.contains(&s.id.as_str()) && (todo || de_aqui(s))).take(if q.is_empty() { 6 } else { 20 }).collect();
         if !rec.is_empty() {
-            let s = if todo { "Recientes".into() } else { format!("Recientes en {}", corta(&aqui)) };
+            let s = if todo { "Recientes".into() } else { format!("Recientes en {}", mio.clone().unwrap_or_else(|| corta(&aqui))) };
             let abierta = cabeza(l, g, &mut y, 4, &s, rec.len(), t.tenue);
             for s in rec.iter().filter(|_| abierta) {
-                let r = caja(y);
-                let vis = y + hi > ini && y < pie;
-                if vis && g.zona((r.0, y.max(ini), r.2, (y + hi).min(pie) - y.max(ini)), Accion::Retomar(s.id.clone())) { l.redondo(r.0, r.1, r.2, r.3, 8.0 * g.s, t.sobre, 255); }
-                let d = &AGENTES[s.agente as usize];
-                g.icono(l, d.icono, (m + g.p(12.0)) as f32, (y + hi / 2) as f32, 15.0, mezclar(t.barra, d.color, 110));
-                let w = g.reloj(l, s.t, der, (y + g.p(19.0)) as f32, 10.5, t.apagado);
-                g.txt_max(l, &s.titulo, tx, (y + g.p(19.0)) as f32, 12.5, der - tx - w - 8.0 * g.s, mezclar(t.barra, t.texto, 175));
-                match self.proyecto_de(&s.cwd) {
-                    Some((n, c)) => { marca(l, g, y, hi, mezclar(t.barra, c, 150)); let a = g.txt(l, &n, tx, (y + g.p(35.0)) as f32, 11.0, mezclar(t.barra, c, 190)); g.txt_max(l, &format!("·  {}", corta(&s.cwd)), a + 5.0 * g.s, (y + g.p(35.0)) as f32, 11.0, der - a - 5.0 * g.s, t.apagado); }
-                    None => g.txt_max(l, &corta(&s.cwd), tx, (y + g.p(35.0)) as f32, 11.0, der - tx, t.apagado),
-                }
+                if y + hi > ini && y < pie { self.pintar_vieja(l, g, s, y, bw, (ini, pie), false); }
                 y += hi + g.p(1.0);
             }
         }
@@ -1056,28 +1050,44 @@ impl App {
         l.clip = clip;
     }
 
+    /// Una sesión que no está abierta aquí: con el color de su proyecto, y el chat distinto de la terminal.
+    fn pintar_vieja(&self, l: &mut Lienzo, g: &mut Grafico, s: &Sesion, y: i32, bw: i32, (ini, fin): (i32, i32), fuera: bool) {
+        let t = g.t;
+        let (m, hi) = (g.p(10.0), g.p(46.0));
+        let r = (g.p(5.0), y, bw - g.p(11.0), hi);
+        let en = g.zona((r.0, y.max(ini), r.2, (y + hi).min(fin) - y.max(ini)), if fuera { Accion::Nada } else { Accion::Retomar(s.id.clone()) });
+        if en && !fuera { l.redondo(r.0, r.1, r.2, r.3, 8.0 * g.s, t.sobre, 255); }
+        icono_sesion(l, g, ((m + g.p(12.0)) as f32, (y + hi / 2) as f32), s.agente, s.chat, mezclar(t.barra, crate::agentes::visible(AGENTES[s.agente as usize].color, &t), 200), if en && !fuera { t.sobre } else { t.barra });
+        let (tx, der) = ((m + g.p(31.0)) as f32, (bw - m - g.p(3.0)) as f32);
+        let (a, b) = ((y + g.p(19.0)) as f32, (y + g.p(35.0)) as f32);
+        let w = g.reloj(l, s.t, der, a, 10.5, t.apagado);
+        g.txt_max(l, &s.titulo, tx, a, 12.5, der - tx - w - 8.0 * g.s, mezclar(t.barra, t.texto, 215));
+        let carpeta = if fuera { "Abierta en otra ventana".into() } else { corta(&s.cwd) };
+        let c = if fuera { t.ambar } else { t.apagado };
+        match self.proyecto_de(&s.cwd) {
+            Some((n, p)) => {
+                marca(l, g, y, hi, p);
+                let x = tx + g.ancho(&n, 11.0).min(der - tx);
+                g.txt_max(l, &n, tx, b, 11.0, der - tx, mezclar(p, t.texto, 40));
+                if n != carpeta && der - x > 24.0 * g.s { g.txt_max(l, &format!("·  {carpeta}"), x + 5.0 * g.s, b, 11.0, der - x - 5.0 * g.s, c); }
+            }
+            None => g.txt_max(l, &carpeta, tx, b, 11.0, der - tx, c),
+        }
+    }
+
+    /// Todo lo anterior, de las terminales y del chat, con lo más reciente arriba.
     fn pintar_historial(&mut self, l: &mut Lienzo, g: &mut Grafico, bw: i32, ini: i32, fin: i32) {
         let t = g.t;
-        let (m, hi) = (g.p(10.0), g.p(40.0));
+        let hi = g.p(46.0) + g.p(1.0);
         let clip = l.recortar(0, ini, bw - 1, fin - ini);
         let v = self.historial_visible();
         g.max_desliza = ((v.len() as i32 * hi - (fin - ini)).max(0)) as f32;
         let des = self.desliza.min(g.max_desliza) as i32;
         for (i, s) in v.iter().enumerate().skip((des / hi) as usize).take(((fin - ini) / hi + 2) as usize) {
-            let y = ini + i as i32 * hi - des;
-            let r = (g.p(5.0), y, bw - g.p(11.0), hi);
             let fuera = self.indice.fuera.contains(&s.id) && !self.paneles.values().any(|p| p.agente.as_ref().is_some_and(|a| a.sesion.as_deref() == Some(&s.id)));
-            let en = g.zona((r.0, y.max(ini), r.2, (y + hi).min(fin) - y.max(ini)), if fuera { Accion::Nada } else { Accion::Retomar(s.id.clone()) });
-            if en && !fuera { l.redondo(r.0, r.1, r.2, r.3, 7.0 * g.s, t.sobre, 255); }
-            let d = &AGENTES[s.agente as usize];
-            g.icono(l, d.icono, (m + g.p(8.0)) as f32, (y + g.p(14.0)) as f32, 13.0, mezclar(t.barra, d.color, 200));
-            let tx = (m + g.p(24.0)) as f32;
-            let w = g.reloj(l, s.t, (bw - m - g.p(3.0)) as f32, (y + g.p(17.0)) as f32, 10.5, t.apagado);
-            g.txt_max(l, &s.titulo, tx, (y + g.p(17.0)) as f32, 12.0, (bw - m) as f32 - tx - w - 10.0 * g.s, t.texto);
-            let p = if fuera { "Abierta en otra ventana".into() } else { corta(&s.cwd) };
-            g.txt_max(l, &p, tx, (y + g.p(32.0)) as f32, 10.5, (bw - m) as f32 - tx, if fuera { t.ambar } else { t.apagado });
+            self.pintar_vieja(l, g, s, ini + i as i32 * hi - des, bw, (ini, fin), fuera);
         }
-        if v.is_empty() { g.txt(l, "Sin resultados", (m + g.p(2.0)) as f32, (ini + g.p(20.0)) as f32, 12.0, t.tenue); }
+        if v.is_empty() { g.txt(l, "Sin resultados", g.p(12.0) as f32, (ini + g.p(20.0)) as f32, 12.0, t.tenue); }
         l.clip = clip;
     }
 
@@ -1757,6 +1767,14 @@ fn icono_menu(o: &Orden, t: &Tema) -> Option<(Icono, u32)> {
 }
 pub fn contraste(c: u32) -> u32 { if (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255) > 1500 { 0x101012 } else { 0xffffff } }
 
+/// El agente de una sesión. El chat lleva un globo pequeño en la esquina; la terminal, nada.
+fn icono_sesion(l: &mut Lienzo, g: &mut Grafico, (x, y): (f32, f32), agente: u8, chat: bool, c: u32, fondo: u32) {
+    g.icono(l, AGENTES[agente as usize].icono, x, y, 17.0, c);
+    if !chat { return; }
+    let (x, y) = (x + 9.5 * g.s, y + 8.5 * g.s);
+    l.circulo(x, y, 7.0 * g.s, fondo);
+    g.icono(l, Icono::Globo, x, y + 0.5 * g.s, 11.0, mezclar(fondo, g.t.texto, 225));
+}
 /// Verde: listo. Ámbar: te espera. Anillo de puntos que gira: trabajando.
 /// Franja del color del proyecto, a la izquierda de cada sesión.
 fn marca(l: &mut Lienzo, g: &Grafico, y: i32, h: i32, c: u32) { l.redondo(g.p(1.0), y + g.p(9.0), g.p(3.0), h - g.p(18.0), 1.5 * g.s, c, 255); }

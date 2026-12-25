@@ -7,7 +7,7 @@ use zeno::{Cap, Join, Mask, Stroke, Transform};
 pub enum Icono {
     Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode,
     Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso,
-    Historial, Derecha, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
+    Historial, Globo, Derecha, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
     Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Escudo, EscudoMitad, Cerradura, Ojo, OjoTapado, Ramas, EscudoNo, EscudoSi, Rejilla, Grafo, Papelera,
 }
 use Icono::*;
@@ -32,6 +32,7 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         Carpeta => ("M3 7A2 2 0 0 1 5 5H9L11.5 7.5H19A2 2 0 0 1 21 9.5V17A2 2 0 0 1 19 19H5A2 2 0 0 1 3 17Z", false),
         Archivo => ("M6 3H14L19 8V21H6ZM14 3V8H19", false),
         Chat => ("M5 4H19A2 2 0 0 1 21 6V15A2 2 0 0 1 19 17H11L6 21V17H5A2 2 0 0 1 3 15V6A2 2 0 0 1 5 4Z", false),
+        Globo => ("M5 4H19A2 2 0 0 1 21 6V15A2 2 0 0 1 19 17H11L6 21V17H5A2 2 0 0 1 3 15V6A2 2 0 0 1 5 4Z", true),
         Pulso => ("M3 12H7L10 4L14 20L17 12H21", false),
         Historial => ("M12 4A8 8 0 1 1 4.6 9M4 4V9H9M12 8V12.5L15 14.5", false),
         Derecha => ("M9 6L15 12L9 18", false),
