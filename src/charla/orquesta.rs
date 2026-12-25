@@ -98,7 +98,7 @@ fn herramientas(que: &str) -> Value {
 }
 fn guia(que: &str) -> String { let m = crate::memoria::agentes::GUIA; match que { "memoria" => m.into(), "sesiones" => GUIA.into(), _ => format!("{GUIA}\n\n{m}") } }
 pub fn llamar(nombre: &str, args: &Value) -> Result<String, String> {
-    let mal = || "No hay una ventana de Terminaluchi Chat para esta sesión".to_string();
+    let mal = || "No hay una ventana de Terminaluchi para esta sesión".to_string();
     let v = std::env::var(VARIABLE).map_err(|_| mal())?;
     let (p, k) = v.split_once(':').ok_or_else(mal)?;
     let mut s = TcpStream::connect(("127.0.0.1", p.parse::<u16>().map_err(|_| mal())?)).map_err(|_| mal())?;
@@ -120,7 +120,7 @@ fn contestar(d: &Value, que: &str, llama: impl Fn(&str, &Value) -> Result<String
     };
     Some(json!({"jsonrpc": "2.0", "id": id, "result": r}))
 }
-/// `terminaluchi-chat chat-mcp`: lo abre el agente, no la persona.
+/// `terminaluchi chat-mcp`: lo abre el agente, no la persona.
 pub fn servir() {
     let que = std::env::args().nth(2).unwrap_or_default();
     let mut sale = std::io::stdout();

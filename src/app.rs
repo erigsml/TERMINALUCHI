@@ -2224,7 +2224,7 @@ impl ApplicationHandler<Aviso> for App {
             .filter(|t| mon.is_none_or(|m| (t.0 as f64) < m.width * 0.95 || (t.1 as f64) < m.height * 0.85))
             .unwrap_or_else(|| mon.map_or((1000, 620), |m| ((m.width * 0.72).clamp(640.0, 1280.0) as u32, (m.height * 0.72).clamp(420.0, 820.0) as u32)));
         self.normal = Some(tam);
-        let at = Window::default_attributes().with_title("Terminaluchi Chat").with_decorations(false).with_maximized(max)
+        let at = Window::default_attributes().with_title("Terminaluchi").with_decorations(false).with_maximized(max)
             .with_inner_size(winit::dpi::LogicalSize::new(tam.0, tam.1)).with_min_inner_size(winit::dpi::LogicalSize::new(420.0, 260.0));
         #[cfg(windows)]
         let at = {
@@ -2234,7 +2234,7 @@ impl ApplicationHandler<Aviso> for App {
             at.with_undecorated_shadow(true).with_window_icon(icono.clone()).with_taskbar_icon(icono)
         };
         #[cfg(unix)]
-        let at = winit::platform::wayland::WindowAttributesExtWayland::with_name(at, "terminaluchi-chat", "terminaluchi-chat");
+        let at = winit::platform::wayland::WindowAttributesExtWayland::with_name(at, "terminaluchi", "terminaluchi");
         #[cfg(feature = "pruebas")]
         let at = at.with_active(std::env::var_os("TLU_GUION").is_none());
         let v = Rc::new(el.create_window(at).expect("no se pudo crear la ventana"));
