@@ -86,7 +86,7 @@ impl Grafico {
     pub fn der(&mut self, l: &mut Lienzo, t: &str, x: f32, base: f32, tam: f32, c: u32) -> f32 { let w = self.ancho(t, tam); self.txt(l, t, x - w, base, tam, c); w }
     pub fn reloj(&mut self, l: &mut Lienzo, hora: u64, x: f32, base: f32, tam: f32, c: u32) -> f32 { self.relojes.push(hora); self.der(l, &hace(hora), x, base, tam, c) }
     pub fn ancho(&mut self, t: &str, tam: f32) -> f32 { self.fuentes.ancho(UI, tam * self.s, t) }
-    pub fn icono(&mut self, l: &mut Lienzo, i: Icono, cx: f32, cy: f32, lado: f32, c: u32) { self.ic.dibujar(l, i, cx, cy, lado * self.s, c) }
+    pub fn icono(&mut self, l: &mut Lienzo, i: Icono, cx: f32, cy: f32, lado: f32, c: u32) { let c = crate::agentes::visible(c, &self.t); self.ic.dibujar(l, i, cx, cy, lado * self.s, c) }
     /// Etiqueta con el nombre de un archivo, para que acompañe al ratón: píxeles con transparencia, ancho, alto y escala.
     pub fn ficha(&mut self, nombre: &str, escala: i32) -> (Vec<u32>, i32, i32, i32) {
         let (e, t) = (escala.max(1), tema::actual());
@@ -110,6 +110,8 @@ impl Grafico {
         zeno::Mask::new(camino).size(w as u32, h as u32).style(zeno::Stroke::new(grosor)).render_into(&mut b, None);
         l.mascara(x, y, w, h, &b, c);
     }
+    /// Lo que gira debajo de algo que lo tapa ya no se anima.
+    pub fn sin_giros(&mut self) { self.giros.clear(); }
     /// Botón cuadrado con icono.
     pub fn boton(&mut self, l: &mut Lienzo, i: Icono, r: Rect, lado: f32, activo: bool, a: Accion) {
         let en = self.zona(r, a);
@@ -267,7 +269,7 @@ impl App {
                         g.tramos.clear();
                         g.giros.clear();
                         g.relojes.clear();
-                        g.raton = if self.menu.is_some() || self.paleta.is_some() { (-1.0, -1.0) } else { self.raton };
+                        g.raton = if self.bienvenida.is_some() || self.menu.is_some() || self.paleta.is_some() { (-1.0, -1.0) } else { self.raton };
                         g.nuevo = None;
                         // Al poner al día el otro búfer, los anillos salen como en el cuadro entero anterior: así se puede comparar.
                         let ms = g.ms;
@@ -360,7 +362,7 @@ impl App {
 
     /// Hay algo dibujado encima de las terminales: retocar solo una franja lo borraría.
     fn tapado(&self) -> bool {
-        self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.editor.is_some() || self.baul.visible || self.baul.hay_pedidos() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista()
+        self.bienvenida.is_some() || self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.editor.is_some() || self.baul.visible || self.baul.hay_pedidos() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista()
     }
     /// Franja de la ventana donde cambió el texto de alguna terminal; `None` si hay que redibujar todo.
     fn franja_nueva(&self, g: &mut Grafico) -> Option<Franja> {
@@ -493,6 +495,7 @@ impl App {
                 if propia == Some(Propia::Uso) { self.pintar_uso(l, g, r); }
                 else if propia == Some(Propia::Ajustes) { self.pintar_ajustes(l, g, r); }
                 else if propia == Some(Propia::Sub) { self.pintar_sub(l, g, r); }
+                else if self.paneles.get(&id).is_some_and(|p| p.charla.is_some()) { self.pintar_charla(l, g, id, r, id == foco); }
                 else if self.paneles.get(&id).is_some_and(|p| p.vista.is_some()) { self.pintar_vista(l, g, id, r); } else { if self.paneles.get(&id).is_some_and(|p| p.viva.is_some()) { g.terms.push((id, r, 0)); } self.pintar_panel(l, g, id, r, id == foco); }
                 if varias && id != foco && self.cfg.atenuar { l.rect_a(r.0, r.1, r.2, r.3, g.t.fondo, 105); }
                 l.clip = v;
@@ -521,6 +524,7 @@ impl App {
         self.pintar_paleta(l, g);
         self.pintar_editor(l, g);
         self.pintar_baul(l, g);
+        self.pintar_bienvenida(l, g);
         self.pintar_confirma(l, g);
     }
 
@@ -683,7 +687,7 @@ impl App {
 
     /// Los agentes parados hasta que respondas, del que más lleva esperando al último.
     fn esperando(&self) -> Vec<(u64, u32, u8)> {
-        let mut v: Vec<_> = self.paneles.iter().filter_map(|(id, p)| p.agente.as_ref().filter(|a| a.sit == Situacion::Espera).map(|a| (a.desde, *id, a.agente))).collect();
+        let mut v: Vec<_> = self.paneles.iter().filter_map(|(id, p)| match &p.charla { Some(c) => c.permiso.is_some().then(|| (c.desde(), *id, c.agente())), None => p.agente.as_ref().filter(|a| a.sit == Situacion::Espera).map(|a| (a.desde, *id, a.agente)) }).collect();
         v.sort_unstable();
         v
     }
@@ -794,7 +798,7 @@ impl App {
             else if let Some(c) = color { l.rect(x, 1, an - 1, g.p(1.0).max(1), mezclar(t.barra, c, 90)); }
             let foco = self.pestanas[i].foco;
             let p = self.paneles.get(&self.pestanas[i].principal());
-            let ag = p.and_then(|p| p.agente.as_ref().map(|v| (v.agente, v.sit)).or(p.sesion.as_ref().filter(|_| p.viva.is_none()).map(|s| (s.0, Situacion::Listo))));
+            let ag = p.and_then(|p| p.quien());
             let sin_ver = { let v = self.pestanas[i].todas(); v.iter().any(|h| self.paneles.get(h).is_some_and(|p| p.sin_ver)) };
             let (cx, cy) = ((x + g.p(18.0)) as f32, alto as f32 / 2.0);
             match ag {
@@ -892,27 +896,38 @@ impl App {
 
         if self.historial { self.pintar_historial(l, g, bw, y, pie); return; }
 
-        struct Fila { marca: Option<(String, u32)>, proy: String, id: u32, ag: u8, nom: String, det: String, sit: Situacion, desde: u64, fuera: bool }
+        struct Fila { marca: Option<(String, u32)>, proy: String, id: u32, ag: u8, nom: String, det: String, sit: Situacion, desde: u64, fuera: bool, /** El chat que la pidió, y el suyo. */ madre: Option<String>, chat: String, /** Una de Claude en segundo plano. */ fondo: Option<String> }
         let mut v: Vec<Fila> = vec![];
         for p in &self.pestanas {
             let hs = p.todas();
             for id in hs {
+                if let Some(c) = self.paneles.get(&id).and_then(|p| p.charla.as_ref()).filter(|c| !c.g.cosas.is_empty()) {
+                    v.push(Fila { marca: self.proyecto_de(&c.g.casa()), proy: corta(&c.g.casa()), id, ag: c.agente(), nom: c.titulo(), det: String::new(), sit: c.situacion(), desde: c.desde(), fuera: false, madre: c.g.madre.clone(), chat: c.g.id.clone(), fondo: None });
+                }
                 if let Some(a) = self.paneles.get(&id).and_then(|p| p.agente.as_ref()) {
-                    v.push(Fila { marca: p.grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g)).filter(|g| !g.carpetas.is_empty()).map(|g| (g.nombre.clone(), crate::proyectos::color_grupo(g))).or_else(|| self.proyecto_de(&self.cwd(id))), proy: corta(&self.cwd(id)), id, ag: a.agente, nom: if a.nombre.is_empty() { AGENTES[a.agente as usize].nombre.into() } else { a.nombre.clone() }, det: a.detalle.clone(), sit: a.sit, desde: a.desde, fuera: false });
+                    v.push(Fila { marca: p.grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g)).filter(|g| !g.carpetas.is_empty()).map(|g| (g.nombre.clone(), crate::proyectos::color_grupo(g))).or_else(|| self.proyecto_de(&self.cwd(id))), proy: corta(&self.cwd(id)), id, ag: a.agente, nom: if a.nombre.is_empty() { AGENTES[a.agente as usize].nombre.into() } else { a.nombre.clone() }, det: a.detalle.clone(), sit: a.sit, desde: a.desde, fuera: false, madre: None, chat: String::new(), fondo: None });
                 }
             }
         }
         // Lo de fuera de esta ventana, solo si es de la carpeta donde estás. Al buscar se ve todo.
         let aqui = self.cwd(self.foco());
         let todo = !self.buscador.is_empty() || aqui == home();
-        for f in self.externos.iter().filter(|f| todo || std::path::Path::new(&f.cwd).starts_with(&aqui)) {
+        // La que ya se ve en una terminal de aquí no se repite.
+        let vistas: Vec<&str> = self.paneles.values().filter_map(|p| p.agente.as_ref()?.sesion.as_deref()).collect();
+        for f in self.externos.iter().filter(|f| !vistas.contains(&f.session_id.as_str())).filter(|f| todo || f.fondo().is_some() || std::path::Path::new(&f.cwd).starts_with(&aqui)) {
             let sit = match f.status.as_deref() { Some("busy" | "shell") => Situacion::Trabajando, Some("idle") | None => Situacion::Listo, _ => Situacion::Espera };
-            v.push(Fila { marca: self.proyecto_de(std::path::Path::new(&f.cwd)), proy: corta(std::path::Path::new(&f.cwd)), id: 0, ag: 0, nom: f.name.clone().unwrap_or_else(|| "Claude Code".into()), det: String::new(), sit, desde: f.status_updated_at.unwrap_or(0), fuera: true });
+            v.push(Fila { marca: self.proyecto_de(std::path::Path::new(&f.cwd)), proy: corta(std::path::Path::new(&f.cwd)), id: 0, ag: 0, nom: f.name.clone().unwrap_or_else(|| "Claude Code".into()), det: String::new(), sit, desde: f.status_updated_at.unwrap_or(0), fuera: true, madre: None, chat: String::new(), fondo: f.fondo().map(String::from) });
         }
         let q = self.buscador.to_lowercase();
         v.retain(|f| q.is_empty() || f.nom.to_lowercase().contains(&q) || f.proy.to_lowercase().contains(&q));
         // Lo que pide atención va primero; dentro de cada grupo, lo más reciente.
-        let grupo = |f: &Fila| match (f.fuera, f.sit) { (true, _) => 3, (_, Situacion::Espera) => 0, (_, Situacion::Trabajando) => 1, _ => 2 };
+        let grupo = |f: &Fila| match (f.fuera, f.sit) { (true, _) if f.fondo.is_some() => 3, (true, _) => 4, (_, Situacion::Espera) => 0, (_, Situacion::Trabajando) => 1, _ => 2 };
+        v.sort_by_key(|f| (grupo(f), std::cmp::Reverse(f.desde)));
+        // Las que abrió otro chat van debajo de él, salvo si te esperan. Buscando se ve todo suelto.
+        let abiertos: Vec<String> = v.iter().map(|f| f.chat.clone()).collect();
+        let (hijas, mut v): (Vec<Fila>, Vec<Fila>) = v.into_iter().partition(|f| q.is_empty() && f.sit != Situacion::Espera && f.madre.as_ref().is_some_and(|m| abiertos.contains(m)));
+        // Si trabaja alguna suya, él también cuenta como trabajando.
+        for f in &mut v { if f.sit == Situacion::Listo && hijas.iter().any(|h| h.sit == Situacion::Trabajando && h.madre.as_ref() == Some(&f.chat)) { f.sit = Situacion::Trabajando; } }
         v.sort_by_key(|f| (grupo(f), std::cmp::Reverse(f.desde)));
         let clip = l.recortar(0, y, bw - 1, pie - y);
         let ini = y;
@@ -929,7 +944,7 @@ impl App {
             let cerrada = k > 0 && q.is_empty() && self.plegadas.contains(&k);
             let by = (*y + g.p(16.0)) as f32;
             let w = g.txt_b(l, s, (m + g.p(2.0)) as f32, by, 11.0, if en { t.texto } else { c });
-            if k < 4 || cerrada { g.txt(l, &n.to_string(), w + 7.0 * g.s, by, 11.0, t.apagado); }
+            if k != 4 || cerrada { g.txt(l, &n.to_string(), w + 7.0 * g.s, by, 11.0, t.apagado); }
             // La flecha solo sale cuando hace falta.
             if en || cerrada { g.icono(l, if cerrada { Icono::Derecha } else { Icono::Abajo }, der - 5.0 * g.s, by - 4.0 * g.s, 9.0, if en { t.texto } else { t.apagado }); }
             *y += g.p(25.0);
@@ -937,14 +952,15 @@ impl App {
         };
         let (c0, c1) = (g.p(5.0), bw - g.p(11.0));
         let caja = |y: i32| (c0, y, c1, hi);
-        for (k, (nombre, color)) in [("Te esperan", t.ambar), ("Trabajando", t.texto), ("Listos", t.tenue), ("En otras ventanas", t.tenue)].into_iter().enumerate() {
+        for (k, (seccion, nombre, color)) in [(0, "Te esperan", t.ambar), (1, "Trabajando", t.texto), (2, "Listos", t.tenue), (5, "En segundo plano", t.tenue), (3, "En otras ventanas", t.tenue)].into_iter().enumerate() {
             let n = v.iter().filter(|f| grupo(f) == k).count();
             if n == 0 { continue; }
-            if !cabeza(l, g, &mut y, k as u8, nombre, n, color) { continue; }
+            if !cabeza(l, g, &mut y, seccion, nombre, n, color) { continue; }
             for f in v.iter().filter(|f| grupo(f) == k) {
                 let r = caja(y);
                 let vis = y + hi > ini && y < pie;
-                let en = vis && !f.fuera && g.zona((r.0, y.max(ini), r.2, (y + hi).min(pie) - y.max(ini)), Accion::IrPanel(f.id));
+                let va = match &f.fondo { Some(j) => Some(Accion::VerFondo(j.clone())), None => (!f.fuera).then_some(Accion::IrPanel(f.id)) };
+                let en = vis && va.is_some_and(|a| g.zona((r.0, y.max(ini), r.2, (y + hi).min(pie) - y.max(ini)), a));
                 if !f.fuera && f.id == foco { l.redondo(r.0, r.1, r.2, r.3, 8.0 * g.s, t.activo, 255); } else if en { l.redondo(r.0, r.1, r.2, r.3, 8.0 * g.s, t.sobre, 255); }
                 let d = &AGENTES[f.ag as usize];
                 let (cx, cy) = ((m + g.p(12.0)) as f32, (y + hi / 2) as f32);
@@ -965,6 +981,50 @@ impl App {
                 if !que.is_empty() { g.txt_max(l, &format!("·  {que}"), tx + w + 5.0 * g.s, by, 11.0, der - tx - w - 5.0 * g.s, if f.sit == Situacion::Espera { t.ambar } else { t.apagado }); }
                 y += hi + g.p(1.0);
                 if !f.fuera { y = self.pintar_subs(l, g, f.id, y, bw, (ini, pie)); }
+                for h in hijas.iter().filter(|h| h.madre.as_ref() == Some(&f.chat)) {
+                    let hh = g.p(29.0);
+                    if y + hh > ini && y < pie {
+                        let r = (m + g.p(20.0), y, c0 + c1 - m - g.p(20.0), hh);
+                        let en = g.zona((r.0, y.max(ini), r.2, (y + hh).min(pie) - y.max(ini)), Accion::IrPanel(h.id));
+                        let este = h.id == foco;
+                        l.rect(m + g.p(12.0), y - g.p(1.0), g.p(1.0).max(1), hh, t.linea);
+                        if este || en { l.redondo(r.0, r.1, r.2, r.3, 7.0 * g.s, if este { t.activo } else { t.sobre }, 255); }
+                        let d = &AGENTES[h.ag as usize];
+                        let (cx, cy) = ((r.0 + g.p(14.0)) as f32, (y + hh / 2) as f32);
+                        g.icono(l, d.icono, cx, cy, 13.5, d.color);
+                        punto_estado(l, g, cx + 7.0 * g.s, cy - 6.0 * g.s, h.sit, if este { t.activo } else { t.barra });
+                        let w = g.reloj(l, h.desde, der, cy + 4.0 * g.s, 10.5, t.apagado);
+                        let tx = cx + 15.0 * g.s;
+                        g.txt_max(l, &h.nom, tx, cy + 4.3 * g.s, 12.0, der - tx - w - 8.0 * g.s, if este { t.texto } else { mezclar(t.barra, t.texto, 200) });
+                    }
+                    y += hh + g.p(1.0);
+                }
+                // Las que ya cerraste siguen aquí, con cómo quedaron. Un clic las vuelve a abrir.
+                let mut cerradas: Vec<_> = self.paneles.get(&f.id).filter(|_| q.is_empty() && !f.chat.is_empty()).and_then(|p| p.charla.as_ref()).map(|c| c.g.hijas.iter().filter(|h| !abiertos.contains(&h.id)).cloned().collect()).unwrap_or_default();
+                cerradas.sort_by_key(|h: &crate::charla::Hija| std::cmp::Reverse(h.t));
+                for h in cerradas {
+                    let hh = g.p(27.0);
+                    if y + hh > ini && y < pie {
+                        let r = (m + g.p(20.0), y, c0 + c1 - m - g.p(20.0), hh);
+                        let (z0, zh) = (y.max(ini), (y + hh).min(pie) - y.max(ini));
+                        let en = g.zona((r.0, z0, r.2, zh), Accion::Charla(f.id, crate::charla::Boton::Abrir(h.id.clone())));
+                        l.rect(m + g.p(12.0), y - g.p(1.0), g.p(1.0).max(1), hh, t.linea);
+                        if en { l.redondo(r.0, r.1, r.2, r.3, 7.0 * g.s, t.sobre, 255); }
+                        let d = &AGENTES[crate::charla::motor::agente(&h.motor) as usize];
+                        let (cx, cy) = ((r.0 + g.p(14.0)) as f32, (y + hh / 2) as f32);
+                        g.icono(l, d.icono, cx, cy, 13.0, mezclar(t.barra, crate::agentes::visible(d.color, &t), 150));
+                        let w = if en {
+                            let k = g.p(20.0);
+                            let x = g.zona((der as i32 - k, z0, k + g.p(6.0), zh), Accion::Charla(f.id, crate::charla::Boton::OlvidarHija(h.id.clone())));
+                            g.icono(l, Icono::Cerrar, der - 6.0 * g.s, cy, 9.0, if x { t.texto } else { t.apagado });
+                            k as f32
+                        } else { g.reloj(l, h.t, der, cy + 4.0 * g.s, 10.5, t.apagado) };
+                        g.icono(l, if h.falla { Icono::Cerrar } else { Icono::Visto }, der - w - 10.0 * g.s, cy, if h.falla { 9.0 } else { 11.0 }, if h.falla { t.rojo } else { t.verde });
+                        let tx = cx + 15.0 * g.s;
+                        g.txt_max(l, &h.titulo, tx, cy + 4.3 * g.s, 12.0, der - tx - w - 22.0 * g.s, if en { t.texto } else { t.tenue });
+                    }
+                    y += hh + g.p(1.0);
+                }
             }
         }
         // Lo último que cerraste, para retomarlo con un clic.
@@ -1312,15 +1372,17 @@ impl App {
     fn pintar_menu(&mut self, l: &mut Lienzo, g: &mut Grafico) {
         let t = g.t;
         let Some(m) = &self.menu else { return };
+        if self.eligiendo() { let (x, y, id) = (m.x, m.y, m.panel); return self.pintar_modelos(l, g, x, y, id); }
+        let m = self.menu.as_ref().unwrap();
         let (hi, hs, pad) = (g.p(25.0), g.p(9.0), g.p(5.0));
         let mut w: f32 = 0.0;
         let mut h = 2 * pad;
-        for i in &m.items { match i { Item::Sep => h += hs, Item::Proyecto(i) => { h += hi; w = w.max(self.espacios.get(*i).map(|e| g.ancho(&e.nombre, 12.5)).unwrap_or(0.0) + 110.0 * g.s); } Item::Colores(_) => { h += g.p(30.0); w = w.max(130.0 * g.s); } Item::Paleta(..) => { h += g.p(60.0); w = w.max(170.0 * g.s); } Item::Rueda => { h += g.p(140.0); w = w.max(182.0 * g.s); } Item::Op(n, a, ..) => { h += hi; let k = g.ancho(n, 12.5) + g.ancho(a, 11.0); w = w.max(k); } } }
+        for i in &m.items { match i { Item::Sep => h += hs, Item::Proyecto(i) => { h += hi; w = w.max(self.espacios.get(*i).map(|e| g.ancho(&e.nombre, 12.5)).unwrap_or(0.0) + 110.0 * g.s); } Item::Colores(_) => { h += g.p(30.0); w = w.max(130.0 * g.s); } Item::Paleta(..) => { h += g.p(60.0); w = w.max(170.0 * g.s); } Item::Modelos => {} Item::Detalle(_, n, d, ..) => { h += g.p(44.0); w = w.max(g.ancho(n, 12.5).max(g.ancho(d, 11.0)) + 26.0 * g.s); } Item::Rueda => { h += g.p(140.0); w = w.max(182.0 * g.s); } Item::Op(n, a, ..) => { h += hi; let k = g.ancho(n, 12.5) + g.ancho(a, 11.0); w = w.max(k); } } }
         // Si alguna opción lleva icono, todos los textos se alinean con las que lo tienen.
-        let sangra = g.p(if m.items.iter().any(|i| matches!(i, Item::Op(_, _, o, _) if icono_menu(o, &t).is_some())) { 34.0 } else { 14.0 });
+        let sangra = g.p(if m.items.iter().any(|i| matches!(i, Item::Detalle(..)) || matches!(i, Item::Op(_, _, o, _) if icono_menu(o, &t).is_some())) { 34.0 } else { 14.0 });
         let w = w as i32 + g.p(48.0) + sangra;
         let x = (m.x as i32).min(l.w - w - g.p(4.0)).max(0);
-        let y = if m.y as i32 + h > l.h { (m.y as i32 - h).max(g.p(4.0)).min(l.h - h).max(0) } else { m.y as i32 };
+        let y = if m.y < 0.0 || m.y as i32 + h > l.h { (m.y.abs() as i32 - h).max(g.p(4.0)).min(l.h - h).max(0) } else { m.y as i32 };
         for i in 1..=8 { l.redondo(x - i, y - i + g.p(4.0), w + 2 * i, h + 2 * i, 8.0 * g.s + i as f32, 0, 12); }
         g.zona((x, y, w, h), Accion::Nada);
         l.redondo(x, y, w, h, 8.0 * g.s, mezclar(t.fondo, t.texto, 20), 255);
@@ -1365,6 +1427,19 @@ impl App {
                     else { let n = e.carpetas().len(); g.der(l, &format!("{n} carpeta{}", if n == 1 { "" } else { "s" }), (x + w - g.p(14.0)) as f32, cy + 4.2 * g.s, 11.0, t.apagado); }
                     yy += hi;
                 }
+                Item::Modelos => {}
+                Item::Detalle(ic, n, d, o, este) => {
+                    let ha = g.p(44.0);
+                    let en = g.zona((x, yy, w, ha), Accion::Menu(o.clone()));
+                    if en || *este { l.redondo(x + pad, yy, w - 2 * pad, ha - g.p(2.0), 6.0 * g.s, if en { t.activo } else { t.sobre }, 255); }
+                    // Un proyecto lleva su color.
+                    let tono = if let Orden::Charla(_, crate::charla::Boton::EnProyecto(d)) = o { self.proyecto_de(d).map(|p| p.1) } else { None };
+                    g.icono(l, *ic, (x + g.p(20.0)) as f32, (yy + g.p(21.0)) as f32, 15.0, tono.unwrap_or(if *este { t.acento } else { t.tenue }));
+                    g.txt(l, n, (x + sangra) as f32, (yy + g.p(18.0)) as f32, 12.5, t.texto);
+                    g.txt(l, d, (x + sangra) as f32, (yy + g.p(33.5)) as f32, 11.0, t.tenue);
+                    if *este { g.icono(l, Icono::Visto, (x + w - g.p(19.0)) as f32, (yy + g.p(21.0)) as f32, 12.0, t.acento); }
+                    yy += ha;
+                }
                 Item::Sep => { l.rect(x + g.p(12.0), yy + hs / 2, w - g.p(24.0), 1, t.activo); yy += hs; }
                 Item::Op(n, a, o, ok) => {
                     let en = *ok && g.zona((x, yy, w, hi), Accion::Menu(o.clone()));
@@ -1384,6 +1459,9 @@ impl App {
     /// Ocupa la pestaña entera. Las medidas están pensadas para 1024×586 y crecen con ella.
     fn pintar_uso(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect) {
         let t = g.t;
+        // Arriba, lo que queda de cada suscripción; si no hay sitio para todo, lo demás cede.
+        let c = self.pintar_consumo(l, g, z);
+        let z = (z.0, z.1 + c, z.2, (z.3 - c).max(g.p(120.0)));
         let (w, h) = (z.2 as f32, z.3 as f32);
         let fy = h / 586.0;
         let k = (w / 1024.0).min(fy).clamp(0.8 * g.s, 1.7 * g.s);
@@ -1662,6 +1740,8 @@ impl App {
 fn icono_menu(o: &Orden, t: &Tema) -> Option<(Icono, u32)> {
     Some(match o {
         Orden::NuevaTerminal => (Icono::Terminal, t.texto),
+        Orden::NuevoChat => (Icono::Chat, t.acento),
+        Orden::AjustesChat => (Icono::Ajustes, t.tenue),
         Orden::NuevaCon(Shell::PowerShell) => (Icono::PowerShell, t.acento),
         Orden::NuevaCon(Shell::GitBash) => (Icono::GitBash, 0xf05133),
         Orden::NuevaCon(Shell::Wsl) => (Icono::Linux, t.ambar),
@@ -1677,6 +1757,8 @@ pub fn contraste(c: u32) -> u32 { if (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + 
 /// Verde: listo. Ámbar: te espera. Anillo de puntos que gira: trabajando.
 /// Franja del color del proyecto, a la izquierda de cada sesión.
 fn marca(l: &mut Lienzo, g: &Grafico, y: i32, h: i32, c: u32) { l.redondo(g.p(1.0), y + g.p(9.0), g.p(3.0), h - g.p(18.0), 1.5 * g.s, c, 255); }
+/// Anillo que gira mientras se trabaja.
+pub fn giro(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32) { let f = g.t.fondo; punto_estado(l, g, x, y, Situacion::Trabajando, f); }
 fn punto_estado(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32, s: Situacion, fondo: u32) {
     l.circulo(x, y, 5.0 * g.s, fondo);
     if s == Situacion::Trabajando {

@@ -6,6 +6,20 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 
 ### Novedades
 
+- **Chat**: una conversación en la que eliges el agente de cada mensaje (Claude Code, Grok o Antigravity), con las suscripciones que ya tienes abiertas en tu equipo. Al cambiar de agente, el nuevo recibe lo hablado. La primera vez, una bienvenida te muestra lo que puedes hacer y por dónde empezar; se vuelve a ver desde Ajustes, Acerca de.
+- El chat dice siempre en qué proyecto, carpeta y rama estás. Toca el nombre para cambiar. El agente conoce todas las carpetas del proyecto.
+- Escribe `!` y un comando para ejecutarlo ahí mismo, en la carpeta del chat. El agente ve la salida con tu siguiente mensaje.
+- Cambia de carpeta sin salir del chat: toca la carpeta, debajo del campo, o escribe `!cd carpeta`. La conversación sigue.
+- Las sesiones que levanta un agente se quedan en la barra al cerrarlas, con cómo terminaron. Un clic las vuelve a abrir.
+- Proyecto nuevo desde cero: con solo ponerle nombre se crea su carpeta, y lo que nazca dentro ya es del proyecto.
+- Un solo botón para elegir quién contesta: todos los modelos en una lista, con filtro por agente y buscador.
+- Permisos del chat, en cuatro niveles: pregunta todo, acepta cambios, automático y acceso total. Se cambian en cualquier momento, y en Ajustes se elige con cuál empiezan los chats nuevos.
+- **Delegar**: pídele a cualquier agente del chat que levante otra sesión, con el motor y el modelo que digas. Sale en la barra bajo la suya, y al terminar le cuenta el resultado.
+- Las sesiones que Claude tiene en segundo plano salen en la barra; al tocarlas se abren.
+- En el chat: fotos y archivos adjuntos, tablas y código con copiar, permisos a la vista, mensajes en cola, `@` para mencionar archivos, `/` para los comandos del agente y las conversaciones recientes.
+- **Tareas en una copia aparte**: el agente trabaja en su propio worktree y su propia rama. Ves los cambios y, si te gustan, «Aceptar y unir» los lleva a tu rama. Si algo choca no se toca nada, y lo descartado queda en un commit por si te arrepientes. Todo es local.
+- **Suscripciones** en Estadísticas: cuánto te queda en cada ventana, cuándo vuelve y si vas más rápido de la cuenta. Debajo del chat, lo que ocupa la conversación y la ventana más apretada.
+- Ajustes, Chat: tamaño, ancho, con qué se envía, permisos, tareas y cuándo se apaga un agente sin uso.
 - Si Claude se queda parado esperando tu respuesta, arriba a la derecha queda un aviso naranja que late cada medio minuto hasta que le contestes. Al tocarlo vas a esa terminal.
 - Los subagentes de Claude, bajo su sesión en la barra izquierda: un numerito avisa cuántos hay y al tocarlo se despliegan. Toca uno para ver su conversación en una pestaña, como en Claude Code.
 - Las secciones de la barra izquierda se pliegan al tocar su título, y así se quedan al volver a abrir.

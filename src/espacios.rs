@@ -88,7 +88,8 @@ pub fn leer(t: &str) -> Option<Espacio> {
 
 pub fn todos() -> Vec<Espacio> {
     let mut v: Vec<Espacio> = vec![];
-    for d in [dir(), home().join(".local/share/warp-terminal/launch_configurations")] {
+    // Los de la Terminaluchi de siempre también valen; si se cambian aquí, se guardan aparte.
+    for d in [dir(), crate::config::dir_config().with_file_name("terminaluchi").join("espacios"), home().join(".local/share/warp-terminal/launch_configurations")] {
         let Ok(r) = std::fs::read_dir(d) else { continue };
         let mut fs: Vec<PathBuf> = r.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "yaml" || e == "yml")).collect();
         fs.sort();

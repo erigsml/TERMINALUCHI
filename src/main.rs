@@ -7,6 +7,7 @@ mod app;
 mod archivos;
 mod atajos;
 mod cajas;
+mod charla;
 mod config;
 mod espacios;
 mod etiquetas;
@@ -21,6 +22,7 @@ mod mural;
 mod navegador;
 mod avisos;
 mod baul;
+mod bienvenida;
 mod boveda;
 mod procesos;
 mod proyectos;
@@ -56,7 +58,8 @@ fn main() {
     let arg = std::env::args().nth(1);
     match arg.as_deref() {
         Some("--version" | "-V") => { println!("terminaluchi {}", env!("CARGO_PKG_VERSION")); return; }
-        Some("--help" | "-h") => { println!("Uso: terminaluchi [carpeta]\n     terminaluchi baul    API keys del Baúl para tus agentes\n\nConfiguración: ~/.config/terminaluchi/config.toml"); return; }
+        Some("--help" | "-h") => { println!("Uso: terminaluchi-chat [carpeta]\n     terminaluchi baul    API keys del Baúl para tus agentes\n\nConfiguración: ~/.config/terminaluchi-chat/config.toml"); return; }
+        Some("chat-mcp") => return charla::orquesta::servir(),
         Some("baul") => std::process::exit(pedidos::correr(&std::env::args().skip(2).collect::<Vec<_>>())),
         _ => {}
     }

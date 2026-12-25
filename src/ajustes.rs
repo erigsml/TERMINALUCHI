@@ -28,7 +28,7 @@ enum Cosa { Op(&'static Opcion), Temas, Fotos, Atajo(usize) }
 fn llano(s: &str) -> String {
     s.to_lowercase().chars().map(|c| match c { 'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' | 'ü' => 'u', c => c }).collect()
 }
-const ICONOS: [Icono; 6] = [Icono::Contraste, Icono::Encender, Icono::Terminal, Icono::LadoALado, Icono::Teclado, Icono::Info];
+const ICONOS: [Icono; 7] = [Icono::Contraste, Icono::Encender, Icono::Terminal, Icono::LadoALado, Icono::Chat, Icono::Teclado, Icono::Info];
 
 // ── Cambios ───────────────────────────────────────────────────────────────────
 impl App {
@@ -80,6 +80,7 @@ impl App {
     pub fn aplicar_cfg(&mut self, mut n: Config) {
         n.ancho_barra = self.cfg.ancho_barra;
         let a = std::mem::replace(&mut self.cfg, n);
+        crate::charla::ajustar(&self.cfg);
         let c = &self.cfg;
         if let Some(g) = &mut self.g {
             let letra = (&a.fuente, &a.fuente_ui) != (&c.fuente, &c.fuente_ui);
@@ -560,6 +561,12 @@ impl App {
         l.redondo(x, yb, an, hb, 7.0 * g.s, if en { t.activo } else { t.sobre }, 255);
         l.borde(x, yb, an, hb, 7.0 * g.s, t.linea, 255);
         g.txt(l, "Abrir config.toml", (x + g.p(14.0)) as f32, (yb + hb / 2) as f32 + 4.4 * g.s, 12.5, t.texto);
+        let x2 = x + an + g.p(8.0);
+        let an = g.ancho("Ver la bienvenida", 12.5) as i32 + g.p(28.0);
+        let en = g.zona((x2, yb, an, hb), Accion::Bienvenida(crate::bienvenida::Toca::Pagina(0)));
+        l.redondo(x2, yb, an, hb, 7.0 * g.s, if en { t.activo } else { t.sobre }, 255);
+        l.borde(x2, yb, an, hb, 7.0 * g.s, t.linea, 255);
+        g.txt(l, "Ver la bienvenida", (x2 + g.p(14.0)) as f32, (yb + hb / 2) as f32 + 4.4 * g.s, 12.5, t.texto);
         yb + hb
     }
 }

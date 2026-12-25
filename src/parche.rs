@@ -99,9 +99,11 @@ pub fn leer(dir: &Path, sha: &str) -> Contenido {
     let mut p = Parche { raiz: raiz.clone(), ..Default::default() };
     let mut v = vec![];
     let (mut cuerpo, mut t) = (String::new(), String::new());
-    if sha == CAMBIOS {
-        p.titulo = "Cambios sin confirmar".into();
-        t = git(&raiz, &[&["--no-optional-locks", "diff"], &DIF[..], &["HEAD", "--"]].concat()).unwrap_or_default();
+    // «cambios:COMMIT»: todo lo que hizo una tarea desde ahí, con commit o sin él.
+    let desde = sha.strip_prefix(CAMBIOS).and_then(|r| r.strip_prefix(':'));
+    if sha == CAMBIOS || desde.is_some() {
+        p.titulo = if desde.is_some() { "Cambios de la tarea" } else { "Cambios sin confirmar" }.into();
+        t = git(&raiz, &[&["--no-optional-locks", "diff"], &DIF[..], &[desde.unwrap_or("HEAD"), "--"]].concat()).unwrap_or_default();
         // Los archivos nuevos no salen en el diff: se añaden como puestos enteros.
         let n = git(&raiz, &["--no-optional-locks", "ls-files", "--others", "--exclude-standard"]).unwrap_or_default();
         for f in n.lines().take(200) {
@@ -190,7 +192,7 @@ fn cabeza(l: &mut Lienzo, g: &mut Grafico, r: Rect, p: &Parche) {
     let max = (r.0 + r.2 - ancho.max(g.p(70.0)) - g.p(12.0) - tx) as f32;
     // El título va en negrita si cabe entero; si no, se recorta.
     if g.ancho(&p.titulo, 14.0) * 1.08 < max { g.txt_b(l, &p.titulo, tx as f32, cy as f32 - 4.0 * g.s, 14.0, t.texto); } else { g.txt_max(l, &p.titulo, tx as f32, cy as f32 - 4.0 * g.s, 14.0, max, t.texto); }
-    let s = if p.sha.is_empty() { "Lo que has tocado desde el último commit".to_string() } else { format!("{}  ·  {}  ·  {}  ·  {}", p.autor, cuando(p.t), p.fecha, &p.sha[..7.min(p.sha.len())]) };
+    let s = if p.titulo == "Cambios de la tarea" { "Todo lo que hizo desde que se separó de tu rama".to_string() } else if p.sha.is_empty() { "Lo que has tocado desde el último commit".to_string() } else { format!("{}  ·  {}  ·  {}  ·  {}", p.autor, cuando(p.t), p.fecha, &p.sha[..7.min(p.sha.len())]) };
     g.txt_max(l, &s, tx as f32, cy as f32 + 13.5 * g.s, 11.5, max, t.tenue);
 }
 

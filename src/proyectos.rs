@@ -29,6 +29,19 @@ pub struct Editor {
     desliza: i32,
     error: &'static str,
 }
+impl Editor {
+    /// Desde cero: si no se eligió ninguna carpeta, se crea una con el nombre del proyecto. Todo lo que
+    /// nazca dentro ya es suyo.
+    fn madre(&self) -> Option<PathBuf> {
+        let n = nombre_carpeta(&self.nombre);
+        (self.original.is_none() && self.grupo.is_none() && self.elegidas.is_empty() && !n.is_empty()).then(|| self.base.join(n))
+    }
+}
+/// «Mi tienda ñ» → `mi-tienda-ñ`: sin nada que moleste en una ruta, tampoco en Windows.
+fn nombre_carpeta(s: &str) -> String {
+    let v: String = s.trim().to_lowercase().chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '-' }).collect();
+    v.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-")
+}
 #[derive(Clone, Debug, PartialEq)]
 pub enum Toque { Campo(bool), Carpeta(PathBuf), Principal(PathBuf), Entrar(PathBuf), Subir, Color(Option<u32>), Agente(Option<u8>), Guardar, Cancelar }
 
@@ -135,6 +148,11 @@ impl App {
         g.or_else(|| self.espacios.iter().flat_map(|e| e.carpetas().into_iter().map(move |c| (c, e))).filter(|(c, _)| d.starts_with(c)).max_by_key(|(c, _)| c.as_os_str().len()).map(|(_, e)| (e.nombre.clone(), self.color_espacio(e))))
     }
 
+    /// Todas las carpetas del proyecto de esta, empezando por la principal. Vacío si no es de ninguno.
+    pub fn carpetas_de(&self, d: &Path) -> Vec<PathBuf> {
+        let de = |v: &[PathBuf]| v.iter().filter(|c| d.starts_with(c)).map(|c| c.as_os_str().len()).max();
+        self.grupos.iter().map(|g| g.carpetas.clone()).filter_map(|v| Some((de(&v)?, v))).max_by_key(|q| q.0).or_else(|| self.espacios.iter().map(|e| e.carpetas()).filter_map(|v| Some((de(&v)?, v))).max_by_key(|q| q.0)).map(|q| q.1).unwrap_or_default()
+    }
     pub fn editar_proyecto(&mut self, original: Option<Espacio>, grupo: Option<u32>) {
         self.menu = None;
         let c = self.cwd(self.foco());
@@ -182,9 +200,14 @@ impl App {
         let Some(e) = &mut self.editor else { return };
         let nombre = e.nombre.trim().to_string();
         if nombre.is_empty() { e.error = "Ponle un nombre"; e.en_filtro = false; return; }
-        if e.elegidas.is_empty() { e.error = "Elige al menos una carpeta"; return; }
+        let madre = e.madre();
+        if e.elegidas.is_empty() && madre.is_none() { e.error = "Elige al menos una carpeta"; return; }
         let antes = e.original.as_ref().map(|o| o.nombre.clone());
         if antes.as_deref() != Some(&nombre) && espacios::todos().iter().any(|x| x.nombre.to_lowercase() == nombre.to_lowercase()) { e.error = "Ya hay un proyecto con ese nombre"; return; }
+        if let Some(d) = madre {
+            if std::fs::create_dir_all(&d).is_err() { e.error = "No se pudo crear la carpeta ahí"; return; }
+            e.elegidas = vec![d];
+        }
         let tono = e.color.or(e.logo);
         let orden = e.agente.map(|a| AGENTES[a as usize].bins[0]);
         let r = espacios::escribir(e.original.as_ref(), &nombre, tono, orden, &e.elegidas);
@@ -199,7 +222,11 @@ impl App {
             g.carpetas = carpetas;
             if tono.is_some() { g.tono = tono; }
             self.guardar();
-        } else if nuevo { if let Some(x) = self.espacios.iter().find(|x| x.nombre == nombre).cloned() { self.abrir_espacio(x); } }
+        } else if nuevo { if let Some(x) = self.espacios.iter().find(|x| x.nombre == nombre).cloned() {
+            // Desde un chat se sigue en el chat, ya dentro del proyecto.
+            let id = self.foco();
+            if self.panel().is_some_and(|p| p.charla.is_some()) { self.chat_en(id, x.principal.carpeta); } else { self.abrir_espacio(x); }
+        } }
     }
     pub fn teclear_editor(&mut self, k: &Key, texto: Option<&str>, control: bool) {
         match k {
@@ -303,6 +330,18 @@ impl App {
             v.push((if n.len() >= 2 && k.contains(&n) { 1 } else { 2 }, p));
         }
         v.sort_by_key(|x| x.0);
+        // La que se va a crear va primero y ya marcada.
+        if let Some(d) = e.madre() {
+            let oy = cy + hf / 2;
+            l.redondo(x + g.p(12.0), cy, w - g.p(24.0), hf, 6.0 * g.s, mezclar(fondo, tono, 50), 255);
+            g.icono(l, if d.is_dir() { Icono::Carpeta } else { Icono::Mas }, (x + g.p(28.0)) as f32, oy as f32, 13.0, tono);
+            let q = if d.is_dir() { format!("Usar {}, que ya existe", ruta(&d)) } else { format!("Crear la carpeta {}", ruta(&d)) };
+            let der = (x + w - g.p(24.0)) as f32;
+            let nota = if g.ancho(&q, 12.5) < (w - g.p(230.0)) as f32 { g.der(l, "o elige las que ya tienes", der, oy as f32 + 4.0 * g.s, 11.0, t.tenue) } else { 0.0 };
+            let tx = (x + g.p(42.0)) as f32;
+            g.txt_max(l, &q, tx, oy as f32 + 4.3 * g.s, 12.5, der - nota - tx - 8.0 * g.s, t.texto);
+            cy += hf + g.p(4.0);
+        }
         let caben = ((pie - cy) / hf).max(1);
         e.desliza = e.desliza.min((v.len() as i32 - caben).max(0));
         for (i, (_, p)) in v.iter().skip(e.desliza as usize).take(caben as usize).enumerate() {
@@ -328,7 +367,7 @@ impl App {
         l.rect(x + 1, pie + g.p(4.0), w - 2, 1, t.linea);
         let by = pie + g.p(13.0);
         let mut bx = x + w - g.p(14.0);
-        let listo = !e.nombre.trim().is_empty() && !e.elegidas.is_empty();
+        let listo = !e.nombre.trim().is_empty() && (!e.elegidas.is_empty() || e.madre().is_some());
         for (s, a, si) in [(if e.original.is_some() || e.grupo.is_some() { "Guardar" } else { "Crear y abrir" }, Toque::Guardar, true), ("Cancelar", Toque::Cancelar, false)] {
             let an = g.ancho(s, 12.5) as i32 + g.p(26.0);
             bx -= an;
@@ -346,6 +385,12 @@ impl App {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    #[test]
+    fn carpeta_del_nombre() {
+        assert_eq!(super::nombre_carpeta("  Mi Tienda ñ "), "mi-tienda-ñ");
+        assert_eq!(super::nombre_carpeta("../a: b/c?"), "a-b-c");
+        assert_eq!(super::nombre_carpeta("..."), "");
+    }
     #[test]
     fn saca_el_color_vivo() {
         // Mucho blanco, algo de gris y un poco de naranja: la marca es el naranja.

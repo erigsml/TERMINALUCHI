@@ -25,13 +25,21 @@ pub const AGENTES: &[Agente] = &[
     Agente { nombre: "opencode", bins: &["opencode"], icono: Icono::OpenCode, color: 0xe8e8ea, retomar: None },
 ];
 
-/// Agentes instalados en este equipo (se buscan en el PATH y en las rutas habituales).
-pub fn instalados() -> Vec<u8> {
+/// Dónde está un programa: en el PATH o en las rutas habituales, que al abrir desde el menú pueden faltar.
+/// El color de un agente que se vea en este tema: los casi blancos desaparecen en uno claro.
+pub fn visible(c: u32, t: &crate::tema::Tema) -> u32 {
+    let luz = |c: u32| (c >> 16 & 255) + (c >> 8 & 255) + (c & 255);
+    if matches!(c, 0xe8e8ea | 0xc9c9cf) && luz(t.fondo) > 420 { t.texto } else { c }
+}
+pub fn ruta(bin: &str) -> Option<PathBuf> {
     let h = crate::config::home();
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    dirs.extend([".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin"].map(|d| h.join(d)));
-    AGENTES.iter().enumerate().filter(|(_, a)| dirs.iter().any(|d| d.join(a.bins[0]).exists() || cfg!(windows) && ["exe", "cmd"].iter().any(|e| d.join(format!("{}.{e}", a.bins[0])).exists()))).map(|(i, _)| i as u8).collect()
+    dirs.extend([".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin", ".grok/bin"].map(|d| h.join(d)));
+    // En Windows, el archivo sin extensión que deja npm es para otras shells.
+    dirs.iter().find_map(|d| if cfg!(windows) { ["exe", "cmd"].iter().map(|e| d.join(format!("{bin}.{e}"))).find(|p| p.is_file()) } else { Some(d.join(bin)).filter(|p| p.is_file()) })
 }
+/// Agentes instalados en este equipo.
+pub fn instalados() -> Vec<u8> { AGENTES.iter().enumerate().filter(|(_, a)| ruta(a.bins[0]).is_some()).map(|(i, _)| i as u8).collect() }
 
 /// ¿Qué agente es este proceso?
 pub fn reconocer(pid: i32) -> Option<u8> {
@@ -40,6 +48,8 @@ pub fn reconocer(pid: i32) -> Option<u8> {
 }
 fn de_proceso(comm: &str, args: &[String]) -> Option<u8> {
     use crate::sistema::base;
+    // Instalado con npm, el programa de Claude se llama `claude.exe` también en Linux.
+    let comm = comm.trim_end_matches(".exe");
     let es = |n: &str| AGENTES.iter().position(|a| a.bins.contains(&n)).map(|i| i as u8);
     let prog = args.first().map(|a| base(a)).unwrap_or("");
     es(comm).or_else(|| es(prog)).or_else(|| {
@@ -69,11 +79,17 @@ pub struct Vivo {
     /// Los subagentes de esta sesión. Por ahora, solo los de Claude.
     pub subs: Vec<crate::subagentes::Sub>,
     visto: u64,
+    /// Con `claude attach`, el proceso que trabaja de verdad. `Some(None)`: ya se miró y no es el caso.
+    pub fondo: Option<Option<i32>>,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
-pub struct FichaClaude { pub pid: i32, pub session_id: String, pub cwd: String, pub name: Option<String>, pub status: Option<String>, pub status_updated_at: Option<u64> }
+pub struct FichaClaude { pub pid: i32, pub session_id: String, pub cwd: String, pub name: Option<String>, pub status: Option<String>, pub status_updated_at: Option<u64>, /** `bg`: la abrió alguien con `claude --bg` y no tiene ventana. */ pub kind: Option<String>, pub job_id: Option<String> }
+impl FichaClaude {
+    /// Con qué se abre una que trabaja en segundo plano. Termina escrito en la shell: solo caracteres inofensivos.
+    pub fn fondo(&self) -> Option<&str> { self.job_id.as_deref().filter(|j| self.kind.as_deref() == Some("bg") && !j.is_empty() && j.chars().all(|c| c.is_ascii_alphanumeric())) }
+}
 
 pub fn ficha_claude(pid: i32) -> Option<FichaClaude> {
     serde_json::from_slice(&std::fs::read(crate::config::home().join(format!(".claude/sessions/{pid}.json"))).ok()?).ok()
@@ -85,6 +101,13 @@ pub fn claudes_abiertos() -> Vec<FichaClaude> {
         .filter(|&p| reconocer(p) == Some(CLAUDE)).filter_map(ficha_claude).collect()
 }
 
+/// La sesión en segundo plano que se está viendo en esta terminal con `claude attach`.
+fn adjunta(pid: i32) -> Option<i32> {
+    let (_, a) = crate::sistema::proceso(pid)?;
+    let q = a.get(a.iter().position(|x| x == "attach")? + 1)?;
+    claudes_abiertos().into_iter().find(|f| f.fondo().is_some_and(|j| j == q) || f.name.as_ref() == Some(q)).map(|f| f.pid)
+}
+
 /// Quita del título los símbolos de «cargando» que ponen los agentes.
 pub fn limpiar_titulo(t: &str) -> &str {
     t.trim_start_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '~' | '/' | '¿' | '¡' | '(' | '[' | '"' | '.')).trim()
@@ -92,7 +115,7 @@ pub fn limpiar_titulo(t: &str) -> &str {
 
 impl Vivo {
     pub fn nuevo(agente: u8, pid: i32) -> Self {
-        Vivo { agente, pid, sit: Situacion::Listo, nombre: String::new(), detalle: String::new(), sesion: None, desde: crate::terminal::ahora_ms(), subs: vec![], visto: 0 }
+        Vivo { agente, pid, sit: Situacion::Listo, nombre: String::new(), detalle: String::new(), sesion: None, desde: crate::terminal::ahora_ms(), subs: vec![], visto: 0, fondo: None }
     }
     /// Actualiza el estado; devuelve `true` si algo cambió.
     pub fn refrescar(&mut self, titulo: &str, ultima_salida: u64, ultima_tecla: u64) -> bool {
@@ -102,7 +125,9 @@ impl Vivo {
         if !t.is_empty() && !t.eq_ignore_ascii_case(AGENTES[self.agente as usize].nombre) { self.nombre = t.into(); }
         let (mut sit, mut otros) = (None, false);
         if self.agente == CLAUDE {
-            if let Some(f) = ficha_claude(self.pid) {
+            let propia = ficha_claude(self.pid);
+            if propia.is_none() && self.fondo.is_none() { self.fondo = Some(adjunta(self.pid)); }
+            if let Some(f) = propia.or_else(|| ficha_claude(self.fondo.flatten()?)) {
                 if let Some(n) = f.name.filter(|n| !n.is_empty()) { self.nombre = n; }
                 sit = f.status.as_deref().map(|s| match s { "busy" | "shell" => Situacion::Trabajando, "idle" => Situacion::Listo, _ => Situacion::Espera });
                 if let Some(d) = f.status_updated_at { self.desde = d; }
@@ -170,6 +195,7 @@ mod pruebas {
     fn reconoce_agentes() {
         let r = |c: &str, a: &[&str]| de_proceso(c, &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(r("claude", &["claude"]), Some(CLAUDE));
+        assert_eq!(r("claude.exe", &["claude bg-spare", "--bg-spare"]), Some(CLAUDE));
         assert_eq!(r("node", &["node", "/usr/lib/bin/codex.js"]), Some(3));
         assert_eq!(r("node", &["node", "/x/servidor.js"]), None);
         assert_eq!(r("bash", &["bash", "claude"]), None);

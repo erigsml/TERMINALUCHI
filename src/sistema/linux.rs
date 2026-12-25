@@ -86,6 +86,31 @@ pub fn elegir_foto() -> Result<Option<PathBuf>, String> {
     }
     Err("Para elegirla con una ventana hace falta kdialog o zenity. También puedes soltar la foto aquí.".into())
 }
+/// Diálogo para elegir una carpeta. `Ok(None)` si se canceló.
+pub fn elegir_carpeta() -> Result<Option<PathBuf>, String> {
+    let desde = crate::config::home().join("");
+    let k = || { let mut c = Command::new("kdialog"); c.args(["--title", "Elige la carpeta del proyecto", "--getexistingdirectory"]).arg(&desde); c };
+    let z = || { let mut c = Command::new("zenity"); c.args(["--file-selection", "--directory", "--title=Elige la carpeta del proyecto"]); c };
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE"));
+    for mut c in if kde { [k(), z()] } else { [z(), k()] } {
+        let Ok(o) = c.output() else { continue };
+        let s = String::from_utf8_lossy(&o.stdout).trim_end_matches('\n').to_string();
+        return Ok((o.status.success() && !s.is_empty()).then(|| PathBuf::from(s)).filter(|d| d.is_dir()));
+    }
+    Err("Para elegirla con una ventana hace falta kdialog o zenity.".into())
+}
+/// Diálogo para elegir uno o varios archivos. Vacío si se canceló.
+pub fn elegir_archivos() -> Result<Vec<PathBuf>, String> {
+    let desde = crate::config::home().join("");
+    let k = || { let mut c = Command::new("kdialog"); c.args(["--title", "Adjuntar archivos", "--multiple", "--separate-output", "--getopenfilename"]).arg(&desde); c };
+    let z = || { let mut c = Command::new("zenity"); c.args(["--file-selection", "--multiple", "--separator=\n", "--title=Adjuntar archivos"]); c };
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE"));
+    for mut c in if kde { [k(), z()] } else { [z(), k()] } {
+        let Ok(o) = c.output() else { continue };
+        return Ok(if o.status.success() { String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.is_empty()).map(PathBuf::from).collect() } else { vec![] });
+    }
+    Err("Para elegirlos con una ventana hace falta kdialog o zenity. También puedes soltarlos o pegarlos en el chat.".into())
+}
 /// ¿Está el escritorio en modo oscuro? `None` si no lo dice.
 pub fn oscuro() -> Option<bool> {
     let o = Command::new("gdbus").args(["call", "--session", "--timeout", "3", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.Read", "org.freedesktop.appearance", "color-scheme"]).output().ok()?;

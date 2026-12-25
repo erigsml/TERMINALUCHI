@@ -109,6 +109,7 @@ impl App {
         for id in ids {
             let Some(p) = self.paneles.get(id) else { continue };
             if p.vista.is_some() || !self.cfg.confirmar { continue; }
+            if let Some(c) = &p.charla { if c.fase != crate::charla::Fase::Libre { v.push(Proceso { sucio: false, panel: *id, agente: Some(c.agente()), nombre: c.titulo(), detalle: format!("{} · {}", if c.permiso.is_some() { "te espera" } else { "trabajando" }, corta(&c.g.cwd)) }); } continue; }
             let Some(t) = &p.viva else { continue };
             let proy = self.puertos.v.iter().find(|x| x.panel == Some(*id)).and_then(|x| x.proyecto.clone()).unwrap_or_else(|| corta(&self.cwd(*id)));
             let ps: Vec<String> = self.puertos.v.iter().filter(|x| x.panel == Some(*id)).map(|x| format!(":{}", x.puerto)).collect();

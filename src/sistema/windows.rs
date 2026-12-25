@@ -27,7 +27,7 @@ pub fn preparar() {
     // Las DLL no se buscan en la carpeta actual, que puede ser la de un repositorio ajeno.
     unsafe { SetDllDirectoryW([0u16].as_ptr()); }
     // Mientras exista, el instalador sabe que está abierta y no la cierra. Windows lo suelta al salir.
-    let abierta: Vec<u16> = "Terminaluchi-abierta\0".encode_utf16().collect();
+    let abierta: Vec<u16> = "Terminaluchi-Chat-abierta\0".encode_utf16().collect();
     unsafe { CreateMutexW(std::ptr::null(), 0, abierta.as_ptr()); }
     // Las shells heredan nuestro entorno: fuera el rastro de la terminal o del agente que nos abrió.
     for (k, _) in std::env::vars_os() {
@@ -178,16 +178,38 @@ pub fn abrir_fuera(que: &str) {
 pub fn privado(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions { o }
 
 /// Abre el diálogo de Windows para elegir una foto. `Ok(None)` si se canceló.
-pub fn elegir_foto() -> Result<Option<PathBuf>, String> {
+pub fn elegir_foto() -> Result<Option<PathBuf>, String> { Ok(elegir("Fotos\0*.jpg;*.jpeg;*.png;*.webp;*.bmp\0\0", 0).into_iter().next()) }
+/// Diálogo para elegir una carpeta. `Ok(None)` si se canceló.
+pub fn elegir_carpeta() -> Result<Option<PathBuf>, String> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+    use windows_sys::Win32::UI::Shell::{BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW, SHGetPathFromIDListW};
+    let titulo: Vec<u16> = "Elige la carpeta del proyecto\0".encode_utf16().collect();
+    let mut b = [0u16; 260];
+    unsafe {
+        let com = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) >= 0;
+        let mut i: BROWSEINFOW = std::mem::zeroed();
+        (i.lpszTitle, i.ulFlags) = (titulo.as_ptr(), BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE);
+        let p = SHBrowseForFolderW(&i);
+        if !p.is_null() { SHGetPathFromIDListW(p, b.as_mut_ptr()); CoTaskMemFree(p.cast()); }
+        if com { CoUninitialize(); }
+    }
+    let n = b.iter().position(|c| *c == 0).unwrap_or(0);
+    Ok((n > 0).then(|| std::ffi::OsString::from_wide(&b[..n]).into()))
+}
+/// Diálogo para elegir uno o varios archivos. Vacío si se canceló.
+pub fn elegir_archivos() -> Result<Vec<PathBuf>, String> { use windows_sys::Win32::UI::Controls::Dialogs::{OFN_ALLOWMULTISELECT, OFN_EXPLORER}; Ok(elegir("Todos\0*.*\0\0", OFN_ALLOWMULTISELECT | OFN_EXPLORER)) }
+fn elegir(filtro: &str, mas: u32) -> Vec<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OPENFILENAMEW};
-    let filtro: Vec<u16> = "Fotos\0*.jpg;*.jpeg;*.png;*.webp;*.bmp\0\0".encode_utf16().collect();
-    let mut b = [0u16; 2048];
+    let filtro: Vec<u16> = filtro.encode_utf16().collect();
+    let mut b = vec![0u16; 32 << 10];
     let mut o: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-    (o.lStructSize, o.lpstrFilter, o.lpstrFile, o.nMaxFile, o.Flags) = (size_of::<OPENFILENAMEW>() as u32, filtro.as_ptr(), b.as_mut_ptr(), b.len() as u32, OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR);
-    let si = unsafe { GetOpenFileNameW(&mut o) } != 0;
-    let n = b.iter().position(|c| *c == 0).unwrap_or(0);
-    Ok((si && n > 0).then(|| std::ffi::OsString::from_wide(&b[..n]).into()))
+    (o.lStructSize, o.lpstrFilter, o.lpstrFile, o.nMaxFile, o.Flags) = (size_of::<OPENFILENAMEW>() as u32, filtro.as_ptr(), b.as_mut_ptr(), b.len() as u32, OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | mas);
+    if unsafe { GetOpenFileNameW(&mut o) } == 0 { return vec![]; }
+    // Con varios, primero va la carpeta y después cada nombre.
+    let v: Vec<PathBuf> = b.split(|c| *c == 0).take_while(|p| !p.is_empty()).map(|p| std::ffi::OsString::from_wide(p).into()).collect();
+    if v.len() < 2 { v } else { v[1..].iter().map(|n| v[0].join(n)).collect() }
 }
 /// Llama a `avisa` cada vez que cambia ese archivo. Se mira la fecha una vez por segundo.
 pub fn vigilar(ruta: PathBuf, avisa: impl Fn() + Send + 'static) {

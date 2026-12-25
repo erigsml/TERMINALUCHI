@@ -408,7 +408,7 @@ impl Vista {
     }
     pub fn nombre(&self) -> String {
         let n = self.ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match &self.commit { Some(c) if c == CAMBIOS => format!("Cambios · {}", self.ruta.parent().and_then(|p| p.file_name()).map(|x| x.to_string_lossy()).unwrap_or_default()), Some(c) => format!("{} · {n}", &c[..c.len().min(7)]), None => n }
+        match &self.commit { Some(c) if c.starts_with(CAMBIOS) => format!("Cambios · {}", self.ruta.parent().and_then(|p| p.file_name()).map(|x| x.to_string_lossy()).unwrap_or_default()), Some(c) => format!("{} · {n}", &c[..c.len().min(7)]), None => n }
     }
     /// Lee en segundo plano la primera vez que se ve.
     pub fn recargar(&mut self) { self.turno = 0; }

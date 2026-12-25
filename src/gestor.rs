@@ -1,6 +1,6 @@
 //! Lo que se puede hacer con los archivos del árbol: crear, renombrar, copiar, pegar y tirar a la papelera.
 //! Nunca se pisa nada: si el nombre ya existe, se usa otro o se avisa.
-use crate::app::{App, Item, Menu, Orden, Propia, Renombre};
+use crate::app::{App, Item, Menu, Orden, Renombre};
 use crate::avisos::{ARCHIVOS, Tipo};
 use crate::dibujo::Formato;
 use crate::terminal::Aviso;
@@ -172,7 +172,7 @@ impl App {
     }
     pub fn de_fondo(&mut self, p: &Path) { self.poner_foto(p); self.repintar(); }
     /// Otra terminal en la misma carpeta y con la misma shell.
-    pub fn duplicable(&self, i: usize) -> bool { self.pestanas.get(i).and_then(|p| self.paneles.get(&p.foco)).is_some_and(|p| p.vista.is_none() && !matches!(p.propia, Some(Propia::Uso | Propia::Ajustes | Propia::Sub))) }
+    pub fn duplicable(&self, i: usize) -> bool { self.pestanas.get(i).and_then(|p| self.paneles.get(&p.foco)).is_some_and(|p| p.vista.is_none() && p.charla.is_none() && p.propia.is_none()) }
 }
 
 #[cfg(test)]

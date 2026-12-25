@@ -39,6 +39,21 @@ pub struct Config {
     pub avisos_comandos: bool,
     pub comando_largo: f32,
     pub avisos_escritorio: bool,
+    /// `terminal` o `chat`.
+    pub empezar: String,
+    /// La bienvenida en cada arranque, no solo en el primero.
+    pub bienvenida: bool,
+    /// El chat: tamaño y ancho en pantalla, y cómo trabaja.
+    pub chat_tamano: f32,
+    pub chat_ancho: f32,
+    pub chat_enviar: String,
+    /// `preguntar`, `cambios`, `auto` o `todo`.
+    pub chat_permisos: String,
+    pub chat_aparte: bool,
+    pub chat_limpiar: bool,
+    pub chat_limites: bool,
+    pub chat_contexto: f32,
+    pub chat_minutos: f32,
     pub restaurar: bool,
     pub confirmar: bool,
     /// Minutos sin usar el Baúl para que se cierre solo.
@@ -58,7 +73,7 @@ impl Default for Config {
             historial: 5000.0, rueda: 3.0, copiar_al_seleccionar: false, clic_central: true, shell: "powershell".into(),
             etiquetas: true, sugerencias: true, menu_flecha: true, menu_tab: true,
             nueva_pestana: "al_lado".into(), carpeta_nueva: "actual".into(), atenuar: true, foco_raton: false,
-            avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, restaurar: true, confirmar: true, baul_minutos: 10.0,
+            avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, restaurar: true, confirmar: true, baul_minutos: 10.0,
             atajos: Default::default(), ancho_barra: 236.0, errores: vec![],
         }
     }
@@ -77,7 +92,7 @@ macro_rules! datos {
 datos!(zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
     fondo Txt, fondo_intensidad Num, fondo_desenfoque Num, fondo_contraste Si,
     historial Num, rueda Num, copiar_al_seleccionar Si, clic_central Si, shell Txt, etiquetas Si, sugerencias Si, menu_flecha Si, menu_tab Si, nueva_pestana Txt, carpeta_nueva Txt,
-    atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, restaurar Si, confirmar Si, baul_minutos Num);
+    atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, restaurar Si, confirmar Si, baul_minutos Num);
 
 pub enum Tipo {
     Si,
@@ -92,16 +107,17 @@ pub enum Tipo {
 }
 pub struct Opcion { pub clave: &'static str, pub sec: u8, pub grupo: &'static str, pub nombre: &'static str, pub detalle: &'static str, pub tipo: Tipo }
 
-pub const SECCIONES: [(&str, &str); 6] = [
+pub const SECCIONES: [(&str, &str); 7] = [
     ("Apariencia", "Tema, foto de fondo, letra y cursor"),
     ("General", "Avisos y qué pasa al abrir y al cerrar"),
     ("Terminal", "Historial, sugerencias y portapapeles"),
     ("Pestañas y paneles", "Dónde se abren y cómo se enfocan"),
+    ("Chat", "Cómo se ve, qué puede hacer sin preguntar y las tareas aparte"),
     ("Atajos", "Haz clic en uno y presiona la combinación nueva. Suprimir lo quita y Esc cancela."),
     ("Acerca de", "Versión y archivos"),
 ];
-pub const ATAJOS: u8 = 4;
-pub const ACERCA: u8 = 5;
+pub const ATAJOS: u8 = 5;
+pub const ACERCA: u8 = 6;
 
 const fn op(sec: u8, grupo: &'static str, clave: &'static str, nombre: &'static str, detalle: &'static str, tipo: Tipo) -> Opcion { Opcion { clave, sec, grupo, nombre, detalle, tipo } }
 const fn num(min: f32, max: f32, paso: f32, unidad: &'static str) -> Tipo { Tipo::Num { min, max, paso, unidad } }
@@ -126,6 +142,8 @@ pub static OPCIONES: &[Opcion] = &[
     op(1, "Avisos", "avisos_comandos", "Comandos largos", "Cuando acaba uno que no estás viendo, bien o mal", Tipo::Si),
     op(1, "Avisos", "comando_largo", "Se considera largo desde", "Los más cortos no avisan", num(5.0, 600.0, 5.0, " s")),
     op(1, "Avisos", "avisos_escritorio", "Avisos del escritorio", "Cuando estás en otra ventana. Apagado, quedan solo en la campanita", Tipo::Si),
+    op(1, "Al abrir y cerrar", "empezar", "Empezar con", "Lo que abre una pestaña nueva. La otra sigue en el botón +", Tipo::Elige(&[("terminal", "Terminal"), ("chat", "Chat")])),
+    op(1, "Al abrir y cerrar", "bienvenida", "Bienvenida al abrir", "Por dónde empezar y lo que puedes hacer. Si no, sale solo la primera vez", Tipo::Si),
     op(1, "Al abrir y cerrar", "restaurar", "Volver a abrir las pestañas", "Recupera pestañas, carpetas y sesiones de la última vez", Tipo::Si),
     op(1, "Al abrir y cerrar", "confirmar", "Preguntar antes de cerrar", "Si hay comandos o agentes en marcha, te los muestra", Tipo::Si),
     op(1, "Baúl", "baul_minutos", "Cerrar el Baúl después de", "Minutos sin usarlo. Para abrirlo otra vez pide la clave maestra", num(1.0, 120.0, 1.0, " min")),
@@ -142,6 +160,15 @@ pub static OPCIONES: &[Opcion] = &[
     op(3, "Pestañas", "carpeta_nueva", "Carpeta de la nueva", "En la que estás o en tu carpeta personal", Tipo::Elige(&[("actual", "La actual"), ("inicio", "La personal")])),
     op(3, "Paneles", "atenuar", "Atenuar paneles", "Apaga un poco los que no estás usando", Tipo::Si),
     op(3, "Paneles", "foco_raton", "Enfocar al pasar el ratón", "Escribes en el panel que tengas debajo, sin hacer clic", Tipo::Si),
+    op(4, "Cómo se ve", "chat_tamano", "Tamaño del chat", "Agranda o achica solo el chat", num(80.0, 160.0, 5.0, " %")),
+    op(4, "Cómo se ve", "chat_ancho", "Ancho de lectura", "Lo máximo que se estira la columna de la conversación", num(560.0, 1600.0, 40.0, "")),
+    op(4, "Cómo se ve", "chat_limites", "Mostrar el consumo", "Debajo del campo: contexto usado y lo que queda de tu suscripción", Tipo::Si),
+    op(4, "Al escribir", "chat_enviar", "Enviar con", "La otra combinación hace un salto de línea", Tipo::Elige(&[("intro", "Intro"), ("ctrl_intro", "Ctrl+Intro")])),
+    op(4, "Permisos", "chat_permisos", "Chats nuevos", "Cuánto hace el agente sin preguntarte. En cada chat se cambia debajo del campo", Tipo::Elige(&[("preguntar", "Pregunta"), ("cambios", "Cambios"), ("auto", "Automático"), ("todo", "Total")])),
+    op(4, "Tareas", "chat_aparte", "Empezar en una copia aparte", "Los chats nuevos trabajan en su propio worktree de git, sin tocar tu carpeta", Tipo::Si),
+    op(4, "Tareas", "chat_limpiar", "Borrar la copia al unir", "Cuando aceptas una tarea, quita su copia y su rama, que ya no hacen falta", Tipo::Si),
+    op(4, "Agentes", "chat_contexto", "Contexto al cambiar de agente", "Letras de la conversación que recibe el nuevo. Más letras, más consumo", num(8000.0, 200_000.0, 8000.0, "")),
+    op(4, "Agentes", "chat_minutos", "Apagar el agente después de", "Minutos sin usarlo. Libera memoria; al escribirle sigue donde iba", num(1.0, 120.0, 1.0, " min")),
 ];
 /// Las que valen en este sistema.
 pub fn opciones() -> impl Iterator<Item = &'static Opcion> { OPCIONES.iter().filter(|o| cfg!(windows) || o.clave != "shell") }
@@ -154,11 +181,11 @@ pub fn home() -> PathBuf {
 fn xdg(var: &str, def: &str) -> PathBuf {
     // En Windows todo va en %LOCALAPPDATA%\Terminaluchi, menos la configuración, que está donde en Linux.
     if let Some(d) = crate::sistema::datos_locales().filter(|_| def != ".config") {
-        let p = d.join("Terminaluchi").join(if def == ".cache" { "cache" } else { "datos" });
+        let p = d.join("Terminaluchi Chat").join(if def == ".cache" { "cache" } else { "datos" });
         let _ = std::fs::create_dir_all(&p);
         return p;
     }
-    let p = std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(def)).join("terminaluchi");
+    let p = std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(def)).join("terminaluchi-chat");
     let _ = std::fs::create_dir_all(&p);
     p
 }
@@ -197,6 +224,8 @@ impl Config {
                 Some(q) => match v[1..].split_once(q) { Some((d, _)) => d, None => { c.errores.push((n + 1, format!("a «{k}» le falta cerrar las comillas"))); continue } },
                 None => v.split('#').next().unwrap_or("").trim(),
             };
+            // Antes era sí o no.
+            let (k, v) = match (k, v) { ("chat_editar", "true") => ("chat_permisos", "cambios"), ("chat_editar", _) | ("empezar", "preguntar") => continue, q => q };
             let r = match k.strip_prefix("atajo.") {
                 Some(a) => if c.atajos.poner(a, v) { Ok(()) } else { Err(format!("no existe el atajo «{a}»")) },
                 None => c.poner(k, v),

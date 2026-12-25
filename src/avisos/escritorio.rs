@@ -13,7 +13,7 @@ pub fn mostrar(prox: Proxy, panel: u32, titulo: String, cuerpo: String, icono: O
         let previo = ESPERANDO.swap(0, Relaxed);
         if previo > 0 { unsafe { libc::kill(previo, libc::SIGTERM); } }
         let mut c = Command::new("notify-send");
-        c.args(["-a", "Terminaluchi", "-i", "terminaluchi", "-p", "-h", "string:desktop-entry:terminaluchi", "-A", "default=Abrir", "-A", "ir=Ir a la sesión", "--activation-token-fd=1"]);
+        c.args(["-a", "Terminaluchi Chat", "-i", "terminaluchi", "-p", "-h", "string:desktop-entry:terminaluchi-chat", "-A", "default=Abrir", "-A", "ir=Ir a la sesión", "--activation-token-fd=1"]);
         if let Some(i) = icono { c.arg("-h").arg(format!("string:image-path:{}", i.display())); }
         let n = ESCRITORIO.load(Relaxed);
         if n > 0 { c.args(["-r", &n.to_string()]); }

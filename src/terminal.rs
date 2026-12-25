@@ -42,6 +42,22 @@ pub enum Aviso {
     /// Terminó algo con archivos: qué decir si falló, y lo que quedó hecho.
     Archivos(&'static str, Result<Vec<std::path::PathBuf>, String>),
     Mensaje(u32, String),
+    /// Lo que dice el agente de un chat: panel, qué arranque y qué.
+    Charla(u32, u64, Box<crate::charla::motor::Evento>),
+    /// Archivos para adjuntar a un chat; si no hay, el texto que se pegó.
+    Adjuntos(u32, Result<Vec<std::path::PathBuf>, String>, String),
+    /// Lo que pasó con la copia aparte de un chat.
+    Tarea(u32, crate::charla::Hecho),
+    /// Lo que va diciendo un `!orden` de un chat y, si ya terminó, con qué código.
+    Orden(u32, std::sync::Arc<std::sync::atomic::AtomicBool>, String, Option<i32>),
+    /// La carpeta elegida para un chat, si no se canceló, y si es para seguir ahí la misma conversación.
+    CarpetaChat(u32, bool, Result<Option<std::path::PathBuf>, String>),
+    /// El agente de un chat le pide algo a la app: abrir otra sesión, saber cómo va…
+    Orquesta(u32, String, serde_json::Value, std::sync::mpsc::Sender<Result<String, String>>),
+    /// Los archivos de la carpeta de un chat, para mencionarlos con «@».
+    Listado(u32, Vec<String>),
+    Consumo(&'static str, Result<crate::charla::consumo::Cuenta, String>),
+    FotoCharla(u32, std::path::PathBuf, Option<image::RgbaImage>),
     ComandoIniciado(u32),
     ComandoTerminado(u32),
     Indice(Box<crate::uso::Indice>),
