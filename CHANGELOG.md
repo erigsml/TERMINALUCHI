@@ -39,6 +39,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 
 ### Arreglos
 
+- Arrastrar archivos del árbol fuera de la ventana y soltarlos después desde otro programa los copia, también si aquel arrastre se canceló. Devolver varios al árbol en Windows ya no crea copias, y llevar una carpeta junto con algo de dentro no lo repite.
 - Al abrir una terminal ya no salen dos líneas pegadas bajo las pestañas.
 - El desenfoque de la foto de fondo se ve igual de fuerte en pantallas con escala.
 - La lista de sesiones ya no deja un hueco cuando se acorta estando desplazada.

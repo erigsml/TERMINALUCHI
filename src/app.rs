@@ -291,7 +291,7 @@ pub struct App {
     pub bienvenida: Option<crate::bienvenida::Bienvenida>,
     pub llevar: Option<crate::sistema::Llevar>,
     /// Lo que salió del árbol arrastrado: si vuelve a caer ahí, no se hace nada.
-    sacando: Vec<PathBuf>,
+    sacando: (Vec<PathBuf>, Instant),
     tictac: Option<Instant>,
     cuenta: u32,
     /// Comandos anteriores y lo aprendido de ellos, uno por cada shell.
@@ -332,7 +332,7 @@ impl App {
             arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], elige: Default::default(), bienvenida: None, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
-            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: vec![], tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
+            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
             #[cfg(feature = "pruebas")]
             guion: (std::env::var("TLU_GUION").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default().lines().map(String::from).collect(), inicio),
             #[cfg(feature = "pruebas")]
@@ -1640,7 +1640,7 @@ impl App {
                 return;
             }
             Arrastre::Archivo(p, de) => {
-                if (self.clics.1.0 - x).abs() + (self.clics.1.1 - y).abs() > 7.0 * s && self.sacar(if de.is_some() { self.arbol.elegidos(&p) } else { vec![p] }) { self.arrastre = Arrastre::Nada; self.repintar(); }
+                if (self.clics.1.0 - x).abs() + (self.clics.1.1 - y).abs() > 7.0 * s && self.sacar(if de.is_some() { crate::gestor::sin_repetir(self.arbol.elegidos(&p)) } else { vec![p] }) { self.arrastre = Arrastre::Nada; self.repintar(); }
                 return;
             }
             Arrastre::Barra => { self.cfg.ancho_barra = (x / s).clamp(170.0, 480.0); self.repintar(); return; }
@@ -1919,13 +1919,12 @@ impl App {
         let nombre = if v.len() > 1 { format!("{} elementos", v.len()) } else { v[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
         let (Some(q), Some(w), Some(g)) = (&self.llevar, &self.win, &mut self.g) else { return false };
         let bien = q.arrastrar(&w.v, &v, g.ficha(&nombre, w.v.scale_factor().ceil() as i32));
-        if bien { self.sacando = v; }
+        if bien { self.sacando = (v, Instant::now()); }
         bien
     }
     /// Archivos soltados encima: su ruta se escribe en la terminal, o en Ajustes pasa a ser la foto de fondo.
-    fn soltado(&mut self, v: Vec<PathBuf>, donde: Option<(f32, f32)>) {
+    fn soltado(&mut self, v: Vec<PathBuf>, donde: Option<(f32, f32)>, propios: bool) {
         if v.is_empty() || self.baul.visible || self.editor.is_some() { return; }
-        let propios = std::mem::take(&mut self.sacando) == v;
         // Sobre el árbol se copian en esa carpeta. Los que salieron de ahí no: soltarlos sin querer llenaría todo de copias.
         if let Some((Accion::Arbol(p, dir), _)) = donde.and_then(|(x, y)| self.zona_en(x, y)) {
             if !propios { let d = if dir { p } else { p.parent().map(Path::to_path_buf).unwrap_or(p) }; self.dejar_en(v, d); }
@@ -2181,6 +2180,14 @@ fn direccion(s: &str) -> Option<(usize, usize, String)> {
 mod pruebas_enlace {
     use super::direccion;
     #[test]
+    fn solo_lo_recien_arrastrado_es_propio() {
+        use std::{path::{Path, PathBuf}, time::Duration};
+        let v = [PathBuf::from("/a/uno"), "/a/dos".into()];
+        let ya = Duration::from_millis(5);
+        assert!(super::devuelto(&v, ya, Path::new("/a/dos")) && !super::devuelto(&v, ya, Path::new("/a/tres")));
+        assert!(!super::devuelto(&v, Duration::from_secs(3), Path::new("/a/dos")));
+    }
+    #[test]
     fn direcciones() {
         let d = |s| direccion(s).map(|x| x.2);
         assert_eq!(direccion("(https://localhost:3000/)."), Some((1, 23, "https://localhost:3000/".into())));
@@ -2303,7 +2310,7 @@ impl ApplicationHandler<Aviso> for App {
             Aviso::Portapapeles(t) => self.copiar(t),
             Aviso::Exportado(c, r) => self.exportado(c, r),
             Aviso::Archivos(q, r) => self.archivos_listos(q, r),
-            Aviso::Suelta(v, x, y) => { let k = self.win.as_ref().map_or(1.0, |w| w.v.scale_factor()) as f32; self.soltado(v, Some((x * k, y * k))); }
+            Aviso::Suelta(v, x, y, propio) => { let k = self.win.as_ref().map_or(1.0, |w| w.v.scale_factor()) as f32; self.soltado(v, Some((x * k, y * k)), propio); }
             Aviso::Mensaje(id, t) => {
                 let ve = self.enfocada && self.pestanas[self.activa].visibles().contains(&id);
                 if !ve && self.paneles.get(&id).is_some_and(|p| p.agente.is_none()) { let (n, c) = (self.titulo(id), corta(&self.cwd(id))); self.avisar(id, None, n, c, t, Tipo::Termino); }
@@ -2390,11 +2397,14 @@ impl ApplicationHandler<Aviso> for App {
                 let ch = self.g.as_ref().map(|g| g.celda.1).unwrap_or(17) as f32;
                 self.girar(match delta { MouseScrollDelta::LineDelta(_, y) => y * 3.0, MouseScrollDelta::PixelDelta(p) => p.y as f32 / ch });
             }
-            WindowEvent::DroppedFile(p) => { let d = self.win.as_ref().and_then(|w| crate::sistema::raton(&w.v)); self.soltado(vec![p], d); }
+            // En Windows llegan de uno en uno, justo al terminar el arrastre.
+            WindowEvent::DroppedFile(p) => { let propio = devuelto(&self.sacando.0, self.sacando.1.elapsed(), &p); let d = self.win.as_ref().and_then(|w| crate::sistema::raton(&w.v)); self.soltado(vec![p], d, propio); }
             _ => {}
         }
     }
 }
+/// ¿Es uno de los que se acaban de arrastrar desde aquí? Pasado un momento, lo mismo ya viene de otro programa.
+fn devuelto(sacados: &[PathBuf], hace: Duration, p: &Path) -> bool { hace < Duration::from_secs(1) && sacados.iter().any(|x| x == p) }
 impl App {
     fn leer_historia(&mut self) {
         for s in crate::shell::TODAS {

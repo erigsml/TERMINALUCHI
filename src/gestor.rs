@@ -53,7 +53,7 @@ fn nombre_valido(n: &str) -> Result<(), &'static str> {
     if n == "." || n == ".." || n.contains(malos) || n.contains(char::is_control) || cfg!(windows) && n.ends_with(['.', ' ']) { Err("Ese nombre no se puede usar") } else { Ok(()) }
 }
 /// Si se eligió una carpeta y algo de dentro, basta con la carpeta.
-fn sin_repetir(v: Vec<PathBuf>) -> Vec<PathBuf> { v.iter().filter(|p| !v.iter().any(|q| q != *p && p.starts_with(q))).cloned().collect() }
+pub fn sin_repetir(v: Vec<PathBuf>) -> Vec<PathBuf> { v.iter().filter(|p| !v.iter().any(|q| q != *p && p.starts_with(q))).cloned().collect() }
 
 impl App {
     pub fn menu_archivo(&mut self, p: PathBuf, dir: bool, arbol: bool, x: f32, y: f32) {

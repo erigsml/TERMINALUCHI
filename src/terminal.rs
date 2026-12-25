@@ -36,7 +36,7 @@ pub enum Aviso {
     Portapapeles(String),
     /// Archivos soltados en la ventana y dónde, sin contar la escala de la pantalla.
     #[cfg_attr(windows, allow(dead_code))]
-    Suelta(Vec<std::path::PathBuf>, f32, f32),
+    Suelta(Vec<std::path::PathBuf>, f32, f32, /** Salió de esta misma ventana. */ bool),
     /// Un dibujo sacado como imagen, y si era para copiarlo.
     Exportado(bool, Result<std::path::PathBuf, String>),
     /// Terminó algo con archivos: qué decir si falló, y lo que quedó hecho.

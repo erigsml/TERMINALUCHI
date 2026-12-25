@@ -26,6 +26,8 @@ struct Comun {
     /// Número del botón que sigue pulsado; 0 si ninguno.
     boton: AtomicU32,
     fin: AtomicBool,
+    /// El arrastre que salió de esta ventana, mientras dura.
+    saca: Mutex<Option<WlDataSource>>,
     /// Lo último que copió cualquier programa.
     elegida: Mutex<Option<WlDataOffer>>,
 }
@@ -80,6 +82,7 @@ impl Llevar {
         let f = m.fuente(p, false);
         f.set_actions(DndAction::Copy);
         let icono = m.comp.create_surface(&m.qh, ());
+        *self.com.saca.lock().unwrap() = Some(f.clone());
         m.disp.start_drag(Some(&f), &origen, Some(&icono), serie);
         self.com.boton.store(0, SeqCst);
         m.pintar(&icono, dibujo);
@@ -201,6 +204,8 @@ impl Dispatch<WlPointer, ()> for Estado {
     fn event(e: &mut Self, _: &WlPointer, ev: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         if let wl_pointer::Event::Button { serial, state, .. } = ev {
             e.com.serie.store(serial, SeqCst);
+            // Durante un arrastre los clics no llegan: si llega uno, ya no hay ninguno.
+            e.com.saca.lock().unwrap().take();
             e.com.boton.store(if state == WEnum::Value(wl_pointer::ButtonState::Pressed) { serial } else { 0 }, SeqCst);
         }
     }
@@ -211,14 +216,18 @@ impl Dispatch<WlKeyboard, ()> for Estado {
     }
 }
 impl Dispatch<WlDataSource, Vec<PathBuf>> for Estado {
-    fn event(_: &mut Self, s: &WlDataSource, e: wl_data_source::Event, p: &Vec<PathBuf>, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(yo: &mut Self, s: &WlDataSource, e: wl_data_source::Event, p: &Vec<PathBuf>, _: &Connection, _: &QueueHandle<Self>) {
         match e {
             // En otro hilo: quien recibe puede tardar.
             wl_data_source::Event::Send { mime_type, fd } => {
                 let p = p.clone();
                 let _ = std::thread::Builder::new().name("entrega".into()).spawn(move || { entregar(&p, &mime_type, &mut std::fs::File::from(fd)); super::soltar_memoria(); });
             }
-            wl_data_source::Event::Cancelled | wl_data_source::Event::DndFinished => s.destroy(),
+            wl_data_source::Event::Cancelled | wl_data_source::Event::DndFinished => {
+                // Terminó o se canceló: lo que se suelte después viene de otro sitio.
+                yo.com.saca.lock().unwrap().take_if(|x| x == s);
+                s.destroy();
+            }
             _ => {}
         }
     }
@@ -242,6 +251,8 @@ impl Dispatch<WlDataDevice, ()> for Estado {
             Leave => if let Some(o) = e.encima.take() { o.0.destroy(); },
             Drop => {
                 let Some((o, vale, x, y)) = e.encima.take() else { return };
+                // Solo hay un arrastre a la vez: si el de aquí sigue en marcha, es este.
+                let propio = e.com.saca.lock().unwrap().is_some();
                 let Some((mut lee, escribe)) = vale.then(|| std::io::pipe().ok()).flatten() else { o.destroy(); return };
                 o.receive(LISTA.into(), escribe.as_fd());
                 let _ = con.flush();
@@ -253,7 +264,7 @@ impl Dispatch<WlDataDevice, ()> for Estado {
                     o.finish();
                     o.destroy();
                     let _ = con.flush();
-                    if bien { let _ = px.send_event(Aviso::Suelta(rutas(&t), x as f32, y as f32)); }
+                    if bien { let _ = px.send_event(Aviso::Suelta(rutas(&t), x as f32, y as f32, propio)); }
                 });
             }
             _ => {}
