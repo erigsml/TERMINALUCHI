@@ -27,6 +27,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - **Memoria compartida**: lo que le enseñas a un agente lo saben todos, también al cambiar de agente y en las sesiones delegadas. Son notas `.md` normales en Documentos, en «Memoria», que también se abren con Obsidian. La carpeta se cambia en Ajustes, Chat.
 - Cuando un agente guarda algo, se ve en el chat y se puede deshacer. Si no son tus palabras tal cual, te pregunta antes. Las contraseñas y las claves no entran: para eso está el Baúl.
 - La página Memoria (`Ctrl+Mayús+M`): tus notas por carpetas, con buscador, su formato y quién las enlaza. Se editan ahí mismo, y al borrarlas van a la papelera.
+- **El grafo de tu memoria**: un punto por nota y una línea por enlace. Arrastra, acerca con la rueda y toca un punto para abrir su nota.
 - Ajustes, Chat: tamaño, ancho, con qué se envía, permisos, tareas y cuándo se apaga un agente sin uso.
 - Si Claude se queda parado esperando tu respuesta, arriba a la derecha queda un aviso naranja que late cada medio minuto hasta que le contestes. Al tocarlo vas a esa terminal.
 - Los subagentes de Claude, bajo su sesión en la barra izquierda: un numerito avisa cuántos hay y al tocarlo se despliegan. Toca uno para ver su conversación en una pestaña, como en Claude Code.

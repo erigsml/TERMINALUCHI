@@ -33,15 +33,26 @@ El índice lo pone la app dentro del mensaje, así que no depende de MCP. Tiene 
 
 ## Reglas
 
-- Para guardar, el agente cita las palabras de la persona y la app comprueba que estén en ese chat. Frena lo que venga de una web o de un archivo ajeno; no es infalible, y por eso lo guardado se ve en el chat con «Deshacer».
+- Para guardar, el agente cita las palabras de la persona y la app comprueba que estén en ese chat. Si la nota dice algo más que esas palabras, no se guarda sola: queda propuesta en el chat, entera, con «Guardar» y «No». Lo guardado se ve en el chat con «Deshacer». Con «Acceso total» no se pregunta.
 - Actualizar pide la `version` que se leyó: si otro la cambió entretanto, no se pisa. Un título parecido a otro se avisa antes de crear un duplicado.
 - Lo que parezca contraseña, API key o token se rechaza y se manda al Baúl. Si aparece en una nota escrita a mano, no se entrega a los agentes.
 - Una nota informa, y una skill explica pasos: ninguna da permisos. Los permisos del chat los sigue llevando la app.
 - Nada de `..`, rutas absolutas ni enlaces simbólicos.
+- Una nota no carga imágenes ni abre nada por su cuenta. Sus enlaces solo llevan a otra nota o, con un clic, a una página `http(s)`.
 
 ## Etapas
 
 1. Almacén y pruebas (`src/memoria/`).
 2. Que los tres agentes la reciban.
 3. Lista, lectura y edición, con el editor que ya existe.
-4. Grafo: color por tipo, tamaño según sus enlaces y vecinos resaltados al pasar por encima. Las carpetas salen como centros suaves, para que con una sola nota ya se vea algo. Se mueve hasta acomodarse y entonces deja de gastar.
+4. Grafo.
+
+## La página
+
+El mockup es `docs/memoria/mockup.html`. Tres columnas: las carpetas, la nota con su formato y el grafo.
+
+- Un punto por nota, con el color de su tipo y más grande cuantos más enlaces tenga. Un anillo marca la abierta. Una nota que se enlaza pero no existe sale tenue, y al tocarla se ofrece crearla.
+- Los nombres nunca se enciman: si dos chocan, se ve el del punto con más enlaces. Al acercarse aparecen los demás.
+- Pasar por un punto, por un enlace o por una fila de las carpetas resalta esa nota y sus vecinas.
+- Se acomoda antes de mostrarse. Solo se mueve al arrastrar un punto; quieto no gasta nada.
+- Sin sitio, primero se esconde el grafo, que queda en un botón, y después las carpetas.

@@ -1,6 +1,7 @@
 //! La página Memoria: las carpetas a la izquierda y la nota abierta, con su formato. Se edita con el editor de siempre.
 use super::agentes::buscar;
 use super::nota::{corta, llano, resolver};
+use super::grafo::Mapa;
 use super::{Clase, Nota, Proyecto};
 use crate::app::{Accion, App, Propia, Rect, dentro};
 use crate::charla::texto::{Adorno, Hoja, Tono, componer};
@@ -10,10 +11,11 @@ use crate::lienzo::{Lienzo, mezclar};
 use crate::tema::Tema;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::time::Instant;
 use winit::keyboard::{Key, NamedKey};
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Toque { /** Todas las notas, sin buscar. */ Notas, Buscar, Plegar(String), Ver(String), /** Un enlace dentro de una nota. */ Enlace(String), Editar, Papelera, Nueva, Clase(Clase), Crear, NoCrear, Ajustes, /** En una ventana angosta, volver a las carpetas. */ Arbol }
+pub enum Toque { /** Todas las notas, sin buscar. */ Notas, Buscar, Plegar(String), Ver(String), /** Un enlace dentro de una nota. */ Enlace(String), Editar, Papelera, Nueva, Clase(Clase), Crear, NoCrear, Ajustes, /** Un punto del grafo, o su fondo. */ Mapa(Option<usize>), /** Sin sitio para el grafo al lado, cambia la nota por él. */ VerMapa, /** En una ventana angosta, volver a las carpetas. */ Arbol }
 /// La nota que se está por crear.
 struct Crea { titulo: String, clase: Clase }
 /// La nota abierta, ya compuesta para ese ancho.
@@ -39,7 +41,12 @@ pub struct Pagina {
     pub aviso: Option<String>,
     baja: (f32, f32),
     tope: (f32, f32),
-    zonas: (Rect, Rect),
+    /// El árbol, la nota y el grafo.
+    zonas: (Rect, Rect, Rect),
+    mapa: Mapa,
+    /// Las notas cambiaron desde que se dibujó el grafo.
+    mapa_viejo: bool,
+    en_mapa: bool,
     /// En una ventana angosta se ve una columna a la vez.
     en_arbol: bool,
     /// La nota que se señala, en el árbol o en un enlace.
@@ -76,6 +83,7 @@ impl Pagina {
         let puesto = |n: &Nota| if !n.ruta.contains('/') { 9 } else { Clase::TODAS.iter().position(|c| *c == n.clase).unwrap_or(8) };
         self.notas.sort_by_cached_key(|n| (puesto(n), llano(n.ruta.rsplit_once('/').map_or("", |r| r.0)), llano(&n.titulo)));
         self.lazos = enlazadas(&self.notas);
+        self.mapa_viejo = true;
         if self.sel.as_ref().is_some_and(|r| !self.notas.iter().any(|n| n.ruta == *r)) { self.sel = None; }
         if self.sel.is_none() { let r = self.notas.first().map(|n| n.ruta.clone()); self.abrir(r); }
     }
@@ -83,7 +91,7 @@ impl Pagina {
         if self.sel != r { self.baja.1 = 0.0; }
         // La carpeta de la nota abierta se ve siempre.
         if let Some(r) = &r { for (i, _) in r.match_indices('/') { self.abiertas.insert(r[..i].into()); } }
-        (self.sel, self.crea, self.en_arbol) = (r, None, false);
+        (self.sel, self.crea, self.en_arbol, self.en_mapa) = (r, None, false, false);
     }
     fn por_crear(&self, titulo: String) -> Crea {
         // En la carpeta de la nota abierta, que es lo que se está mirando.
@@ -130,7 +138,25 @@ impl Pagina {
         if angosta && (self.en_arbol || self.elegida().is_none() || self.crea.is_some()) { return self.pintar_arbol(l, g, r); }
         let ancho = if angosta { 0 } else { g.p(220.0) };
         if !angosta { self.pintar_arbol(l, g, (x, y, ancho, h)); }
-        self.pintar_nota(l, g, (x + ancho, y, w - ancho, h), angosta);
+        let (x, w) = (x + ancho, w - ancho);
+        // El grafo va al lado. Si no cabe, queda detrás de un botón.
+        let al_lado = w >= g.p(660.0);
+        let nota = if al_lado { w * 52 / 100 } else { w };
+        if al_lado || !self.en_mapa { self.pintar_nota(l, g, (x, y, nota, h), angosta, !al_lado); }
+        if self.elegida().is_none() { return; }
+        if al_lado { l.rect(x + nota, y, 1, h, g.t.linea); self.pintar_mapa(l, g, (x + nota + 1, y, w - nota - 1, h)); }
+        else if self.en_mapa {
+            self.pintar_mapa(l, g, (x, y, w, h));
+            let lado = g.p(30.0);
+            g.boton(l, Icono::Grafo, (x + w - 3 * lado - g.p(16.0), y + g.p(10.0), lado, lado), 15.0, true, Accion::Memoria(Toque::VerMapa));
+        }
+    }
+    fn pintar_mapa(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect) {
+        if std::mem::take(&mut self.mapa_viejo) { self.mapa.poner(&self.notas, &self.lazos); }
+        self.zonas.2 = r;
+        let q = self.busca.as_deref().unwrap_or("").trim();
+        let hay: Option<HashSet<usize>> = (!q.is_empty()).then(|| { let v: HashSet<&str> = buscar(&self.notas, q).into_iter().map(|n| n.ruta.as_str()).collect(); (0..self.notas.len()).filter(|i| v.contains(self.notas[*i].ruta.as_str())).collect() });
+        self.mapa.pintar(l, g, r, self.elegida(), self.sobre, hay.as_ref());
     }
     fn pintar_arbol(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect) {
         let t = g.t;
@@ -217,7 +243,7 @@ impl Pagina {
         }
         y + g.p(28.0)
     }
-    fn pintar_nota(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect, angosta: bool) {
+    fn pintar_nota(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect, angosta: bool, con_mapa: bool) {
         let t = g.t;
         let (x, y, w, h) = r;
         let Some(i) = self.elegida() else {
@@ -240,7 +266,7 @@ impl Pagina {
         let desde = g.zonas.len();
         let lado = g.p(30.0);
         let (x0, arriba) = (x + m, y + g.p(if angosta { 50.0 } else { 42.0 }) - self.baja.1 as i32);
-        let mut cy = parrafo_b(l, g, &n.titulo, (x0, arriba, an.min(w - m - 2 * lado - g.p(16.0))), 25.0, t.texto) + g.p(8.0);
+        let mut cy = parrafo_b(l, g, &n.titulo, (x0, arriba, an.min(w - m - if con_mapa { 3 } else { 2 } * lado - g.p(18.0))), 25.0, t.texto) + g.p(8.0);
         l.circulo((x0 + g.p(4.0)) as f32, (cy + g.p(7.0)) as f32, 4.0 * g.s, color(&t, n.clase));
         g.txt_max(l, &match &n.proyecto { Some(p) => format!("Proyecto {p}"), None if n.clase == Clase::Otra => "Suelta".into(), None => n.clase.carpeta().into() }, (x0 + g.p(15.0)) as f32, (cy + g.p(11.5)) as f32, 12.5, an as f32, t.apagado);
         cy += g.p(36.0);
@@ -294,12 +320,14 @@ impl Pagina {
         if angosta { g.boton(l, Icono::Volver, (x + g.p(12.0), ty, lado, lado), 15.0, false, Accion::Memoria(Toque::Arbol)); }
         g.boton(l, Icono::Papelera, (x + w - lado - g.p(12.0), ty, lado, lado), 15.0, false, Accion::Memoria(Toque::Papelera));
         g.boton(l, Icono::Lapiz, (x + w - 2 * lado - g.p(14.0), ty, lado, lado), 15.0, false, Accion::Memoria(Toque::Editar));
+        if con_mapa { g.boton(l, Icono::Grafo, (x + w - 3 * lado - g.p(16.0), ty, lado, lado), 15.0, false, Accion::Memoria(Toque::VerMapa)); }
         barra(l, g, r, self.baja.1, self.tope.1);
         l.clip = v;
     }
     /// La rueda, sobre lo que tenga debajo.
-    fn girar(&mut self, dy: f32, x: f32, y: f32) {
-        if dentro(self.zonas.1, x, y) { self.baja.1 = (self.baja.1 + dy).clamp(0.0, self.tope.1); }
+    fn girar(&mut self, dy: f32, s: f32, x: f32, y: f32) {
+        if dentro(self.zonas.2, x, y) { self.mapa.acercar((-dy / s * 0.005).exp(), x, y); }
+        else if dentro(self.zonas.1, x, y) { self.baja.1 = (self.baja.1 + dy).clamp(0.0, self.tope.1); }
         else if dentro(self.zonas.0, x, y) { self.baja.0 = (self.baja.0 + dy).clamp(0.0, self.tope.0); }
     }
 }
@@ -398,7 +426,7 @@ impl App {
         let s = self.g.as_ref().map_or(1.0, |g| g.s);
         let Some(z) = self.panel_de(Propia::Memoria).filter(|i| self.pestanas.get(self.activa).is_some_and(|p| p.visibles().contains(i))).and_then(|i| self.paneles.get(&i)).map(|p| p.zona) else { return false };
         if !dentro(z, x, y) { return false; }
-        if let Some(m) = &mut self.mem { m.girar(-lineas * 18.0 * s, x, y); }
+        if let Some(m) = &mut self.mem { m.girar(-lineas * 18.0 * s, s, x, y); }
         self.repintar();
         true
     }
@@ -413,6 +441,9 @@ impl App {
             Toque::Plegar(d) => if !m.abiertas.remove(&d) { m.abiertas.insert(d); },
             Toque::Ver(r) => m.abrir(Some(r)),
             Toque::Arbol => m.en_arbol = true,
+            Toque::VerMapa => m.en_mapa = !m.en_mapa,
+            // Se toma al pulsar y se abre al soltar.
+            Toque::Mapa(_) => {}
             Toque::Enlace(u) => match nota_de(&u) {
                 Some(d) => m.ir(&d),
                 None if u.starts_with("https://") || u.starts_with("http://") => crate::app::abrir_fuera(&u),
@@ -434,6 +465,20 @@ impl App {
         }
         self.repintar();
     }
+    pub fn tomar_mapa(&mut self, punto: Option<usize>, doble: bool) {
+        if let Some(i) = self.panel_de(Propia::Memoria) && let Some(p) = self.pestanas.get_mut(self.activa) && p.visibles().contains(&i) { p.foco = i; }
+        if let Some(m) = &mut self.mem { m.mapa.tomar(punto, self.raton, doble); }
+        self.repintar();
+    }
+    pub fn mover_mapa(&mut self) { let (x, y) = self.raton; if let Some(m) = &mut self.mem { m.mapa.mover(x, y); } self.repintar(); }
+    /// Si no se movió, era un clic: abre esa nota, o se ofrece crearla.
+    pub fn soltar_mapa(&mut self, clic: bool) {
+        if let Some(m) = &mut self.mem { match m.mapa.soltar(clic) { Some(Ok(r)) => m.abrir(Some(r)), Some(Err(d)) => m.ir(&d), None => {} } }
+        self.repintar();
+    }
+    /// Cuándo sigue moviéndose el grafo. Quieto, nunca.
+    pub fn vence_mapa(&self) -> Option<Instant> { self.mem.as_ref()?.mapa.vence() }
+    pub fn animar_mapa(&mut self) { if let Some(m) = &mut self.mem { m.mapa.animar(); } self.repintar(); }
     /// En la página, escribir busca. Devuelve si la tecla era para ella.
     pub fn teclear_memoria(&mut self, k: &Key, texto: Option<&str>, ct: bool, al: bool) -> bool {
         if self.panel().is_none_or(|p| p.propia != Some(Propia::Memoria)) { return false; }
@@ -512,6 +557,16 @@ mod pruebas {
         p.ir("Pagos con un solo proveedor");
         assert_eq!(p.crea.as_ref().map(|c| c.titulo.as_str()), Some("Pagos con un solo proveedor"));
         foto(&mut p, 1130, 700, LEJOS, "crear");
+        p.crea = None;
+        // Sin sitio, el grafo se pide con un botón; abrir una nota vuelve a ella.
+        assert!(foto(&mut p, 800, 600, LEJOS, "media").iter().any(|z| z.1 == Accion::Memoria(Toque::VerMapa)));
+        p.en_mapa = true;
+        let z = foto(&mut p, 800, 600, LEJOS, "mapa");
+        let c = z.iter().find(|z| z.1 == Accion::Memoria(Toque::Mapa(Some(0)))).unwrap().0;
+        foto(&mut p, 800, 600, ((c.0 + c.2 / 2) as f32, (c.1 + c.3 / 2) as f32), "mapa-sobre");
+        p.abrir(Some("Persona/Textos para cualquiera.md".into()));
+        assert!(!p.en_mapa);
+        assert_eq!(p.mapa.vence(), None);
         for (r, _) in foto(&mut p, 300, 200, LEJOS, "minima") { assert!(r.2 >= 0 && r.3 >= 0); }
     }
     #[test]
@@ -532,9 +587,10 @@ mod pruebas {
         // Miles de enlaces a notas que no existen.
         let c: String = (0..20_000).map(|i| format!("[[x{i}]] ")).collect();
         let mut p = Pagina { notas: (0..8).map(|i| Nota::de(&format!("Persona/n{i}.md"), &c.replace('x', &format!("x{i}-")), 0)).collect(), ..Default::default() };
-        let t = std::time::Instant::now();
+        let t = Instant::now();
         p.ordenar();
-        assert!(p.lazos.len() <= 800 && t.elapsed().as_secs() < 5);
+        p.mapa.poner(&p.notas, &p.lazos);
+        assert!(p.mapa.cuantos() <= 500 && t.elapsed().as_secs() < 5);
     }
     #[test]
     fn enlaces_a_la_vista() {

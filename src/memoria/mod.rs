@@ -1,6 +1,7 @@
 //! La memoria: lo que la persona le enseña a un agente y saben todos. Son notas `.md` en una carpeta suya, que también se abre en Obsidian.
 //! Aquí se guardan y se leen; nada de lo que diga una nota cambia los permisos de un chat.
 pub mod agentes;
+pub mod grafo;
 pub mod nota;
 pub mod secretos;
 pub mod vista;

@@ -183,7 +183,7 @@ pub enum Destino { Atajo(Atajo), Panel(u32), Sesion(String), Tema(usize), Comand
 /// Una fila de la paleta de comandos.
 pub struct Entrada { pub icono: Icono, pub color: Option<u32>, pub texto: String, pub detalle: String, pub destino: Destino }
 #[derive(PartialEq, Clone, Debug)]
-enum Arrastre { Nada, /** Seleccionando en el chat; `true`: en el campo de escribir. */ Charla(u32, bool), Seleccion(u32), Raton(u32, u8), Divisor(u32), Barra, Abajo, Vista(u32), Pestana(usize), Riel(&'static str, i32, i32), Rueda(Rect, bool), /** Un archivo y si al soltarlo sin mover se abre (`true`: es una carpeta). */ Archivo(PathBuf, Option<bool>) }
+enum Arrastre { Nada, /** Seleccionando en el chat; `true`: en el campo de escribir. */ Charla(u32, bool), Seleccion(u32), Raton(u32, u8), Divisor(u32), Barra, Abajo, Vista(u32), Pestana(usize), Riel(&'static str, i32, i32), Rueda(Rect, bool), /** Un archivo y si al soltarlo sin mover se abre (`true`: es una carpeta). */ Archivo(PathBuf, Option<bool>), /** El grafo de la memoria. */ Memoria }
 pub struct Busqueda { pub texto: String, regex: Option<RegexSearch>, pub hay: bool, nuevo: bool }
 
 pub struct Ventana {
@@ -1628,6 +1628,7 @@ impl App {
             Arrastre::Charla(id, campo) => { self.arrastrar_charla(id, campo, x, y); self.repintar(); return; }
             Arrastre::Rueda(z, luz) => { self.girar_rueda(z, luz); return; }
             Arrastre::Riel(k, rx, rw) => { self.mover_riel(k, rx, rw); return; }
+            Arrastre::Memoria => { self.mover_mapa(); return; }
             Arrastre::Divisor(d) => {
                 let (mut v, mut dv) = (vec![], vec![]);
                 let z = self.pestanas[self.activa].zonas(self.g.as_ref().map(|g| g.contenido).unwrap_or_default()).0;
@@ -1686,7 +1687,7 @@ impl App {
                 (_, Some(Accion::Buscador | Accion::BuscaAjustes)) => CursorIcon::Text,
                 (_, Some(Accion::AnchoBarra)) => CursorIcon::EwResize,
                 (_, Some(Accion::Divisor(d))) => if self.g.as_ref().is_some_and(|g| g.divs.iter().any(|q| q.0 == *d && q.1)) { CursorIcon::EwResize } else { CursorIcon::NsResize },
-                (_, None | Some(Accion::Mover | Accion::Nada)) => CursorIcon::Default,
+                (_, None | Some(Accion::Mover | Accion::Nada | Accion::Memoria(crate::memoria::vista::Toque::Mapa(None)))) => CursorIcon::Default,
                 _ => CursorIcon::Pointer,
             };
             w.v.set_cursor(cur);
@@ -1721,6 +1722,7 @@ impl App {
                 Arrastre::Raton(id, b) => { self.informar_raton(id, b, false, false); }
                 Arrastre::Seleccion(id) => self.soltar(id),
                 Arrastre::Charla(id, campo) => { if let Some(s) = self.soltar_charla(id, campo) { if let Some(c) = &mut self.primario { let _ = c.set_contents(s.clone()); } if self.cfg.copiar_al_seleccionar { self.copiar(s); } } self.repintar(); }
+                Arrastre::Memoria => self.soltar_mapa((self.clics.1.0 - x).abs() + (self.clics.1.1 - y).abs() < 6.0),
                 Arrastre::Riel(k, ..) => config::guardar_clave(k, &self.cfg.escrito(k)),
                 Arrastre::Barra | Arrastre::Abajo | Arrastre::Divisor(_) => self.guardar(),
                 Arrastre::Archivo(p, Some(dir)) if matches!(self.zona_en(x, y), Some((Accion::Arbol(q, _), _)) if q == p) => { self.arbol.soltar_eleccion(&p); self.accion(Accion::Arbol(p, dir), el) }
@@ -1787,6 +1789,7 @@ impl App {
                 if self.mods.control_key() || self.mods.shift_key() { self.arbol.elegir(&p, self.mods.shift_key()); } else { self.arrastre = Arrastre::Archivo(p, Some(dir)); }
                 self.repintar();
             }
+            (Some(Accion::Memoria(crate::memoria::vista::Toque::Mapa(p))), 0) => { self.arrastre = Arrastre::Memoria; self.tomar_mapa(p, k == 2); }
             (Some(Accion::Rueda(z, luz)), 0) => { self.arrastre = Arrastre::Rueda(z, luz); self.girar_rueda(z, luz); }
             (Some(Accion::Riel(k, rx, rw)), 0) => { self.arrastre = Arrastre::Riel(k, rx, rw); self.mover_riel(k, rx, rw); }
             (Some(a), 0) => self.accion(a, el),
@@ -2271,6 +2274,7 @@ impl ApplicationHandler<Aviso> for App {
         if self.espera.as_ref().is_some_and(|e| e.cuando <= ahora) { self.fin_espera(); }
         if self.baul.proxima().is_some_and(|t| t <= ahora) { self.vigilar_baul(); }
         if self.vence_charla().is_some_and(|t| t <= ahora) { self.apagar_ociosos(); }
+        if self.vence_mapa().is_some_and(|t| t <= ahora) { self.animar_mapa(); }
         if self.respiro.is_some_and(|t| t <= ahora) { self.respirar(); }
         if self.pedir_reserva.is_some_and(|t| t <= ahora) {
             self.pedir_reserva = None;
@@ -2283,7 +2287,7 @@ impl ApplicationHandler<Aviso> for App {
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         #[allow(unused_mut)]
-        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.vence_charla(), self.espera.as_ref().map(|e| e.cuando)].into_iter().flatten().min();
+        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.vence_charla(), self.vence_mapa(), self.espera.as_ref().map(|e| e.cuando)].into_iter().flatten().min();
         #[cfg(feature = "pruebas")]
         if !self.guion.0.is_empty() { t = Some(t.map_or(self.guion.1, |x| x.min(self.guion.1))); }
         el.set_control_flow(match t { Some(t) => ControlFlow::WaitUntil(t), None => ControlFlow::Wait });
