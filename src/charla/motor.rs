@@ -79,8 +79,8 @@ impl Motor {
             c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--permission-mode", if auto { "auto" } else { "manual" }, "--disallowedTools", "AskUserQuestion"]);
             if let (Some(k), Some(p)) = (&llave, llave.as_ref().and_then(orquesta::para_claude)) { let (n, v) = k.variable(); c.env(n, v).arg("--mcp-config").arg(p); }
             // Con `-p` la extensión de Chrome no se conecta sola, aunque esté activada: hay que pedirla.
-            // Solo en los chats de la persona: las sesiones que abre otro agente no llevan llave, y tampoco su navegador.
-            if llave.is_some() && super::NAVEGADOR.load(Relaxed) { c.arg("--chrome"); }
+            // Solo en los chats de la persona: la llave de una sesión que abrió otro agente solo sirve para la memoria, no para su navegador.
+            if llave.as_ref().is_some_and(Llave::de_la_persona) && super::NAVEGADOR.load(Relaxed) { c.arg("--chrome"); }
             if let Some(m) = modelo { c.args(["--model", m]); }
             if let Some(s) = sesion { c.args(["--resume", s]); }
             for d in mas { c.arg("--add-dir").arg(d); }

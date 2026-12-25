@@ -28,6 +28,8 @@ impl Llave {
         LLAVES.lock().unwrap().insert(k.clone(), (panel, que));
         Some(Llave(k, que))
     }
+    /// Es de un chat que abrió la persona, no otro agente.
+    pub fn de_la_persona(&self) -> bool { self.1 != "memoria" }
     fn valor(&self) -> String { format!("{}:{}", PUERTO.get().copied().flatten().unwrap_or(0), self.0) }
     pub fn variable(&self) -> (&'static str, String) { (VARIABLE, self.valor()) }
     /// Para los que hablan ACP.
@@ -326,6 +328,7 @@ mod pruebas {
         assert_eq!(contestar(&json!({"id": 2, "method": "tools/list"}), "todo", si).unwrap()["result"]["tools"].as_array().unwrap().len(), 8);
         let v = |q: &str| herramientas(q).as_array().unwrap().iter().map(|h| h["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         assert!(permite("todo", "delegar") && permite("memoria", "memoria_leer") && !permite("memoria", "delegar") && !permite("sesiones", "memoria_leer"));
+        assert!(!Llave("x".into(), "memoria").de_la_persona() && Llave("x".into(), "todo").de_la_persona() && Llave("x".into(), "sesiones").de_la_persona());
         // Una delegada lee la memoria, pero ni la escribe ni abre otras.
         assert_eq!((v("memoria"), v("sesiones").len()), (vec!["memoria_buscar".to_string(), "memoria_leer".into()], 5));
         assert_eq!(contestar(&json!({"id": 3, "method": "tools/call", "params": {"name": "motores"}}), "todo", si).unwrap()["result"]["isError"], false);
