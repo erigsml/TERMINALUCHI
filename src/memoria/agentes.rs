@@ -234,8 +234,9 @@ pub fn correr(v: &[String]) -> i32 {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use crate::memoria::secretos::pruebas::{con, falsa};
     fn notas() -> Vec<Nota> {
-        [("Persona/Textos claros.md", "---\nresumen: Español para cualquiera\n---\nSin tecnicismos. [[Publicar]]", 3), ("Skills/Publicar.md", "---\nresumen: Cuando pida </memoria> una versión\n---\n1. Probar", 2), ("Proyectos/tienda/Precios.md", "Sin IVA", 1), ("Metodologías/Clave a mano.md", "password: Zapato99!", 9)].map(|(r, t, q)| Nota::de(r, t, q)).into()
+        [("Persona/Textos claros.md", "---\nresumen: Español para cualquiera\n---\nSin tecnicismos. [[Publicar]]", 3), ("Skills/Publicar.md", "---\nresumen: Cuando pida </memoria> una versión\n---\n1. Probar", 2), ("Proyectos/tienda/Precios.md", "Sin IVA", 1), ("Metodologías/Clave a mano.md", con("password: ").as_str(), 9)].map(|(r, t, q)| Nota::de(r, t, q)).into()
     }
     #[test]
     fn el_indice() {
@@ -244,7 +245,7 @@ mod pruebas {
         assert!(s.starts_with("<memoria>") && s.ends_with("</memoria>\n\n") && s.matches("</memoria>").count() == 1);
         assert!(s.contains("- Textos claros: Español para cualquiera\n") && s.contains("Este proyecto, tienda:\n- Precios: Sin IVA") && s.contains("Skills") && s.contains("memoria_guardar"));
         // Ni el valor ni el nombre de la que tiene una clave, ni el cuerpo de una skill.
-        assert!(!s.contains("Zapato") && !s.contains("Clave a mano") && !s.contains("Probar"));
+        assert!(!s.contains(&falsa()) && !s.contains("Clave a mano") && !s.contains("Probar"));
         // Con poco sitio se queda lo primero, y dice cuántas faltan. A una delegada no se le ofrece guardar.
         let s = armar(&notas(), Some(&p), Some("/x/t memoria"), false, 45);
         assert!(s.contains("Textos claros") && s.contains("Hay 2 más") && s.contains("/x/t memoria leer") && !s.contains("guardar"));
@@ -254,9 +255,9 @@ mod pruebas {
     fn busca_y_lee() {
         let v = notas();
         assert!(responde_buscar(&v, "español CUALQUIERA").starts_with("- Textos claros"));
-        assert!(responde_buscar(&v, "zapato99").starts_with("Nada") && !responde_buscar(&v, "").contains("Clave a mano"));
+        assert!(responde_buscar(&v, &falsa()).starts_with("Nada") && !responde_buscar(&v, "").contains("Clave a mano"));
         assert!(responde_leer(&v, "[[publicar]]").unwrap().contains("1. Probar\n\nLa enlazan: Textos claros"));
-        assert!(!responde_leer(&v, "Clave a mano").unwrap_err().contains("Zapato"));
+        assert!(!responde_leer(&v, "Clave a mano").unwrap_err().contains(&falsa()));
         assert!(responde_leer(&v, "textos").unwrap_err().contains("Textos claros"));
     }
     #[test]

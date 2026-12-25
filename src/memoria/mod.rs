@@ -464,11 +464,12 @@ pub(crate) mod pruebas {
     }
     #[test]
     fn rechaza_claves() {
+        use secretos::pruebas::{con, falsa};
         let d = carpeta("clave");
         let a = abre(&d);
-        let e = a.guardar(&Pedido { texto: "La contraseña del servidor es Zapato99!".into(), ..pide("Servidor", Clase::Persona) }).unwrap_err();
-        assert!(e.contains("Baúl") && !e.contains("Zapato"));
-        std::fs::write(a.raiz.join("Persona/A mano.md"), "password: Zapato99!").unwrap();
+        let e = a.guardar(&Pedido { texto: con("La contraseña del servidor es "), ..pide("Servidor", Clase::Persona) }).unwrap_err();
+        assert!(e.contains("Baúl") && !e.contains(&falsa()));
+        std::fs::write(a.raiz.join("Persona/A mano.md"), con("password: ")).unwrap();
         assert!(a.notas().iter().any(|n| n.titulo == "A mano" && n.secreta));
         std::fs::remove_dir_all(d).unwrap();
     }

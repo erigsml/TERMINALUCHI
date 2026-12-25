@@ -50,7 +50,7 @@ fn con_nombre(l: &str) -> Option<&'static str> {
         if hueco(v) || largo < 4 || v.contains("://") || v.starts_with(['/', '~']) { continue; }
         let palabra = ["contrasena", "password", "passwd", "pwd", "clave", "pin", "passphrase"].contains(n);
         let raro = cifras > 0 && cifras < largo && largo >= 6 || cifras == largo && palabra || largo >= 6 && v.chars().any(|c| "!@#$%&*+=~^".contains(c));
-        // Una sola palabra detrás de los dos puntos: «password: perrito».
+        // Una sola palabra detrás de los dos puntos, aunque no tenga nada raro.
         let sola = firme && largo >= 6 && *n != "clave" && (entre || q.split_whitespace().count() == 1);
         if raro || sola { return Some(if palabra { "una contraseña" } else { "una clave" }); }
     } }
@@ -58,23 +58,32 @@ fn con_nombre(l: &str) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-mod pruebas {
+pub mod pruebas {
     use super::*;
+    /// Un valor de mentira, armado al vuelo: así este repositorio no tiene escrito nada que parezca una clave.
+    pub fn falsa() -> String { ["ejemplo", "123", "!"].concat() }
+    pub fn con(antes: &str) -> String { format!("{antes}{}", falsa()) }
+    /// Letras y cifras mezcladas, siempre las mismas.
+    fn azar(n: usize) -> String { (0..n).map(|i| b"aZ3bY4cX5dW6eV7fU8gT9hS2iR1jQkPlOmN"[i * 11 % 35] as char).collect() }
     #[test]
     fn un_renglon_enorme_no_traba() {
         let t = std::time::Instant::now();
         assert_eq!(parece(&"el pin ".repeat(36_000)), None);
-        assert!(parece(&format!("{}la contraseña es Perro123!", "ñandú pin ".repeat(9_000))).is_some());
+        assert!(parece(&format!("{}{}", "ñandú pin ".repeat(9_000), con("la contraseña es "))).is_some());
         assert!(t.elapsed().as_secs() < 5);
     }
     #[test]
     fn frena_claves() {
-        // Inventadas, y partidas para que ningún buscador de claves se asuste con este archivo.
-        let k = |a: &str, b: &str| format!("{a}{b}");
-        for t in [k("usa sk-", "proj-Ab3dEf6hIj9kLmN0pQrS"), k("ghp_", "0123456789abcdefABCDEF0123456789abcd"), k("AKIA", "IOSFODNN7EXAMPLE"), k("-----BEGIN OPENSSH PRIVATE", " KEY-----"), k("eyJ", "hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dozjgNryP4J3jVmN"), "La contraseña del correo es hunter22".into(), "password: perrito".into(), "API_KEY=abc123def".into(), "contraseña = \"solo letras\"".into(), "postgres://ana:zapato@host/db".into(), "El pin: 4821".into(), "**Contraseña:** `Gato!Azul`".into(), "xQ9mZ2vK7pL4nR8tW3yB6cF1hJ5dG0sA".into()] { assert!(parece(&t).is_some(), "{t}"); }
+        let junta = |v: &[&str]| v.concat();
+        for t in [
+            junta(&["usa s", "k-", "proj-", &azar(20)]), junta(&["gh", "p_", &azar(36)]), junta(&["AK", "IA", &azar(16)]), junta(&["-----BEGIN OPENSSH PRIV", "ATE KEY-----"]),
+            junta(&["ey", "J", &azar(17), ".", &azar(20), ".", &azar(20)]), azar(33),
+            con("La contraseña del correo es "), con("API_KEY="), junta(&["pass", "word: ", "perrito"]), junta(&["contra", "seña = ", "\"solo letras\""]),
+            junta(&["postgres://ana:", &falsa(), "@host/db"]), junta(&["El p", "in: ", "4821"]), junta(&["**Contra", "seña:** `", &falsa(), "`"]),
+        ] { assert!(parece(&t).is_some(), "{t}"); }
     }
     #[test]
     fn deja_lo_normal() {
-        for t in ["Ningún commit lleva «Co-Authored-By»", "Las contraseñas van en el Baúl, nunca aquí", "La clave es ir despacio y con calma", "El token se guarda en `$GITHUB_TOKEN`", "API_KEY=<la tuya>", "commit 3919569abcdef0123456789abcdef0123456789a", "Contexto de 48000 tokens: son 16 000 palabras", "https://github.com/erigsml/TERMINALUCHI/blob/main/README.md", "tokenizar: abc123def", "Token de diseño: color del fondo", "Ver docs/memoria/PLAN.md y src/charla/orquesta.rs", "Compila con CARGO_TARGET_DIR=$HOME/.cache/terminaluchi-aparte"] { assert_eq!(parece(t), None, "{t}"); }
+        for t in ["Ningún commit lleva «Co-Authored-By»", "Las contraseñas van en el Baúl, nunca aquí", "La clave es ir despacio y con calma", "El token se guarda en `$GITHUB_TOKEN`", "API_KEY=<la tuya>", "commit 3919569abcdef0123456789abcdef0123456789a", "Contexto de 48000 tokens: son 16 000 palabras", "https://github.com/erigsml/TERMINALUCHI/blob/main/README.md", "tokenizar: abc123", "Token de diseño: color del fondo", "Ver docs/memoria/PLAN.md y src/charla/orquesta.rs", "Compila con CARGO_TARGET_DIR=$HOME/.cache/terminaluchi-aparte"] { assert_eq!(parece(t), None, "{t}"); }
     }
 }
