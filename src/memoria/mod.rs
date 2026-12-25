@@ -31,7 +31,7 @@ pub const TEXTO_SKILL: usize = 12_000;
 const CAMBIOS: usize = 200;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
-struct Estado { /** Lo que decía Ajustes, y la carpeta que salió de ahí. */ #[serde(default)] eleccion: String, #[serde(default)] raiz: Option<PathBuf>, /** La primera nota ya se puso: si se borra, no vuelve. */ #[serde(default)] sembrada: bool, /** Qué carpeta usa cada proyecto. */ #[serde(default)] proyectos: BTreeMap<String, String> }
+struct Estado { /** Lo que decía Ajustes, y la carpeta que salió de ahí. */ #[serde(default)] eleccion: String, #[serde(default)] raiz: Option<PathBuf>, /** Qué carpeta usa cada proyecto. */ #[serde(default)] proyectos: BTreeMap<String, String> }
 /// Lo que se guardó, y cómo estaba antes para poder deshacerlo.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Cambio { pub id: String, pub ruta: String, pub titulo: String, pub antes: Option<String>, pub version: String }
@@ -137,17 +137,9 @@ fn abrir(eleccion: &str, documentos: &Path, estado: &Path, tirar: fn(&[PathBuf])
         }
         (e.eleccion, e.raiz) = (eleccion.into(), Some(raiz));
     }
-    if !e.sembrada {
-        e.sembrada = true;
-        let (t, r, x) = PRIMERA;
-        let ruta = format!("{}/{t}.md", Clase::Persona.carpeta());
-        if a.archivos().iter().all(|f| llano(f) != llano(&ruta)) { a.crear(&ruta, &escrita(r, x, "la persona"))?; }
-    }
     e.guardar(estado);
     Ok((a, aviso))
 }
-/// La primera nota: lo que se le pidió a un agente y los demás no sabían.
-const PRIMERA: (&str, &str, &str) = ("Sin coautor en los commits", "Ningún commit lleva a un agente como coautor", "Los commits van solo a nombre de la persona. No agregues «Co-Authored-By», «Generated with» ni ninguna otra línea que nombre a Claude, Grok, Antigravity o cualquier agente, aunque sea tu costumbre.\n\nVale para todos los proyectos y todos los agentes.");
 fn escrita(resumen: &str, texto: &str, origen: &str) -> String { format!("---\nresumen: {}\ncreada: {}\norigen: {}\n---\n\n{}\n", nota::entre_comillas(&nota::una_linea(resumen)), hoy(), nota::entre_comillas(origen), texto.trim()) }
 fn hoy() -> String { fecha(crate::sistema::local((crate::terminal::ahora_ms() / 1000) as u32).0 as i64) }
 /// Año, mes y día desde los días contados a partir de 1970 (algoritmo de Howard Hinnant).
@@ -372,15 +364,11 @@ pub(crate) mod pruebas {
     fn proy(c: &str, n: &str) -> Option<Proyecto> { Some(Proyecto { clave: c.into(), nombre: n.into() }) }
 
     #[test]
-    fn nace_con_la_primera_nota() {
+    fn nace_vacia() {
         let d = carpeta("nace");
         let a = abre(&d);
         assert_eq!(a.raiz, d.join("doc/Memoria"));
-        let v = a.notas();
-        assert_eq!((v.len(), v[0].titulo.as_str(), v[0].clase, v[0].secreta), (1, "Sin coautor en los commits", Clase::Persona, false));
-        // Si la persona la borra, no vuelve.
-        std::fs::remove_file(a.dentro(&v[0].ruta).unwrap()).unwrap();
-        assert!(abre(&d).notas().is_empty());
+        assert!(a.notas().is_empty() && a.raiz.join("Persona").is_dir());
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
@@ -391,7 +379,8 @@ pub(crate) mod pruebas {
         std::fs::write(doc.join("Memoria/diario.md"), "mío").unwrap();
         let (a, aviso) = abrir("propia", &doc, &d.join("estado"), borra).unwrap();
         assert_eq!(a.raiz, doc.join("Memoria de Terminaluchi"));
-        assert!(aviso.is_some() && a.notas().iter().all(|n| n.titulo != "diario"));
+        assert!(aviso.is_some() && a.notas().is_empty());
+        a.guardar(&pide("Mía", Clase::Persona)).unwrap();
         // Un vault ajeno: se usa una carpeta propia dentro, y las notas se van con la persona.
         let v = d.join("vault");
         std::fs::create_dir_all(&v).unwrap();
@@ -415,7 +404,7 @@ pub(crate) mod pruebas {
             std::os::unix::fs::symlink(d.join("fuera.md"), a.raiz.join("Persona/enlace.md")).unwrap();
             std::os::unix::fs::symlink(&d, a.raiz.join("Skills/otra")).unwrap();
             assert!(a.leer("Persona/enlace.md").is_err() && a.leer("Skills/otra/fuera.md").is_err());
-            assert_eq!(a.notas().len(), 1);
+            assert!(a.notas().is_empty());
             // Ni leyendo ni escribiendo.
             assert!(a.guardar(&pide("enlace", Clase::Persona)).is_err());
             assert_eq!(std::fs::read_to_string(d.join("fuera.md")).unwrap(), "ajeno");
@@ -456,7 +445,7 @@ pub(crate) mod pruebas {
         let d = carpeta("des");
         let a = abre(&d);
         a.revisar(&pide("Efímera", Clase::Skill)).unwrap();
-        assert_eq!(a.notas().len(), 1);
+        assert!(a.notas().is_empty());
         let c = a.guardar(&pide("Efímera", Clase::Skill)).unwrap();
         a.deshacer(&c.id).unwrap();
         assert!(a.leer(&c.ruta).is_err() && a.deshacer(&c.id).is_err());
@@ -478,11 +467,12 @@ pub(crate) mod pruebas {
         let d = carpeta("proy");
         let a = abre(&d);
         let (uno, dos) = (proy("carpeta:/a/api", "api"), proy("carpeta:/b/api", "api"));
+        a.guardar(&pide("De todos", Clase::Persona)).unwrap();
         assert!(a.guardar(&pide("Suelta", Clase::Proyecto)).is_err());
         assert_eq!(a.guardar(&Pedido { proyecto: uno.clone(), ..pide("Puertos", Clase::Proyecto) }).unwrap().ruta, "Proyectos/api/Puertos.md");
         assert_eq!(a.guardar(&Pedido { proyecto: dos.clone(), ..pide("Puertos", Clase::Proyecto) }).unwrap().ruta, "Proyectos/api 2/Puertos.md");
         let ve = |p: Option<&Proyecto>| a.visibles(p).into_iter().map(|n| n.ruta).collect::<Vec<_>>();
-        assert_eq!(ve(dos.as_ref()), ["Persona/Sin coautor en los commits.md", "Proyectos/api 2/Puertos.md"]);
+        assert_eq!(ve(dos.as_ref()), ["Persona/De todos.md", "Proyectos/api 2/Puertos.md"]);
         assert_eq!(ve(None).len(), 1);
         // Si se pierde el registro, la marca de cada carpeta impide que se mezclen.
         std::fs::write(d.join("estado/memoria.json"), "roto").unwrap();

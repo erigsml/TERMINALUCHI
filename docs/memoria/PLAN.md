@@ -7,16 +7,17 @@ Lo que la persona le enseña a un agente lo saben todos. Son notas `.md` normale
 ```
 Documentos/Memoria/           visible y propia; se cambia en Ajustes, Chat
   Persona/                    quién es y cómo le gusta trabajar
-    Sin coautor en los commits.md
+    Textos sin tecnicismos.md
   Metodologías/               cómo se hacen las cosas
   Skills/                     los pasos de una tarea, para cualquier agente
   Proyectos/
     mi-tienda/                decisiones de un proyecto
 ```
 
+- Nace vacía: las notas las pones tú o las guarda un agente cuando se lo dices. Las de arriba son un ejemplo.
 - «Documentos» es la carpeta que diga el sistema (XDG). Si ahí ya hay una «Memoria» con cosas de otro, no se mezcla: se usa «Memoria de Terminaluchi» y se avisa.
 - Persona, Metodologías y Skills valen en todas partes; lo de Proyectos, solo en el suyo.
-- El nombre del archivo es el título, y con él se enlaza: `[[Sin coautor en los commits]]`. También valen `[[nota|otro texto]]`, `[[nota#sección]]` y `[[Proyectos/mi-tienda/nota]]`.
+- El nombre del archivo es el título, y con él se enlaza: `[[Textos sin tecnicismos]]`. También valen `[[nota|otro texto]]`, `[[nota#sección]]` y `[[Proyectos/mi-tienda/nota]]`.
 - Arriba van las propiedades, en YAML: `resumen`, `creada` y `origen`. Lo que añadas desde Obsidian se respeta al actualizar la nota.
 - Si eliges una carpeta que ya tiene cosas, como tu propio vault, la memoria usa solo una subcarpeta suya, «Memoria de Terminaluchi», y no lee lo demás.
 - Una skill es una nota con pasos. En el índice van su nombre y cuándo usarla; los pasos se leen al hacer falta. Vive solo aquí: no se escribe en las carpetas de cada agente ni se importan las que ya tengas.
