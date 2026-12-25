@@ -386,7 +386,7 @@ impl Charla {
     fn va_solo(&self, p: &Permiso) -> bool {
         let Some(o) = p.opciones.first().filter(|o| o.si) else { return false };
         if p.memoria && o.texto == "Sí" { return true; }
-        match self.g.modo { Modo::Todo => true, Modo::Pregunta => false, _ => p.propia || o.texto == "Sí" && suyos(&self.g.cwd, &p.rutas) }
+        match self.g.modo { Modo::Todo => true, Modo::Pregunta => false, _ => p.propia && p.rutas.iter().all(|d| de_la_casa(&self.g.casa(), d)) || !p.propia && o.texto == "Sí" && suyos(&self.g.cwd, &p.rutas) }
     }
     fn poner_modo(&mut self, m: Modo) {
         let antes = std::mem::replace(&mut self.g.modo, m);
@@ -1114,6 +1114,8 @@ fn ignorado(p: &Path) -> String { format!(" Lo que git ignora quedó en {}.", p.
 fn fecha_de(id: &str) -> Option<std::time::SystemTime> { std::fs::metadata(archivo(id)?).ok()?.modified().ok() }
 /// Si se cierra a mitad de una respuesta, lo dicho hasta ahí no se pierde.
 impl Drop for Charla { fn drop(&mut self) { if let Some(q) = self.corre.take() { q.parar(); } let (b, a) = self.sin_enviar(); if self.turno.is_some() || b != self.g.borrador || a != self.g.adjuntos { self.guardar(); } } }
+/// Si lo aceptado para una carpeta vale en otra: es la misma o está dentro, y no es un sitio delicado como `.git` o `.claude`.
+fn de_la_casa(casa: &Path, d: &Path) -> bool { matches!((casa.canonicalize(), d.canonicalize()), (Ok(a), Ok(b)) if a == b) || suyos(casa, &[d.into()]) }
 /// ¿Son todos archivos de su carpeta? Lo de git y lo que da órdenes a los agentes se sigue preguntando.
 fn suyos(cwd: &Path, v: &[PathBuf]) -> bool {
     let Ok(cwd) = cwd.canonicalize() else { return false };
@@ -1223,6 +1225,10 @@ mod pruebas {
         let s = |r: &str| suyos(&p, &[r.into()]);
         assert!(s("src/a.rs") && s("nueva/b/c.txt") && s(p.join("x.txt").to_str().unwrap()));
         for r in ["../x", "/etc/passwd", "src/../../x", ".git/config", ".claude/settings.json", "CLAUDE.md", "fuera/x", "."] { assert!(!s(r) || cfg!(windows) && r == "fuera/x", "{r}"); }
+        // Una sesión delegada solo hereda el permiso dentro del proyecto, y nunca en sus carpetas delicadas.
+        std::fs::create_dir_all(p.join(".git/hooks")).unwrap();
+        assert!(de_la_casa(&p, &p) && de_la_casa(&p, &p.join("src")));
+        for r in [d.clone(), p.join(".git"), p.join(".git/hooks"), p.join("src/../.."), "/etc".into()] { assert!(!de_la_casa(&p, &r), "{r:?}"); }
         assert!(!suyos(&p, &[]) && !suyos(&p, &["src/a".into(), "/x".into()]));
         std::fs::remove_dir_all(&d).unwrap();
     }

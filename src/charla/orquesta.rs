@@ -197,8 +197,7 @@ impl App {
                 h.g.motor = k.clone();
                 if let Some(m) = modelo { h.g.memos.entry(k.clone()).or_default().modelo = Some(m); }
                 // Trabaja con el mismo permiso; pero lo que se aceptó para una carpeta no vale en otra.
-                let dentro = cwd.canonicalize().ok().zip(casa.canonicalize().ok()).is_some_and(|(a, b)| a.starts_with(b));
-                h.g.modo = if modo == Modo::Cambios && !dentro { Modo::Pregunta } else { modo };
+                h.g.modo = if modo == Modo::Todo || super::de_la_casa(&casa, &cwd) { modo } else { Modo::Pregunta };
                 h.g.titulo = texto("titulo").unwrap_or_default().lines().next().unwrap_or_default().chars().take(60).collect();
                 h.g.madre = Some(madre);
                 let quiere = a["copia_aparte"] == true;
