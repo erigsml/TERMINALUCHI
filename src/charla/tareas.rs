@@ -94,7 +94,10 @@ impl Tarea {
     }
     /// Los submódulos de la copia. Git los visita al añadir o al mirar el estado, y ahí obedece a la configuración de cada uno: lo de `sin_programas` no les llega.
     fn submodulos(&self) -> Result<Vec<String>, String> {
-        let t = git(&self.dir, &["ls-files", "--stage", "-z"])?;
+        let o = orden(&self.dir, &["ls-files", "--stage", "-z"])?;
+        if !o.status.success() { return salida(o).map(|_| vec![]); }
+        // Un nombre que no se puede leer bien no se podría apartar: mejor no seguir.
+        let t = String::from_utf8(o.stdout).map_err(|_| "La tarea tiene archivos con nombres que no son texto válido (UTF-8). Cámbiales el nombre y vuelve a intentarlo.".to_string())?;
         Ok(t.split('\0').filter(|l| l.starts_with("160000 ")).filter_map(|l| l.split_once('\t')).map(|q| q.1.to_string()).collect())
     }
     /// «add -A», sin entrar en ellos.
@@ -105,14 +108,17 @@ impl Tarea {
     }
     /// Como no se mira dentro, uno que tenga archivos no se borra: podría haber trabajo.
     fn con_submodulo(&self) -> Result<(), String> {
-        match self.submodulos()?.into_iter().find(|p| std::fs::read_dir(self.dir.join(p)).is_ok_and(|mut d| d.next().is_some())) { Some(p) => Err(format!("La tarea tiene archivos en el submódulo «{p}» y no se borró nada, por si hay trabajo ahí. Revísalo: la copia está en {}", self.dir.display())), None => Ok(()) }
+        match self.submodulos()?.into_iter().find(|p| match std::fs::read_dir(self.dir.join(p)) { Ok(mut d) => d.next().is_some(), Err(e) => e.kind() != std::io::ErrorKind::NotFound }) { Some(p) => Err(format!("La tarea tiene archivos en el submódulo «{p}» y no se borró nada, por si hay trabajo ahí. Revísalo: la copia está en {}", self.dir.display())), None => Ok(()) }
     }
     /// Lo que impediría guardar bien la tarea. Se pregunta antes de tocar el índice.
     fn enredo(&self) -> Result<(), String> {
         let en = git(&self.dir, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_default();
         if en != self.rama { return Err(format!("El agente dejó la copia en «{}» y no en la rama de la tarea, «{}». Pídele que lleve su trabajo a esa rama y vuelve a intentarlo.", if en.is_empty() { "un commit suelto" } else { &en }, self.rama)); }
-        let u = git(&self.dir, &["diff", "--name-only", "--diff-filter=U"])?;
-        if !u.is_empty() { return Err(format!("La tarea tiene conflictos sin resolver en: {}", u.lines().collect::<Vec<_>>().join(", "))); }
+        // Solo el índice: «diff» entraría en los submódulos.
+        let u = git(&self.dir, &["ls-files", "--unmerged", "-z"])?;
+        let mut u: Vec<&str> = u.split('\0').filter_map(|l| l.split_once('\t')).map(|q| q.1).collect();
+        u.dedup();
+        if !u.is_empty() { return Err(format!("La tarea tiene conflictos sin resolver en: {}", u.join(", "))); }
         Ok(())
     }
     /// Otro repositorio dentro de la copia: git solo guardaría un puntero, no lo que contiene.
@@ -121,7 +127,7 @@ impl Tarea {
         match t.lines().find(|l| l.split(' ').nth(1) == Some("160000")).and_then(|l| l.split('\t').nth(1)) { Some(p) => Err(format!("Dentro de la tarea hay otro repositorio de git ({p}) y sus cambios no quedarían guardados. Muévelo o confírmalo por separado: la copia está en {}", self.dir.display())), None => Ok(()) }
     }
     fn confirmar(&self, mensaje: &str) -> Result<(), String> {
-        git_suyo(&self.dir, &["add", "-A"])?;
+        git_suyo(&self.dir, &self.todo()?.iter().map(String::as_str).collect::<Vec<_>>())?;
         self.anidado()?;
         // Las marcas de un choque nunca deben llegar a la rama de la persona.
         let o = orden(&self.dir, &["diff", "--cached", "--check", &self.desde()])?;
@@ -420,10 +426,30 @@ mod pruebas {
         std::fs::remove_file(&marca).unwrap();
         assert_eq!(t.mirar().unwrap().archivos, 1);
         assert!(t.descartar().is_err() && t.dir.join("mod [1]/f").is_file());
+        t.unir("x").unwrap();
+        assert!(!marca.exists(), "unir entró en el submódulo");
+        assert!(t.limpiar().is_err() && t.dir.join("mod [1]/f").is_file() && !marca.exists());
+        // Si no se puede mirar dentro, tampoco se borra.
+        let sub = t.dir.join("mod [1]");
+        std::fs::remove_dir_all(&sub).unwrap();
+        write(&sub, "algo").unwrap();
+        assert!(t.con_submodulo().is_err());
+        std::fs::remove_file(&sub).unwrap();
+        assert!(t.con_submodulo().is_ok());
         // Uno que aparece de nuevo, sin estar en ningún commit.
         arma(&t.dir.join("nuevo"));
         t.mirar().unwrap();
         assert!(!marca.exists());
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn un_nombre_ilegible_no_salta_la_proteccion() {
+        use std::os::unix::ffi::OsStrExt;
+        let (_z, r, c) = zona("ilegible");
+        let t = crear(&r, "x", &c).unwrap();
+        write(t.dir.join(std::ffi::OsStr::from_bytes(b"m\xff")), "1").unwrap();
+        git(&t.dir, &["add", "-A"]).unwrap();
+        assert!(t.submodulos().is_err() && t.descartar().is_err() && t.dir.is_dir());
     }
     #[test]
     fn no_pierde_un_repositorio_de_dentro() {
