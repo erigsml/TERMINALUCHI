@@ -23,6 +23,8 @@ pub struct Permiso { pub clave: Value, pub titulo: String, /** Entero: lo que no
 #[derive(Debug)]
 pub enum Evento {
     /// Ya se le puede hablar. `nueva`: no sabe nada de lo anterior.
+    /// Leyó un mensaje que se le mandó a mitad del trabajo.
+    Entro(String),
     Listo { nueva: bool, modelos: Vec<(String, String)>, modelo: Option<String> },
     Sesion(String),
     Texto(String),
@@ -74,7 +76,7 @@ impl Motor {
         let claude = clave == "claude";
         let mut c = crate::sistema::orden(&ruta.to_string_lossy());
         if claude {
-            c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", if auto { "auto" } else { "manual" }, "--disallowedTools", "AskUserQuestion"]);
+            c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--permission-mode", if auto { "auto" } else { "manual" }, "--disallowedTools", "AskUserQuestion"]);
             if let (Some(k), Some(p)) = (&llave, orquesta::para_claude()) { let (n, v) = k.variable(); c.env(n, v).arg("--mcp-config").arg(p); }
             // Con `-p` la extensión de Chrome no se conecta sola, aunque esté activada: hay que pedirla.
             if super::NAVEGADOR.load(Relaxed) { c.arg("--chrome"); }
@@ -113,7 +115,7 @@ impl Motor {
         Ok(Motor { clave: clave.into(), turno, proc: Some(p), entrada, sesion: ses, claude, paradas: Default::default(), fuera: Default::default(), _llave: llave })
     }
     /// Las fotos se preparan en otro hilo; si mientras tanto se detiene, ya no se manda.
-    pub fn decir(&self, panel: u32, t: String, fotos: Vec<PathBuf>, px: Proxy) {
+    pub fn decir(&self, panel: u32, t: String, fotos: Vec<PathBuf>, seña: Option<String>, px: Proxy) {
         let (e, ses, claude, vez, turno) = (self.entrada.clone(), self.sesion.clone(), self.claude, self.paradas.clone(), self.turno);
         let antes = vez.load(Relaxed);
         std::thread::spawn(move || {
@@ -125,7 +127,7 @@ impl Motor {
             }
             v.push(json!({"type": "text", "text": t}));
             if vez.load(Relaxed) != antes { let _ = px.send_event(Aviso::Charla(panel, turno, Box::new(Evento::Fin(None)))); return; }
-            if claude { manda(&e, &json!({"type": "user", "message": {"role": "user", "content": v}})); }
+            if claude { let mut d = json!({"type": "user", "message": {"role": "user", "content": v}}); if let Some(s) = seña { d["uuid"] = s.into(); } manda(&e, &d); }
             else { let s = ses.lock().unwrap().clone(); manda(&e, &json!({"jsonrpc": "2.0", "id": PEDIDO.fetch_add(1, Relaxed), "method": "session/prompt", "params": {"sessionId": s, "prompt": v}})); }
         });
     }
@@ -224,6 +226,7 @@ impl Oyente {
                     _ => {}
                 }
             },
+            "user" if d["isReplay"] == true => if let Some(s) = d["uuid"].as_str() { v.push(Evento::Entro(s.into())); },
             "user" => for x in d["message"]["content"].as_array().into_iter().flatten().filter(|x| x["type"] == "tool_result") {
                 v.push(Evento::Salida { id: cadena(&x["tool_use_id"]), texto: texto(&x["content"]), mal: x["is_error"] == true });
             },
@@ -389,6 +392,16 @@ mod pruebas {
     fn oyente(claude: bool) -> Oyente { Oyente { claude, cwd: "/x".into(), retoma: None, modelo: None, entrada: Default::default(), mcp: json!([]), sesion: Default::default(), dichos: HashSet::new(), mensaje: String::new(), caben: vec![] } }
     fn oir(o: &mut Oyente, v: &[Value]) -> Vec<Evento> { let mut r = vec![]; for d in v { if o.claude { o.de_claude(d, &mut r) } else { o.de_acp(d, &mut r) } } r }
     fn dice(v: &[Evento]) -> String { v.iter().filter_map(|e| if let Evento::Texto(t) = e { Some(t.as_str()) } else { None }).collect() }
+    #[test]
+    fn avisa_de_lo_que_entra_a_mitad() {
+        let mut o = oyente(true);
+        let v = oir(&mut o, &[
+            json!({"type": "user", "uuid": "a", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": "x"}]}}),
+            json!({"type": "user", "uuid": "b", "isReplay": true, "message": {"content": [{"type": "text", "text": "cambio"}]}}),
+            json!({"type": "user", "uuid": "c", "isReplay": true, "parent_tool_use_id": "t", "message": {"content": "de un subagente"}}),
+        ]);
+        assert!(matches!(&v[..], [Evento::Salida { .. }, Evento::Entro(s)] if s == "b"));
+    }
     #[test]
     fn claude_no_se_repite() {
         let mut o = oyente(true);

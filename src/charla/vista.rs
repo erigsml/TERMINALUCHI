@@ -341,6 +341,7 @@ impl App {
         let hermanas: Vec<PathBuf> = self.carpetas_de(&casa).into_iter().filter(|d| *d != casa).collect();
         let tonos: Vec<Option<u32>> = sitios.iter().map(|d| self.proyecto_de(&d.1).map(|p| p.1)).collect();
         let r = if vacia { r } else { Self::pintar_cabeza(l, g, id, r, &casa, &marca, self.paneles[&id].charla.as_ref().unwrap()) };
+        let hay_otros = super::disponibles_vistos(&self.instalados).len() > 1;
         let Some(c) = self.paneles.get_mut(&id).and_then(|p| p.charla.as_deref_mut()) else { return };
         c.hermanas = hermanas;
         g.s *= self.cfg.chat_tamano / 100.0;
@@ -548,20 +549,39 @@ impl App {
             abajo -= g.p(6.0);
         }
 
-        // ── En cola ──
-        for (i, m) in c.cola.iter().enumerate().rev() {
+        // ── En cola, y lo que ya va en camino ──
+        let tecla = if self.cfg.chat_enviar == "ctrl_intro" { "Ctrl+Intro" } else { "Intro" };
+        let va = c.yendo.len();
+        for i in (0..va + c.cola.len()).rev() {
+            let m = if i < va { &c.yendo[i].1 } else { &c.cola[i - va] };
             let hq = g.p(30.0);
             abajo -= hq + g.p(4.0);
             l.redondo(x0 + g.p(10.0), abajo, col - g.p(20.0), hq, 9.0 * s, caja, 255);
             let cy = (abajo + hq / 2) as f32;
             let (ic, cc, _) = ag(&m.motor);
             g.icono(l, ic, (x0 + g.p(25.0)) as f32, cy, 12.0, cc);
-            let x = g.txt(l, "En cola", (x0 + g.p(38.0)) as f32, cy + 4.0 * s, 11.5, t.apagado) + 8.0 * s;
+            let x = g.txt(l, if i < va { "Enviando" } else { "En cola" }, (x0 + g.p(38.0)) as f32, cy + 4.0 * s, 11.5, if i < va { t.acento } else { t.apagado }) + 8.0 * s;
             let q = g.p(22.0);
-            let xq = x0 + col - g.p(14.0) - q;
-            let dice = match (m.texto.lines().next().unwrap_or_default(), m.adj.len()) { (t, 0) => t.to_string(), ("", n) => format!("Adjuntos: {n}"), (t, n) => format!("[+{n}] {t}") };
+            let mut xq = x0 + col - g.p(14.0) - q;
+            if i < va {
+                let s2 = "lo leerá tras este paso";
+                xq = (x0 + col - g.p(20.0)) - g.ancho(s2, 11.0) as i32;
+                g.txt(l, s2, xq as f32, cy + 4.0 * s, 11.0, t.apagado);
+            } else {
+                g.boton(l, Icono::Cerrar, (xq, abajo + (hq - q) / 2, q, q), 10.0, false, Accion::Charla(id, Boton::QuitarCola(i - va)));
+                if let Some(corta) = c.fuerza(m) {
+                    // La tecla envía el primero; a los demás se les da con el ratón.
+                    let f = match (i == va, corta) { (true, false) => format!("{tecla} para enviar ya"), (true, true) => format!("{tecla} para interrumpir y enviar"), (false, false) => "Enviar ya".into(), (false, true) => "Interrumpir y enviar".into() };
+                    let w = g.ancho(&f, 11.0) as i32 + g.p(16.0);
+                    xq -= w + g.p(4.0);
+                    let z = (xq, abajo + g.p(4.0), w, hq - g.p(8.0));
+                    let en = g.zona(z, Accion::Charla(id, Boton::Forzar(i - va)));
+                    if en { l.redondo(z.0, z.1, z.2, z.3, 6.0 * s, t.activo, 255); }
+                    g.txt(l, &f, (xq + g.p(8.0)) as f32, cy + 4.0 * s, 11.0, if en { t.texto } else { t.acento });
+                }
+            }
+            let dice = match (m.sola.as_deref().unwrap_or(m.texto.lines().next().unwrap_or_default()), m.adj.len()) { (t, 0) => t.to_string(), ("", n) => format!("Adjuntos: {n}"), (t, n) => format!("[+{n}] {t}") };
             g.txt_max(l, &dice, x, cy + 4.0 * s, 12.0, xq as f32 - x - 6.0 * s, t.tenue);
-            g.boton(l, Icono::Cerrar, (xq, abajo + (hq - q) / 2, q, q), 10.0, false, Accion::Charla(id, Boton::QuitarCola(i)));
         }
 
         // ── Permiso ──
@@ -618,6 +638,7 @@ impl App {
         let base = area.1 - c.v.desliza as i32;
         let v = l.recortar(area.0, area.1, area.2, area.3);
         if c.g.cosas.is_empty() { Self::pintar_vacia(l, g, id, c, area, x0, col, &casa, &marca, (&sitios, &tonos)); }
+        let revisable = c.g.madre.is_none() && c.ocupada.is_none() && hay_otros;
         let sel = c.v.sel.map(|(a, b)| if a <= b { (a, b) } else { (b, a) });
         let bloques = std::mem::take(&mut c.v.bloques);
         for (i, b) in bloques.iter().enumerate() {
@@ -675,6 +696,19 @@ impl App {
                     let w = g.p(22.0);
                     let z = (x as i32 + g.p(6.0), cy as i32 - w / 2, w, w);
                     if recorte(z, area) == Some(z) { g.boton(l, Icono::Copiar, z, 11.0, false, Accion::Charla(id, Boton::Copiar(k))); }
+                    // Solo en la última: revisar algo ya superado no sirve.
+                    if b.a + 1 == c.g.cosas.len() && falla.is_none() && revisable && !trabaja && matches!(&c.g.cosas[k], Cosa::Dice { de, .. } if de != super::ejecutar::DE) {
+                        let f = "Que otro lo revise";
+                        let wf = g.ancho(f, 11.0) as i32 + g.p(33.0);
+                        let z = (z.0 + w + g.p(4.0), z.1, wf, w);
+                        if z.0 + wf <= x0 + col && recorte(z, area) == Some(z) {
+                            let en = g.zona(z, Accion::Charla(id, Boton::Revisar));
+                            if en { l.redondo(z.0, z.1, z.2, z.3, 6.0 * s, t.sobre, 255); }
+                            let k = if en { t.texto } else { t.apagado };
+                            g.icono(l, Icono::EscudoSi, (z.0 + g.p(12.0)) as f32, cy, 12.0, k);
+                            g.txt(l, f, (z.0 + g.p(23.0)) as f32, cy + 4.0 * s, 11.0, k);
+                        }
+                    }
                 }
             }
         }

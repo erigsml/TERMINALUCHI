@@ -93,7 +93,7 @@ pub fn es_foto(p: &Path) -> bool { p.extension().and_then(|e| e.to_str()).is_som
 pub fn nombre_motor(clave: &str) -> &'static str { AGENTES[motor::agente(clave) as usize].nombre }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Boton { Campo, Enviar, Parar, Adjuntar, Quitar(usize), QuitarCola(usize), Modelo, /** Este agente y, si se sabe, este modelo. */ Usar(String, Option<String>), Permiso(usize), Plegar(usize), Copiar(usize), Codigo(usize, usize), Enlace(String), Ver(PathBuf), Navegar(PathBuf), Abrir(String), AlFinal, /** Cambiar de proyecto. */ Proyecto, EnProyecto(PathBuf), OtraCarpeta, Donde, /** Seguir esta conversación en otra carpeta. */ Mover(PathBuf), ElegirMover, /** Quitar de la lista una sesión cerrada. */ OlvidarHija(String), Aparte(bool), Permisos, PonerModo(Modo), Pedirselo(String), Sugerencia(usize), VerTarea, Unir, Arreglar, Descartar, Callar, /** Abre el agente en una terminal, para iniciar sesión. */ Entrar(String) }
+pub enum Boton { Campo, Enviar, Parar, Adjuntar, Quitar(usize), QuitarCola(usize), /** Que lo reciba ya, sin esperar a que termine. */ Forzar(usize), /** Que otro agente compruebe la última respuesta. */ Revisar, RevisaCon(String), Modelo, /** Este agente y, si se sabe, este modelo. */ Usar(String, Option<String>), Permiso(usize), Plegar(usize), Copiar(usize), Codigo(usize, usize), Enlace(String), Ver(PathBuf), Navegar(PathBuf), Abrir(String), AlFinal, /** Cambiar de proyecto. */ Proyecto, EnProyecto(PathBuf), OtraCarpeta, Donde, /** Seguir esta conversación en otra carpeta. */ Mover(PathBuf), ElegirMover, /** Quitar de la lista una sesión cerrada. */ OlvidarHija(String), Aparte(bool), Permisos, PonerModo(Modo), Pedirselo(String), Sugerencia(usize), VerTarea, Unir, Arreglar, Descartar, Callar, /** Abre el agente en una terminal, para iniciar sesión. */ Entrar(String) }
 /// Lo que se está escribiendo tras «@» o «/»: desde dónde, qué se ofrece (nombre y detalle) y cuál está elegida.
 pub struct Sugerencias { ini: usize, pub ops: Vec<(String, String)>, pub sel: usize }
 #[derive(Debug)]
@@ -101,7 +101,7 @@ pub enum Hecho { Creada(Result<Tarea, String>), Mirada(Result<Estado, String>), 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Fase { Libre, /** Encendiendo el agente. */ Abre, Trabaja }
 pub struct Mensaje { pub texto: String, pub adj: Vec<PathBuf>, pub motor: String, /** No lo escribió la persona: lo que se ve en su lugar. */ pub sola: Option<String> }
-struct Turno { desde: u64, motor: String, /** Un comando «/»: va solo, sin contexto. */ barra: bool, /** Ya llegó algo de la respuesta. */ recibio: bool, retomada: bool, parado: bool, /** Lo que se le manda, si no es lo último que escribió la persona. */ solo: Option<String> }
+struct Turno { desde: u64, motor: String, /** Un comando «/»: va solo, sin contexto. */ barra: bool, /** Ya llegó algo de la respuesta. */ recibio: bool, retomada: bool, parado: bool, /** Se le interrumpió para darle otro mensaje. */ cede: bool, /** Lo que se le manda, si no es lo último que escribió la persona. */ solo: Option<String> }
 
 pub struct Charla {
     pub g: Guardada,
@@ -117,6 +117,8 @@ pub struct Charla {
     /// Cuándo se escribió su archivo: si cambia sin que sea esta ventana, es que otra lo tiene abierto.
     marca: Option<std::time::SystemTime>,
     pub cola: Vec<Mensaje>,
+    /// Los que ya se le mandaron a mitad del trabajo y aún no leyó, con la seña que dirá cuándo.
+    pub yendo: Vec<(String, Mensaje)>,
     pub campo: Campo,
     pub adj: Vec<PathBuf>,
     uso: Instant,
@@ -125,6 +127,8 @@ pub struct Charla {
     pub recientes: Vec<Reciente>,
     /// Lo pidió otro chat: al terminar se le cuenta.
     pub encargo: bool,
+    /// Lo que se le encargó es revisar a otro.
+    pub revisa: bool,
     /// El `!orden` que está corriendo.
     pub corre: Option<ejecutar::Corre>,
     /// Las demás carpetas de su proyecto.
@@ -176,7 +180,7 @@ impl Charla {
     fn con(g: Guardada) -> Self {
         let rama = if g.tarea.is_none() { tareas::puede(&g.cwd) } else { None };
         let recientes = if g.cosas.is_empty() { recientes(6) } else { vec![] };
-        Charla { g, motor: None, listo: false, fase: Fase::Libre, turno: None, corte: false, permiso: None, permisos: vec![], guardado: Instant::now(), marca: None, cola: vec![], campo: Campo::default(), adj: vec![], uso: Instant::now(), atras: None, recientes, encargo: false, corre: None, hermanas: vec![], aparte: false, rama, est: None, mirando: false, ocupada: None, preparando: None, choca: vec![], pega: None, seguro: None, llena: HashMap::new(), comandos: HashMap::new(), archivos: vec![], listado: None, sug: None, v: Default::default() }
+        Charla { g, motor: None, listo: false, fase: Fase::Libre, turno: None, corte: false, permiso: None, permisos: vec![], guardado: Instant::now(), marca: None, cola: vec![], yendo: vec![], campo: Campo::default(), adj: vec![], uso: Instant::now(), atras: None, recientes, encargo: false, revisa: false, corre: None, hermanas: vec![], aparte: false, rama, est: None, mirando: false, ocupada: None, preparando: None, choca: vec![], pega: None, seguro: None, llena: HashMap::new(), comandos: HashMap::new(), archivos: vec![], listado: None, sug: None, v: Default::default() }
     }
     pub fn guardar(&mut self) {
         // Una vacía no deja rastro.
@@ -190,7 +194,7 @@ impl Charla {
         self.marca = fecha_de(&self.g.id);
     }
     fn sin_enviar(&self) -> (String, Vec<PathBuf>) {
-        let m = self.preparando.iter().chain(&self.cola).filter(|m| m.sola.is_none());
+        let m = self.preparando.iter().chain(self.yendo.iter().map(|y| &y.1)).chain(&self.cola).filter(|m| m.sola.is_none());
         (m.clone().map(|m| m.texto.as_str()).chain([self.campo.t.as_str()]).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n"), m.flat_map(|m| m.adj.clone()).chain(self.adj.clone()).collect())
     }
     pub fn titulo(&self) -> String { if self.g.titulo.is_empty() { "Chat".into() } else { self.g.titulo.clone() } }
@@ -226,7 +230,7 @@ impl Charla {
         self.pega = None;
         self.seguro = None;
         if self.g.titulo.is_empty() { self.g.titulo = m.texto.lines().next().unwrap_or("Imagen").to_string(); if self.g.titulo.chars().count() > 60 { self.g.titulo = self.g.titulo.chars().take(59).chain(['…']).collect(); } if self.g.titulo.is_empty() { self.g.titulo = "Imagen".into(); } }
-        self.turno = Some(Turno { desde: ahora_ms(), motor: m.motor.clone(), barra: m.sola.is_none() && m.texto.starts_with('/') && m.adj.is_empty(), recibio: false, retomada: false, parado: false, solo: m.sola.is_some().then(|| m.texto.clone()) });
+        self.turno = Some(Turno { desde: ahora_ms(), motor: m.motor.clone(), barra: m.sola.is_none() && m.texto.starts_with('/') && m.adj.is_empty(), recibio: false, retomada: false, parado: false, cede: false, solo: m.sola.is_some().then(|| m.texto.clone()) });
         self.sumar(match m.sola { Some(n) => Cosa::Nota(n), None => Cosa::Yo { texto: m.texto, adj: m.adj, de: m.motor } });
         self.entregar(panel, px);
         self.guardar();
@@ -261,9 +265,34 @@ impl Charla {
         let mut s = if t.barra { String::new() } else { contexto(&self.g.cosas[visto..i]) };
         // Claude las recibe al arrancar; a los demás se les cuenta.
         if visto == 0 && !t.barra && t.motor != "claude" && self.g.tarea.is_none() && !self.hermanas.is_empty() { s.insert_str(0, &format!("[Este proyecto tiene más carpetas: {}]\n\n", self.hermanas.iter().map(|d| d.to_string_lossy()).collect::<Vec<_>>().join(", "))); }
-        s.push_str(texto);
-        if !adj.is_empty() { s.push_str(&format!("{}Archivos adjuntos:\n{}", if s.is_empty() { "" } else { "\n\n" }, adj.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n"))); }
-        m.decir(panel, s, adj.iter().filter(|p| es_foto(p)).cloned().collect(), px.clone());
+        s.push_str(&con_adjuntos(texto, adj));
+        m.decir(panel, s, adj.iter().filter(|p| es_foto(p)).cloned().collect(), None, px.clone());
+    }
+    /// Si un mensaje en cola se puede enviar ya, y si para eso hay que interrumpir.
+    pub fn fuerza(&self, m: &Mensaje) -> Option<bool> {
+        let t = self.turno.as_ref().filter(|t| self.fase == Fase::Trabaja && self.listo && !t.parado && !t.cede)?;
+        // Para otro agente, o un comando «/»: eso solo puede ir en su propio turno.
+        if t.motor != m.motor || t.barra || m.sola.is_none() && m.texto.starts_with('/') { return None; }
+        if t.motor == "claude" { return Some(false); }
+        // Interrumpir contestaría que no a lo que está preguntando: eso lo decide la persona.
+        self.permiso.is_none().then_some(true)
+    }
+    /// El agente lo recibe a mitad del trabajo. Claude lo lee entre un paso y el siguiente; a los otros se les interrumpe.
+    pub fn forzar(&mut self, i: usize, panel: u32, px: &Proxy) {
+        let Some(corta) = self.cola.get(i).and_then(|m| self.fuerza(m)) else { return };
+        let Some(q) = &self.motor else { return };
+        let m = self.cola.remove(i);
+        if corta {
+            self.cola.insert(0, m);
+            if let Some(t) = &mut self.turno { t.cede = true; }
+            q.parar(None);
+        } else {
+            let Ok(h) = crate::sistema::azar() else { self.cola.insert(i, m); return };
+            let s = seña(&h);
+            q.decir(panel, con_adjuntos(&m.texto, &m.adj), m.adj.iter().filter(|p| es_foto(p)).cloned().collect(), Some(s.clone()), px.clone());
+            self.yendo.push((s, m));
+        }
+        self.guardar();
     }
     fn terminar(&mut self, falla: Option<String>, panel: u32, px: &Proxy) -> Option<(Tipo, String)> {
         let t = self.turno.take()?;
@@ -273,14 +302,23 @@ impl Charla {
         self.permisos.clear();
         self.uso = Instant::now();
         let falla = if t.parado { Some("Detenido".into()) } else { falla.map(|f| if abria && ["auth", "login", "credential", "unauthorized"].iter().any(|k| f.to_lowercase().contains(k)) { format!("{} pide iniciar sesión. Ábrelo en una terminal, entra con tu cuenta y vuelve aquí ({f}).", nombre_motor(&t.motor)) } else { f }) };
+        // Interrumpido para seguir con otro mensaje: no es un fallo ni una parada.
+        let falla = if t.cede && !t.parado { None } else { falla };
         if abria { self.apagar(); }
         self.v.repasar_paginas(panel, px);
         let modelo = self.g.memos.get(&t.motor).and_then(|m| m.modelo.clone()).unwrap_or_default();
         self.sumar(Cosa::Fin { de: t.motor.clone(), modelo, ms: ahora_ms().saturating_sub(t.desde), falla: falla.clone() });
         // Lo que no llegó a leer se le contará la próxima vez.
-        if !t.barra && (t.recibio || falla.is_none()) { let n = self.g.cosas.len(); self.g.memos.entry(t.motor).or_default().visto = n; }
+        if !t.barra && (t.recibio || falla.is_none()) { let n = self.g.cosas.len(); self.g.memos.entry(t.motor.clone()).or_default().visto = n; }
+        let clave = t.motor;
         self.guardar();
         let dijo = self.g.cosas.iter().rev().find_map(|c| if let Cosa::Dice { texto, .. } = c { Some(texto.trim().lines().last().unwrap_or_default().chars().take(200).collect::<String>()) } else { None }).unwrap_or_default();
+        // Se le mandó algo que no alcanzó a leer: con eso abre otro turno él solo.
+        if !self.yendo.is_empty() && self.motor.is_some() && !t.parado {
+            if falla.is_some() { self.devolver_cola(); }
+            self.otro_turno(clave);
+            return None;
+        }
         if t.parado || falla.is_some() {
             // Lo que estaba en cola vuelve al campo: puede que ya no tenga sentido enviarlo.
             self.devolver();
@@ -290,12 +328,22 @@ impl Charla {
         if !self.cola.is_empty() { let m = self.cola.remove(0); self.decir(m, panel, px); return None; }
         Some((Tipo::Termino, dijo))
     }
-    fn devolver(&mut self) { for m in std::mem::take(&mut self.cola) { if let Some(n) = m.sola { self.sumar(Cosa::Nota(n)); continue; } if !self.campo.t.is_empty() { self.campo.insertar("\n\n"); } self.campo.insertar(&m.texto); self.adj.extend(m.adj); } }
+    fn otro_turno(&mut self, motor: String) {
+        self.turno = Some(Turno { desde: ahora_ms(), motor, barra: false, recibio: true, retomada: false, parado: false, cede: false, solo: None });
+        self.fase = Fase::Trabaja;
+    }
+    fn devolver(&mut self) {
+        let v = std::mem::take(&mut self.yendo);
+        self.cola.splice(0..0, v.into_iter().map(|y| y.1));
+        self.devolver_cola();
+    }
+    fn devolver_cola(&mut self) { for m in std::mem::take(&mut self.cola) { if let Some(n) = m.sola { self.sumar(Cosa::Nota(n)); continue; } if !self.campo.t.is_empty() { self.campo.insertar("\n\n"); } self.campo.insertar(&m.texto); self.adj.extend(m.adj); } }
     pub fn parar(&mut self, panel: u32, px: &Proxy) {
         if let Some(q) = &self.corre { q.parar(); return; }
         let Some(t) = &mut self.turno else { return };
         // Si no hizo caso a la primera, o aún se está encendiendo, se cierra.
-        if std::mem::replace(&mut t.parado, true) || self.fase == Fase::Abre { self.apagar(); self.terminar(None, panel, px); return; }
+        // Con algo a medio entregar también: así seguro que no lo lee después de haberlo parado.
+        if std::mem::replace(&mut t.parado, true) || self.fase == Fase::Abre || !self.yendo.is_empty() { self.apagar(); self.terminar(None, panel, px); return; }
         if let Some(m) = &self.motor { for p in std::mem::take(&mut self.permisos) { m.negar(&p); } m.parar(self.permiso.take().as_ref().map(|p| &p.0)); }
     }
     pub fn responder(&mut self, i: usize) {
@@ -337,7 +385,7 @@ impl Charla {
         if matches!(e, Evento::Texto(_) | Evento::Paso { .. } | Evento::Permiso(_)) { match &mut self.turno {
             Some(t) => t.recibio = true,
             // Claude sigue por su cuenta cuando acaba algo que dejó en segundo plano: también es un turno, y termina con su resultado.
-            None if clave == "claude" => { self.turno = Some(Turno { desde: ahora_ms(), motor: clave.clone(), barra: false, recibio: true, retomada: false, parado: false, solo: None }); self.fase = Fase::Trabaja; }
+            None if clave == "claude" => self.otro_turno(clave.clone()),
             None => { if let Evento::Permiso(p) = &e { self.motor.as_ref().unwrap().negar(p); } return None; }
         } }
         // Una respuesta larga se va guardando.
@@ -354,6 +402,13 @@ impl Charla {
                 if self.fase == Fase::Abre { self.mandar(panel, px); }
             }
             Evento::Sesion(s) => if self.g.memos.get(&clave).and_then(|m| m.sesion.as_ref()) != Some(&s) { self.g.memos.entry(clave).or_default().sesion = Some(s); self.guardar(); }
+            Evento::Entro(s) => if let Some(i) = self.yendo.iter().position(|y| y.0 == s) {
+                let m = self.yendo.remove(i).1;
+                if self.turno.is_none() { self.otro_turno(clave); }
+                // Queda en la conversación donde de verdad entró.
+                self.sumar(match m.sola { Some(n) => Cosa::Nota(n), None => Cosa::Yo { texto: m.texto, adj: m.adj, de: m.motor } });
+                self.guardar();
+            },
             Evento::Corte => self.corte = true,
             Evento::Texto(t) => {
                 let corte = std::mem::take(&mut self.corte);
@@ -394,6 +449,8 @@ impl Charla {
     fn olvidar(&mut self, clave: &str, panel: u32, px: &Proxy) -> bool {
         let Some(t) = self.turno.as_mut().filter(|t| t.retomada && !t.recibio && !t.parado) else { return false };
         t.retomada = false;
+        let v = std::mem::take(&mut self.yendo);
+        self.cola.splice(0..0, v.into_iter().map(|y| y.1));
         let m = self.g.memos.entry(clave.into()).or_default();
         (m.sesion, m.visto) = (None, 0);
         self.apagar();
@@ -528,6 +585,12 @@ impl Charla {
 fn disponibles_vistos(v: &[u8]) -> Vec<&'static str> { motor::CLAVES.into_iter().filter(|c| v.contains(&motor::agente(c))).collect() }
 pub fn disponibles() -> Vec<&'static str> { motor::CLAVES.into_iter().filter(|c| agentes::ruta(c).is_some()).collect() }
 
+fn con_adjuntos(t: &str, adj: &[PathBuf]) -> String {
+    if adj.is_empty() { return t.into(); }
+    format!("{t}{}Archivos adjuntos:\n{}", if t.is_empty() { "" } else { "\n\n" }, adj.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n"))
+}
+/// 32 cifras al azar con la forma que Claude espera de un identificador.
+fn seña(h: &str) -> String { format!("{}-{}-4{}-8{}-{}", &h[..8], &h[8..12], &h[13..16], &h[17..20], &h[20..32]) }
 /// Lo que un agente se perdió, contado en texto: el primer pedido y lo más reciente que quepa.
 fn contexto(v: &[Cosa]) -> String {
     let cuenta = |c: &Cosa| match c {
@@ -619,6 +682,8 @@ impl App {
             Boton::Modelo => return self.menu_modelos(id, x, y),
             Boton::Adjuntar => { std::thread::spawn(move || { let r = crate::sistema::elegir_archivos(); let _ = px.send_event(Aviso::Adjuntos(id, r, String::new())); }); return; }
             Boton::Entrar(k) => { let (a, cwd) = (motor::agente(&k), self.cwd(id)); let o = self.orden_nueva(a, &cwd); self.nueva_pestana(cwd, Some(o)); return; }
+            Boton::Revisar => return self.menu_revisar(id, x, y),
+            Boton::RevisaCon(k) => return self.revisar(id, &k),
             Boton::Donde => return self.menu_donde(id, x, y),
             Boton::Proyecto => return self.menu_proyectos(id, x, y),
             Boton::EnProyecto(d) => return self.chat_en(id, d),
@@ -640,6 +705,7 @@ impl App {
             Boton::Enviar => c.enviar(id, &px),
             Boton::Parar => c.parar(id, &px),
             Boton::Quitar(i) => if i < c.adj.len() { c.adj.remove(i); },
+            Boton::Forzar(i) => c.forzar(i, id, &px),
             Boton::QuitarCola(i) => if i < c.cola.len() { let m = c.cola.remove(i); if c.campo.t.is_empty() { c.campo.poner(m.texto); c.adj = m.adj; } },
             Boton::Usar(k, m) => {
                 c.g.motor = k.clone();
@@ -796,7 +862,11 @@ impl App {
         // Con cuál se envía se elige en Ajustes; la otra hace un salto de línea.
         let envia = if self.cfg.chat_enviar == "ctrl_intro" { ct && !sh } else { !sh && !ct };
         match (k, c.as_str()) {
-            (Key::Named(NamedKey::Enter), _) if envia && !al => { if self.orden_chat(id) { return; } if let Some(ch) = self.charla(id) { ch.enviar(id, &px); } self.repintar(); return; }
+            (Key::Named(NamedKey::Enter), _) if envia && !al => { if self.orden_chat(id) { return; }
+                // Intro otra vez, ya con el campo vacío: lo que estaba en cola va ahora. Dejarla pulsada no cuenta.
+                let repite = self.repite;
+                if let Some(ch) = self.charla(id).filter(|c| c.campo.t.trim().is_empty() && c.adj.is_empty()) { if !repite { ch.forzar(0, id, &px); } self.repintar(); return; }
+                if let Some(ch) = self.charla(id) { ch.enviar(id, &px); } self.repintar(); return; }
             (Key::Named(NamedKey::Escape), _) => if ch.v.sel.take().is_none() { ch.parar(id, &px) },
             (Key::Named(NamedKey::ArrowUp), _) if !ct && !sh && ch.recordar(true) => {}
             (Key::Named(NamedKey::ArrowDown), _) if !ct && !sh && ch.atras.is_some() && ch.recordar(false) => {}
@@ -1072,6 +1142,28 @@ fn guardar_foto(b: &[u8], ext: &str) -> std::io::Result<PathBuf> {
 mod pruebas {
     use super::*;
     fn yo(t: &str) -> Cosa { Cosa::Yo { texto: t.into(), adj: vec![], de: "claude".into() } }
+    #[test]
+    fn que_se_puede_forzar() {
+        let mut c = Charla::con(Guardada::default());
+        let m = |t: &str, k: &str| Mensaje { texto: t.into(), adj: vec![], motor: k.into(), sola: None };
+        assert_eq!(c.fuerza(&m("a", "claude")), None);
+        c.otro_turno("claude".into());
+        c.listo = true;
+        assert_eq!((c.fuerza(&m("a", "claude")), c.fuerza(&m("a", "grok")), c.fuerza(&m("/compact", "claude"))), (Some(false), None, None));
+        // Lo que ya va en camino no se pierde al cerrar, y si se para vuelve al campo, antes que lo demás.
+        c.yendo.push(("s".into(), m("uno", "claude")));
+        c.cola.push(m("dos", "claude"));
+        assert_eq!(c.sin_enviar().0, "uno\n\ndos");
+        c.devolver();
+        assert!(c.campo.t == "uno\n\ndos" && c.yendo.is_empty() && c.cola.is_empty());
+        // A los demás hay que interrumpirlos, una sola vez.
+        c.otro_turno("grok".into());
+        assert_eq!(c.fuerza(&m("a", "grok")), Some(true));
+        c.turno.as_mut().unwrap().cede = true;
+        assert_eq!(c.fuerza(&m("a", "grok")), None);
+        c.campo.vaciar();
+        assert_eq!(seña("0123456789abcdef0123456789abcdef"), "01234567-89ab-4def-8123-456789abcdef");
+    }
     #[test]
     fn cd() {
         let d = std::env::temp_dir().join(format!("tlu-cd-{}", std::process::id()));

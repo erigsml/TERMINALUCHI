@@ -9,6 +9,9 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - **Chat**: una conversación en la que eliges el agente de cada mensaje (Claude Code, Grok o Antigravity), con las suscripciones que ya tienes abiertas en tu equipo. Al cambiar de agente, el nuevo recibe lo hablado. La primera vez, una bienvenida te muestra lo que puedes hacer y por dónde empezar; se vuelve a ver desde Ajustes, Acerca de.
 - El chat dice siempre en qué proyecto, carpeta y rama estás. Toca el nombre para cambiar. El agente conoce todas las carpetas del proyecto.
 - Escribe `!` y un comando para ejecutarlo ahí mismo, en la carpeta del chat. El agente ve la salida con tu siguiente mensaje.
+- **Que otro lo revise**: bajo la última respuesta, elige otro agente para que la compruebe sin cambiar nada. Lo que encuentre vuelve al chat. Nunca se lanza solo.
+- Un mensaje en cola se puede enviar ya: pulsa Intro otra vez. Claude lo lee a mitad del trabajo, sin pararse; a Grok y Antigravity se les interrumpe y siguen con él. Un agente también puede hacerlo con las sesiones que abrió.
+- Si un agente detiene una sesión suya, lo que tenías ahí en cola vuelve al campo en vez de perderse.
 - Cambia de carpeta sin salir del chat: toca la carpeta, debajo del campo, o escribe `!cd carpeta`. La conversación sigue.
 - Las sesiones que levanta un agente se quedan en la barra al cerrarlas, con cómo terminaron. Un clic las vuelve a abrir.
 - Proyecto nuevo desde cero: con solo ponerle nombre se crea su carpeta, y lo que nazca dentro ya es del proyecto.

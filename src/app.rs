@@ -288,6 +288,8 @@ pub struct App {
     /// Copiar y arrastrar archivos a otros programas; `None` si el escritorio no lo permite.
     pub tonos: crate::dibujo::Rueda,
     pub elige: crate::charla::modelos::Elige,
+    /// La tecla llega repetida, por tenerla pulsada.
+    pub repite: bool,
     pub bienvenida: Option<crate::bienvenida::Bienvenida>,
     pub llevar: Option<crate::sistema::Llevar>,
     /// Lo que salió del árbol arrastrado: si vuelve a caer ahí, no se hace nada.
@@ -329,7 +331,7 @@ impl App {
             proxy, gustos: crate::charla::Gustos::leer(), consumo: crate::charla::consumo::Consumo::leer(), win: None, g: None, pestanas: vec![], activa: 0, paneles: HashMap::new(), sig: 1, reserva: None, pedir_reserva: None,
             mods: ModifiersState::empty(), raton: (-1.0, -1.0), sobre: usize::MAX, arrastre: Arrastre::Nada, clics: (inicio, (0.0, 0.0), 0), movio: false,
             menu: None, barra: true, modo_archivos: false, historial: false, buscador: String::new(), campo: Campo::Ninguno, paleta: None, grupos: vec![], espacios: vec![], renombra: None, toque: (inicio, 0), desliza: 0.0,
-            arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], elige: Default::default(), bienvenida: None, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
+            arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], elige: Default::default(), bienvenida: None, repite: false, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
             busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
@@ -2388,7 +2390,9 @@ impl ApplicationHandler<Aviso> for App {
             WindowEvent::KeyboardInput { .. } if std::env::var_os("TLU_GUION").is_some() => {}
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => {
                 let (k, b, t) = (event.logical_key.clone(), event.key_without_modifiers(), event.text.clone());
+                self.repite = event.repeat;
                 self.tecla(&k, &b, t.as_deref(), el);
+                self.repite = false;
             }
             WindowEvent::CursorMoved { position: p, .. } => self.mover(p.x as f32, p.y as f32),
             WindowEvent::CursorLeft { .. } => { if self.arrastre == Arrastre::Nada { self.raton = (-1.0, -1.0); self.sobre = usize::MAX; self.repintar(); } }
