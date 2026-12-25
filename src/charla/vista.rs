@@ -577,34 +577,32 @@ impl App {
         let va = c.yendo.len();
         for i in (0..va + c.cola.len()).rev() {
             let m = if i < va { &c.yendo[i].1 } else { &c.cola[i - va] };
-            let hq = g.p(30.0);
-            abajo -= hq + g.p(4.0);
-            l.redondo(x0 + g.p(10.0), abajo, col - g.p(20.0), hq, 9.0 * s, caja, 255);
-            let cy = (abajo + hq / 2) as f32;
-            let (ic, cc, _) = ag(&m.motor);
-            g.icono(l, ic, (x0 + g.p(25.0)) as f32, cy, 12.0, cc);
-            let x = g.txt(l, if i < va { "Enviando" } else { "En cola" }, (x0 + g.p(38.0)) as f32, cy + 4.0 * s, 11.5, if i < va { t.acento } else { t.apagado }) + 8.0 * s;
-            let q = g.p(22.0);
-            let mut xq = x0 + col - g.p(14.0) - q;
+            // Sin tarjeta: el texto suelto y, a la derecha, qué se puede hacer y con qué tecla.
+            let hq = g.p(24.0);
+            abajo -= hq;
+            let cy = (abajo + hq / 2) as f32 + 4.2 * s;
+            let mut xq = x0 + col - g.p(14.0);
             if i < va {
-                let s2 = "lo leerá tras este paso";
-                xq = (x0 + col - g.p(20.0)) - g.ancho(s2, 11.0) as i32;
-                g.txt(l, s2, xq as f32, cy + 4.0 * s, 11.0, t.apagado);
+                let e = "Enviando";
+                xq -= g.ancho(e, 11.5) as i32;
+                g.txt(l, e, xq as f32, cy, 11.5, t.apagado);
             } else {
-                g.boton(l, Icono::Cerrar, (xq, abajo + (hq - q) / 2, q, q), 10.0, false, Accion::Charla(id, Boton::QuitarCola(i - va)));
+                let q = g.p(20.0);
+                xq -= q;
+                g.boton(l, Icono::Cerrar, (xq, abajo + (hq - q) / 2, q, q), 9.0, false, Accion::Charla(id, Boton::QuitarCola(i - va)));
                 if let Some(corta) = c.fuerza(m) {
                     // La tecla envía el primero; a los demás se les da con el ratón.
-                    let f = match (i == va, corta) { (true, false) => format!("{tecla} para enviar ya"), (true, true) => format!("{tecla} para interrumpir y enviar"), (false, false) => "Enviar ya".into(), (false, true) => "Interrumpir y enviar".into() };
-                    let w = g.ancho(&f, 11.0) as i32 + g.p(16.0);
-                    xq -= w + g.p(4.0);
-                    let z = (xq, abajo + g.p(4.0), w, hq - g.p(8.0));
-                    let en = g.zona(z, Accion::Charla(id, Boton::Forzar(i - va)));
-                    if en { l.redondo(z.0, z.1, z.2, z.3, 6.0 * s, t.activo, 255); }
-                    g.txt(l, &f, (xq + g.p(8.0)) as f32, cy + 4.0 * s, 11.0, if en { t.texto } else { t.acento });
+                    let (que, con) = (if corta { "interrumpir y enviar" } else { "enviar" }, if i == va { tecla } else { "" });
+                    let (w, wt) = (g.ancho(que, 11.5) as i32, if con.is_empty() { 0 } else { g.ancho(con, 11.5) as i32 + g.p(7.0) });
+                    xq -= w + wt + g.p(8.0);
+                    let en = g.zona((xq - g.p(4.0), abajo, w + wt + g.p(8.0), hq), Accion::Charla(id, Boton::Forzar(i - va)));
+                    g.txt(l, que, xq as f32, cy, 11.5, if en { t.texto } else { t.tenue });
+                    g.txt(l, con, (xq + w + g.p(7.0)) as f32, cy, 11.5, t.apagado);
                 }
             }
             let dice = match (m.sola.as_deref().unwrap_or(m.texto.lines().next().unwrap_or_default()), m.adj.len()) { (t, 0) => t.to_string(), ("", n) => format!("Adjuntos: {n}"), (t, n) => format!("[+{n}] {t}") };
-            g.txt_max(l, &dice, x, cy + 4.0 * s, 12.0, xq as f32 - x - 6.0 * s, t.tenue);
+            let x = (x0 + g.p(14.0)) as f32;
+            g.txt_max(l, &dice, x, cy, 12.5, xq as f32 - x - 12.0 * s, t.tenue);
         }
 
         // ── Permiso ──
