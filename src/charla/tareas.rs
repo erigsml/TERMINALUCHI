@@ -15,7 +15,7 @@ impl From<String> for Fallo { fn from(s: String) -> Self { Fallo::Otro(s) } }
 fn preparar(dir: &Path, args: &[&str], suya: bool) -> Result<std::process::Command, String> {
     if crate::visor::repo_de_red(dir) { return Err("Este repositorio apunta a otro equipo de la red".into()); }
     let mut c = crate::sistema::orden("git");
-    c.arg("-C").arg(dir).args(["-c", "core.quotepath=false", "-c", "core.fsmonitor=false"]).args(args)
+    c.arg("-C").arg(dir).args(["-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-c", "gc.auto=0", "-c", "maintenance.auto=false"]).args(args)
         .env("GIT_TERMINAL_PROMPT", "0").env("GIT_EDITOR", "true").env("LC_ALL", "C.UTF-8")
         .env("GIT_NO_LAZY_FETCH", "1").env("GIT_ALLOW_PROTOCOL", "ninguno")
         .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE")
@@ -87,10 +87,25 @@ impl Tarea {
             let o = preparar(&self.dir, a, false)?.env("GIT_INDEX_FILE", &mio).output().map_err(|e| e.to_string())?;
             if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).into_owned()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
         };
-        let r = con(&["add", "-A"]).and_then(|_| con(&["diff", "--cached", "--numstat", &self.desde()]));
+        let r = self.todo().and_then(|v| con(&v.iter().map(String::as_str).collect::<Vec<_>>())).and_then(|_| con(&["diff", "--cached", "--numstat", &self.desde()]));
         let _ = std::fs::remove_file(&mio);
         let _ = std::fs::remove_file(mio.with_extension("lock"));
         Ok(r?.lines().fold(Estado::default(), |e, l| { let mut c = l.split('\t'); let mut n = || c.next().and_then(|x| x.parse().ok()).unwrap_or(0); Estado { archivos: e.archivos + 1, mas: e.mas + n(), menos: e.menos + n() } }))
+    }
+    /// Los submódulos de la copia. Git los visita al añadir o al mirar el estado, y ahí obedece a la configuración de cada uno: lo de `sin_programas` no les llega.
+    fn submodulos(&self) -> Result<Vec<String>, String> {
+        let t = git(&self.dir, &["ls-files", "--stage", "-z"])?;
+        Ok(t.split('\0').filter(|l| l.starts_with("160000 ")).filter_map(|l| l.split_once('\t')).map(|q| q.1.to_string()).collect())
+    }
+    /// «add -A», sin entrar en ellos.
+    fn todo(&self) -> Result<Vec<String>, String> {
+        let mut v: Vec<String> = ["add", "-A", "--", "."].map(String::from).into();
+        v.extend(self.submodulos()?.iter().map(|p| format!(":(exclude,top,literal){p}")));
+        Ok(v)
+    }
+    /// Como no se mira dentro, uno que tenga archivos no se borra: podría haber trabajo.
+    fn con_submodulo(&self) -> Result<(), String> {
+        match self.submodulos()?.into_iter().find(|p| std::fs::read_dir(self.dir.join(p)).is_ok_and(|mut d| d.next().is_some())) { Some(p) => Err(format!("La tarea tiene archivos en el submódulo «{p}» y no se borró nada, por si hay trabajo ahí. Revísalo: la copia está en {}", self.dir.display())), None => Ok(()) }
     }
     /// Lo que impediría guardar bien la tarea. Se pregunta antes de tocar el índice.
     fn enredo(&self) -> Result<(), String> {
@@ -164,7 +179,8 @@ impl Tarea {
         let _uno = turno();
         self.enredo()?;
         self.dentro()?;
-        if !git(&self.dir, &["status", "--porcelain"])?.is_empty() { return Err("cambió algo después de unirla".into()); }
+        self.con_submodulo()?;
+        if !git(&self.dir, &["status", "--porcelain", "--ignore-submodules=dirty"])?.is_empty() { return Err("cambió algo después de unirla".into()); }
         let a = self.apartar()?;
         // Con submódulos git pide forzarlo; ya se comprobó que no queda nada sin guardar.
         git(&self.repo, &["worktree", "remove", "--force", &self.dir.to_string_lossy()])?;
@@ -180,7 +196,8 @@ impl Tarea {
         let (mut h, mut a) = (rama.clone().unwrap_or_default(), None);
         let guarda = |n: &str, h: &str| git(&self.repo, &["update-ref", &format!("refs/terminaluchi/descartadas/{}{n}", self.rama.trim_start_matches("tarea/")), h]);
         if self.dir.is_dir() {
-            git(&self.dir, &["add", "-A"])?;
+            self.con_submodulo()?;
+            git(&self.dir, &self.todo()?.iter().map(String::as_str).collect::<Vec<_>>())?;
             self.anidado()?;
             if !orden(&self.dir, &["diff", "--cached", "--quiet"])?.status.success() { git(&self.dir, &["-c", "user.name=Terminaluchi", "-c", "user.email=tarea@localhost", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", "Tarea descartada"])?; }
             h = git(&self.dir, &["rev-parse", "HEAD"])?;
@@ -367,6 +384,46 @@ mod pruebas {
         nada("status");
         assert!(!t.descartar().unwrap().0.is_empty() && !t.dir.exists());
         nada("descartar");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn no_entra_en_los_submodulos_ni_los_borra() {
+        use std::os::unix::fs::PermissionsExt;
+        let (z, r, c) = zona("submodulo");
+        let (marca, guion) = (z.0.join("marca"), z.0.join("m.sh"));
+        write(&guion, format!("#!/bin/sh\ntouch '{}'\n", marca.display())).unwrap();
+        std::fs::set_permissions(&guion, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let arma = |d: &Path| {
+            std::fs::create_dir_all(d).unwrap();
+            for a in [&["init", "-q"][..], &["config", "user.name", "x"], &["config", "user.email", "x@x"], &["config", "commit.gpgsign", "false"]] { git(d, a).unwrap(); }
+            write(d.join("f"), "1").unwrap();
+            git(d, &["add", "-A"]).unwrap();
+            git(d, &["commit", "-qm", "1"]).unwrap();
+            git(d, &["config", "core.fsmonitor", &guion.to_string_lossy()]).unwrap();
+            write(d.join("f"), "2").unwrap();
+        };
+        arma(&r.join("mod [1]"));
+        git(&r, &["add", "-A"]).unwrap();
+        git(&r, &["commit", "-qm", "2"]).unwrap();
+        // Sin llenar no estorba.
+        let t = crear(&r, "x", &c).unwrap();
+        assert_eq!(t.submodulos().unwrap(), ["mod [1]"]);
+        write(t.dir.join("a.txt"), "tres\n").unwrap();
+        assert_eq!(t.mirar().unwrap().archivos, 1);
+        t.descartar().unwrap();
+        // Con archivos dentro, git a secas ejecuta su programa; la app no, y tampoco los borra.
+        let t = crear(&r, "x", &c).unwrap();
+        arma(&t.dir.join("mod [1]"));
+        write(t.dir.join("a.txt"), "tres\n").unwrap();
+        let _ = std::process::Command::new("git").arg("-C").arg(&t.dir).args(["status"]).output();
+        assert!(marca.exists(), "la prueba no prueba nada");
+        std::fs::remove_file(&marca).unwrap();
+        assert_eq!(t.mirar().unwrap().archivos, 1);
+        assert!(t.descartar().is_err() && t.dir.join("mod [1]/f").is_file());
+        // Uno que aparece de nuevo, sin estar en ningún commit.
+        arma(&t.dir.join("nuevo"));
+        t.mirar().unwrap();
+        assert!(!marca.exists());
     }
     #[test]
     fn no_pierde_un_repositorio_de_dentro() {
