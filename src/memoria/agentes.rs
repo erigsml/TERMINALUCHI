@@ -126,11 +126,16 @@ fn dijo(v: &[Cosa], cita: &str) -> bool {
     let esta = |t: Vec<String>| t.windows(c.len()).any(|w| w == c);
     if c.len() < 3 { suyos.next().is_some_and(esta) } else { suyos.any(esta) }
 }
-/// Los renglones que se perderían al actualizar una nota.
+/// Los renglones que se pierden o cambian de sitio al actualizar una nota. Ante la duda, enseña de más.
 fn se_quita(antes: &str, q: &Pedido) -> String {
     let n = super::Nota::de("x.md", antes, 0);
-    let queda: std::collections::HashSet<&str> = q.texto.lines().chain([q.resumen.as_str()]).map(str::trim).collect();
-    [n.resumen.as_str()].into_iter().chain(n.cuerpo.lines()).map(str::trim).filter(|l| !l.is_empty() && !queda.contains(l)).collect::<Vec<_>>().join("\n")
+    let mut sitios: std::collections::HashMap<&str, Vec<usize>> = Default::default();
+    for (i, l) in q.texto.trim().lines().enumerate() { sitios.entry(l.trim_end()).or_default().push(i); }
+    let mut desde = 0;
+    let resumen = Some(n.resumen.as_str()).filter(|r| *r != super::nota::una_linea(&q.resumen));
+    // En orden: cada renglón de antes tiene que seguir después del anterior.
+    let resto = n.cuerpo.trim().lines().map(str::trim_end).filter(|l| !l.is_empty() && match sitios.get(l).and_then(|v| v.get(v.partition_point(|i| *i < desde))) { Some(i) => { desde = i + 1; false } None => true });
+    resumen.into_iter().chain(resto).collect::<Vec<_>>().join("\n")
 }
 impl App {
     /// La persona aceptó o no una nota propuesta.
@@ -263,6 +268,10 @@ mod pruebas {
         // Lo que perdería una nota al cambiarla, y sin letras escondidas.
         let q = |t: &str| Pedido { resumen: "Nunca".into(), texto: t.into(), ..Default::default() };
         assert_eq!(se_quita("---\nresumen: \"r\"\n---\n\nuno\ndos\n", &q("dos\ntres")), "r\nuno");
+        // Repetidos, sangría, orden y un renglón que solo queda en el resumen.
+        let v = |a: &str, d: &str| se_quita(&format!("---\nresumen: Nunca\n---\n\n{a}\n"), &q(d));
+        assert_eq!((v("a\na\nb", "a\nb"), v("- a\n  - b", "- a\n- b"), v("a\nb", "b\na"), v("Nunca\nb", "b"), v("a\n\nb", "a\nx\nb")), ("a".into(), "  - b".into(), "b".into(), "Nunca".into(), String::new()));
+        assert_eq!(crate::pedidos::limpio("a\u{34f}\u{2800}\u{e001}\u{1d173}\u{f0000}ñ✅"), "añ✅");
         assert_eq!(crate::pedidos::limpio("a\u{202e}b\u{200b}c\u{e0041}\u{7}\n\tñ"), "abc\n\tñ");
     }
     #[test]

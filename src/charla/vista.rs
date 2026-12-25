@@ -252,7 +252,7 @@ impl Vista {
                     if let Some(q) = propuesta {
                         // También los caracteres que podrían disfrazar algo.
                         let ver = |t: &str| t.lines().map(claro).collect::<Vec<_>>().join("\n");
-                        for (t, tono) in [(claro(&destino(ruta, q)), Tono::Apagado), (ver(&format!("{}\n\n{}", q.resumen, q.texto)), Tono::Tenue), (if quita.is_empty() { String::new() } else { format!("Se quita de la nota:\n{}", ver(quita)) }, Tono::Rojo)] {
+                        for (t, tono) in [(claro(&destino(ruta, q)), Tono::Apagado), (ver(&format!("{}\n\n{}", q.resumen, q.texto)), Tono::Tenue), (if quita.is_empty() { String::new() } else { format!("Se quita o cambia de sitio:\n{}", ver(quita)) }, Tono::Rojo)] {
                             if t.is_empty() { continue; }
                             let d = plano(&t, (ancho - p(52.0)) as f32, Estilo::de(UI, 12.5, tono), p(19.0), s, &mut metro(f));
                             let y = h.h + p(6.0);
