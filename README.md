@@ -13,6 +13,30 @@ Tienes a Claude Code en una pestaña, a Codex en otra y a Gemini en una que ya n
 
 Es una terminal nativa hecha en Rust, para Linux y, en pruebas, para Windows. Reconoce **Claude Code, Codex, Gemini, Copilot, Cursor, Antigravity, Grok y opencode**.
 
+## Una conversación, varios agentes
+
+> **En pruebas.** El chat y la memoria son nuevos y pueden fallar. La terminal funciona igual sin ellos.
+
+<p align="center">
+  <img src="docs/readme/chat.png" alt="Pregúntale a uno, que otro lo revise. Un chat donde Claude Code agrega cupones, Grok encuentra un caso sin cubrir y Antigravity lo corrige">
+</p>
+
+Elige quién responde cada mensaje: **Claude Code, Grok o Antigravity**, con las suscripciones que ya tienes. El nuevo recibe lo hablado y sigue donde quedó el otro.
+
+- **Que otro lo revise:** un segundo agente comprueba la respuesta sin cambiar nada.
+- **Una copia aparte:** el agente trabaja en su propia rama. Si te gusta, la unes; si no, la descartas.
+- **Delega:** pídele que abra otras sesiones y te traiga el resultado.
+
+## Enséñaselo una vez
+
+<p align="center">
+  <img src="docs/readme/grafo.png" alt="Una memoria para todos tus agentes. El grafo de notas enlazadas: cómo trabajas, tus metodologías y tus proyectos">
+</p>
+
+Lo que le enseñas a un agente **lo saben todos**: cómo trabajas, qué te gusta y qué se decidió en cada proyecto. Antes de guardar algo, te muestra la nota y tú decides.
+
+Son archivos `.md` en tu carpeta de documentos. Puedes editarlos, ver cómo se conectan en el grafo o abrirlos con Obsidian. Por ahora, la memoria solo llega a los agentes del chat, no a los que abres en una terminal.
+
 ## Tus claves no van en el chat
 
 <p align="center">
@@ -57,7 +81,7 @@ También trae paneles divididos, proyectos de varias carpetas, visor y editor de
   <img src="docs/readme/memoria.png" alt="Memoria en uso, RAM más swap: Terminaluchi entre 17 y 33 MB, Warp 339 MB">
 </p>
 
-No lleva un navegador adentro, repinta solo lo que cambia y no dibuja las pestañas que no ves.
+No lleva un navegador adentro, repinta solo lo que cambia y no dibuja las pestañas que no ves. El chat no enciende ningún agente hasta que le escribes.
 
 <details>
 <summary><b>Cómo se midió, y cuándo te conviene Warp</b></summary>
@@ -130,6 +154,7 @@ También está en [Microsoft Store](https://apps.microsoft.com/detail/9PBQ6D9SZJ
 | Buscar en tu historial | <kbd>↑</kbd> |
 | Abrir la paleta de comandos | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>P</kbd> |
 | Empezar con Claude Code | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>N</kbd> |
+| Abrir tu memoria | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>M</kbd> |
 | Abrir el Baúl | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>A</kbd> |
 | Dividir a la derecha | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>D</kbd> |
 | Recuperar una pestaña cerrada | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>Z</kbd> |
