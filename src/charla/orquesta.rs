@@ -18,30 +18,31 @@ static PUERTO: OnceLock<Option<u16>> = OnceLock::new();
 /// Cada agente encendido tiene su llave, que dice de qué chat es. Vale mientras siga encendido.
 static LLAVES: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
 
-/// Lo que necesita un agente para pedir sesiones. Se empieza a escuchar con el primero.
-pub struct Llave(String);
+/// Lo que necesita un agente para pedir sesiones y usar la memoria. Se empieza a escuchar con el primero.
+/// Lo segundo dice cuáles de las dos: `todo`, `memoria` o `sesiones`.
+pub struct Llave(String, &'static str);
 impl Llave {
-    pub fn nueva(panel: u32, px: &Proxy) -> Option<Llave> {
+    pub fn nueva(panel: u32, que: &'static str, px: &Proxy) -> Option<Llave> {
         (*PUERTO.get_or_init(|| escuchar(px.clone())))?;
         let k = crate::sistema::azar().ok()?;
         LLAVES.lock().unwrap().insert(k.clone(), panel);
-        Some(Llave(k))
+        Some(Llave(k, que))
     }
     fn valor(&self) -> String { format!("{}:{}", PUERTO.get().copied().flatten().unwrap_or(0), self.0) }
     pub fn variable(&self) -> (&'static str, String) { (VARIABLE, self.valor()) }
     /// Para los que hablan ACP.
-    pub fn acp(&self) -> Value { json!([{"name": NOMBRE, "command": programa(), "args": ["chat-mcp"], "env": [{"name": VARIABLE, "value": self.valor()}]}]) }
+    pub fn acp(&self) -> Value { json!([{"name": NOMBRE, "command": programa(), "args": ["chat-mcp", self.1], "env": [{"name": VARIABLE, "value": self.valor()}]}]) }
 }
 impl Drop for Llave { fn drop(&mut self) { LLAVES.lock().unwrap().remove(&self.0); } }
 /// Para Claude, un archivo: la llave no va en él ni en los argumentos, que cualquiera puede leer.
-pub fn para_claude() -> Option<PathBuf> {
-    let p = config::dir_datos().join("mcp-chat.json");
-    let b = serde_json::to_vec(&json!({"mcpServers": {NOMBRE: {"command": programa(), "args": ["chat-mcp"], "env": {VARIABLE: format!("${{{VARIABLE}}}")}}}})).ok()?;
+pub fn para_claude(k: &Llave) -> Option<PathBuf> {
+    let p = config::dir_datos().join(format!("mcp-chat-{}.json", k.1));
+    let b = serde_json::to_vec(&json!({"mcpServers": {NOMBRE: {"command": programa(), "args": ["chat-mcp", k.1], "env": {VARIABLE: format!("${{{VARIABLE}}}")}}}})).ok()?;
     if std::fs::read(&p).ok().as_ref() != Some(&b) { std::fs::write(&p, b).ok()?; }
     Some(p)
 }
 /// Linux añade « (deleted)» si la app se actualizó mientras estaba abierta.
-fn programa() -> String { let p = std::env::current_exe().unwrap_or_default().to_string_lossy().into_owned(); p.strip_suffix(" (deleted)").map(String::from).unwrap_or(p) }
+pub fn programa() -> String { let p = std::env::current_exe().unwrap_or_default().to_string_lossy().into_owned(); p.strip_suffix(" (deleted)").map(String::from).unwrap_or(p) }
 
 fn escuchar(px: Proxy) -> Option<u16> {
     let l = TcpListener::bind(("127.0.0.1", 0)).ok()?;
@@ -69,10 +70,10 @@ fn atender(mut s: TcpStream, px: Proxy) {
 
 // ── El servidor MCP que abre cada agente ─────────────────────────────────────────
 const GUIA: &str = "Terminaluchi puede abrir otras sesiones de agentes (Claude Code, Grok, Antigravity) que la persona ve en su barra lateral. Cuando pida levantar, lanzar o delegar algo en otra sesión, otro agente u otro modelo, usa `delegar` en vez de ejecutar `claude`, `grok` o `agy` en la terminal. Al terminar, su resultado te llega solo en un mensaje: no lo esperes consultando `estado` en bucle.\n\nEl chat enseña imágenes y páginas HTML del equipo dentro del mensaje: escribe `![descripción](/ruta/absoluta)` sola en su renglón, con un .png, .jpg, .webp o .html. Cuando crees una imagen, o te pidan un mockup o una página, enséñala así en vez de dar solo la ruta. El HTML se dibuja a 1280×800 y sin internet: deja el CSS, el JS y las imágenes en el archivo o en su carpeta. Al tocarlo se abre en el navegador.";
-fn herramientas() -> Value {
+fn herramientas(que: &str) -> Value {
     let id = json!({"type": "string", "description": "El id que devolvió `delegar`"});
     let h = |n: &str, d: &str, p: Value, pide: Value, lee: bool| json!({"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": pide}, "annotations": {"readOnlyHint": lee}, "_meta": {"anthropic/alwaysLoad": true}});
-    json!([
+    let sesiones = json!([
         h("delegar", "Abre otra sesión de agente que trabaja en paralelo y la persona ve en su barra. No sabe nada de esta conversación: explica la tarea entera. Vuelve enseguida con un id; el resultado llega solo al terminar.", json!({
             "tarea": {"type": "string", "description": "Lo que tiene que hacer, con todo el contexto que necesite. Sin claves ni secretos"},
             "motor": {"type": "string", "enum": motor::CLAVES, "description": "claude (Claude Code), grok o agy (Antigravity). Si falta, el mismo de esta sesión"},
@@ -85,9 +86,13 @@ fn herramientas() -> Value {
         h("estado", "Cómo va una sesión delegada y su última respuesta. Sin id, todas.", json!({"id": id}), json!([]), true),
         h("mensaje", "Le escribe otra cosa a una sesión delegada. Si está ocupada, queda en cola hasta que termine; con ya, lo recibe a mitad del trabajo.", json!({"id": id, "texto": {"type": "string"}, "ya": {"type": "boolean", "description": "No esperar a que termine: para corregirle el rumbo. A Claude le llega entre un paso y el siguiente; a los demás se les interrumpe y siguen con esto"}}), json!(["id", "texto"]), false),
         h("detener", "Detiene lo que hace una sesión delegada.", json!({"id": id}), json!(["id"]), false)
-    ])
+    ]);
+    let mut v = if que == "memoria" { vec![] } else { sesiones.as_array().cloned().unwrap_or_default() };
+    if que != "sesiones" { v.extend(crate::memoria::agentes::herramientas(que == "memoria").into_iter().map(|(n, d, p, pide, lee)| h(n, d, p, pide, lee))); }
+    v.into()
 }
-fn llamar(nombre: &str, args: &Value) -> Result<String, String> {
+fn guia(que: &str) -> String { let m = crate::memoria::agentes::GUIA; match que { "memoria" => m.into(), "sesiones" => GUIA.into(), _ => format!("{GUIA}\n\n{m}") } }
+pub fn llamar(nombre: &str, args: &Value) -> Result<String, String> {
     let mal = || "No hay una ventana de Terminaluchi Chat para esta sesión".to_string();
     let v = std::env::var(VARIABLE).map_err(|_| mal())?;
     let (p, k) = v.split_once(':').ok_or_else(mal)?;
@@ -99,12 +104,12 @@ fn llamar(nombre: &str, args: &Value) -> Result<String, String> {
     let r: Value = serde_json::from_str(&b).map_err(|_| mal())?;
     match r["texto"].as_str() { Some(t) => Ok(t.into()), None => Err(r["error"].as_str().unwrap_or("Falló").into()) }
 }
-fn contestar(d: &Value, llama: impl Fn(&str, &Value) -> Result<String, String>) -> Option<Value> {
+fn contestar(d: &Value, que: &str, llama: impl Fn(&str, &Value) -> Result<String, String>) -> Option<Value> {
     let id = d.get("id").filter(|i| !i.is_null())?;
     let r = match d["method"].as_str()? {
-        "initialize" => json!({"protocolVersion": d["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": NOMBRE, "version": env!("CARGO_PKG_VERSION")}, "instructions": GUIA}),
+        "initialize" => json!({"protocolVersion": d["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": NOMBRE, "version": env!("CARGO_PKG_VERSION")}, "instructions": guia(que)}),
         "ping" => json!({}),
-        "tools/list" => json!({"tools": herramientas()}),
+        "tools/list" => json!({"tools": herramientas(que)}),
         "tools/call" => { let (t, mal) = match llama(d["params"]["name"].as_str().unwrap_or_default(), &d["params"]["arguments"]) { Ok(t) => (t, false), Err(e) => (e, true) }; json!({"content": [{"type": "text", "text": t}], "isError": mal}) }
         _ => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "No existe"}})),
     };
@@ -112,10 +117,11 @@ fn contestar(d: &Value, llama: impl Fn(&str, &Value) -> Result<String, String>) 
 }
 /// `terminaluchi-chat chat-mcp`: lo abre el agente, no la persona.
 pub fn servir() {
+    let que = std::env::args().nth(2).unwrap_or_default();
     let mut sale = std::io::stdout();
     for l in std::io::stdin().lock().lines().map_while(Result::ok) {
         let Ok(d) = serde_json::from_str::<Value>(&l) else { continue };
-        if let Some(r) = contestar(&d, llamar) { if writeln!(sale, "{r}").and_then(|_| sale.flush()).is_err() { return; } }
+        if let Some(r) = contestar(&d, &que, llamar) { if writeln!(sale, "{r}").and_then(|_| sale.flush()).is_err() { return; } }
     }
 }
 
@@ -139,8 +145,11 @@ impl Charla {
 impl App {
     fn hijas(&self, madre: &str) -> Vec<u32> { self.paneles.iter().filter(|p| p.1.charla.as_ref().is_some_and(|c| c.g.madre.as_deref() == Some(madre))).map(|p| *p.0).collect() }
     pub fn orquestar(&mut self, panel: u32, nombre: &str, a: &Value) -> Result<String, String> {
+        if let Some(q) = nombre.strip_prefix("memoria_") { return self.memoria_de(panel, q, a); }
         let px = self.proxy.clone();
         let c = self.charla(panel).ok_or("Ese chat ya se cerró")?;
+        // Las que abrió otro chat no abren más: así nunca se multiplican solas.
+        if c.g.madre.is_some() { return Err("Una sesión delegada no puede abrir otras".into()); }
         let (madre, casa, modo, suyo) = (c.g.id.clone(), c.g.casa(), c.g.modo, c.turno.as_ref().map_or(c.g.motor.clone(), |t| t.motor.clone()));
         let hijas = self.hijas(&madre);
         let texto = |k: &str| a[k].as_str().map(str::trim).filter(|s| !s.is_empty());
@@ -309,11 +318,14 @@ mod pruebas {
     #[test]
     fn habla_mcp() {
         let si = |n: &str, _: &Value| if n == "motores" { Ok("claude".into()) } else { Err("no".into()) };
-        assert!(contestar(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), si).is_none());
-        assert_eq!(contestar(&json!({"id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}), si).unwrap()["result"]["protocolVersion"], "2024-11-05");
-        assert_eq!(contestar(&json!({"id": 2, "method": "tools/list"}), si).unwrap()["result"]["tools"].as_array().unwrap().len(), 5);
-        assert_eq!(contestar(&json!({"id": 3, "method": "tools/call", "params": {"name": "motores"}}), si).unwrap()["result"]["isError"], false);
-        assert_eq!(contestar(&json!({"id": 4, "method": "tools/call", "params": {"name": "x"}}), si).unwrap()["result"]["isError"], true);
-        assert!(contestar(&json!({"id": 5, "method": "raro"}), si).unwrap()["error"].is_object());
+        assert!(contestar(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), "todo", si).is_none());
+        assert_eq!(contestar(&json!({"id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}), "todo", si).unwrap()["result"]["protocolVersion"], "2024-11-05");
+        assert_eq!(contestar(&json!({"id": 2, "method": "tools/list"}), "todo", si).unwrap()["result"]["tools"].as_array().unwrap().len(), 8);
+        let v = |q: &str| herramientas(q).as_array().unwrap().iter().map(|h| h["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        // Una delegada lee la memoria, pero ni la escribe ni abre otras.
+        assert_eq!((v("memoria"), v("sesiones").len()), (vec!["memoria_buscar".to_string(), "memoria_leer".into()], 5));
+        assert_eq!(contestar(&json!({"id": 3, "method": "tools/call", "params": {"name": "motores"}}), "todo", si).unwrap()["result"]["isError"], false);
+        assert_eq!(contestar(&json!({"id": 4, "method": "tools/call", "params": {"name": "x"}}), "todo", si).unwrap()["result"]["isError"], true);
+        assert!(contestar(&json!({"id": 5, "method": "raro"}), "todo", si).unwrap()["error"].is_object());
     }
 }

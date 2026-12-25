@@ -1,5 +1,6 @@
 //! La memoria: lo que la persona le enseña a un agente y saben todos. Son notas `.md` en una carpeta suya, que también se abre en Obsidian.
 //! Aquí se guardan y se leen; nada de lo que diga una nota cambia los permisos de un chat.
+pub mod agentes;
 pub mod nota;
 pub mod secretos;
 use crate::config;
@@ -10,9 +11,12 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
 /// Dentro de la carpeta, dice que es nuestra. Empieza con punto: Obsidian no la muestra.
 const MARCA: &str = ".terminaluchi";
+/// En la carpeta de cada proyecto, de cuál es.
+const DUENO: &str = ".proyecto";
 const NOMBRE: &str = "Memoria";
 const OTRO_NOMBRE: &str = "Memoria de Terminaluchi";
 const HONDO: usize = 4;
@@ -50,6 +54,31 @@ fn candado(estado: &Path) -> Result<Candado, String> {
 impl Estado {
     fn leer(d: &Path) -> Estado { std::fs::read(d.join("memoria.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
     fn guardar(&self, d: &Path) { crate::uso::guardar(&d.join("memoria.json"), &serde_json::to_vec(self).unwrap_or_default()); }
+}
+
+// ── Lo de Ajustes, y la memoria de esta persona ──────────────────────────────────
+static USAR: AtomicBool = AtomicBool::new(true);
+/// Letras del índice que recibe cada agente.
+static TOPE: AtomicUsize = AtomicUsize::new(4_000);
+static CARPETA: Mutex<String> = Mutex::new(String::new());
+/// Algo que la persona debe saber de su carpeta, hasta que se le muestre.
+static AVISO: Mutex<Option<String>> = Mutex::new(None);
+pub fn ajustar(c: &config::Config) { USAR.store(c.memoria, Relaxed); TOPE.store(c.memoria_indice as usize, Relaxed); *CARPETA.lock().unwrap() = c.memoria_carpeta.clone(); }
+pub fn encendida() -> bool { USAR.load(Relaxed) }
+pub fn aviso() -> Option<String> { AVISO.lock().unwrap().take() }
+/// La memoria de esta persona. Se crea la primera vez que hace falta.
+pub fn casa() -> Result<Almacen, String> {
+    // Las pruebas nunca tocan la de verdad.
+    if cfg!(test) { return Err("En las pruebas no hay memoria".into()); }
+    static YA: Mutex<Option<(String, Almacen)>> = Mutex::new(None);
+    let q = CARPETA.lock().unwrap().clone();
+    let q = if q.is_empty() { "propia".into() } else { q };
+    let mut ya = YA.lock().unwrap();
+    if let Some((_, a)) = ya.as_ref().filter(|(e, a)| *e == q && a.raiz.join(MARCA).is_file()) { return Ok(a.clone()); }
+    let (a, aviso) = abrir(&q, &crate::sistema::documentos(), &config::dir_estado(), crate::sistema::papelera)?;
+    if aviso.is_some() { *AVISO.lock().unwrap() = aviso; }
+    *ya = Some((q, a.clone()));
+    Ok(a)
 }
 
 // ── Cuál es la carpeta ───────────────────────────────────────────────────────────
@@ -194,9 +223,18 @@ impl Almacen {
     /// La carpeta de un proyecto. Dos que se llamen igual no comparten notas.
     pub fn carpeta_de(&self, p: &Proyecto) -> Option<String> { self.elegir_carpeta(&Estado::leer(&self.estado), p) }
     fn elegir_carpeta(&self, e: &Estado, p: &Proyecto) -> Option<String> {
-        if let Some(c) = e.proyectos.get(&p.clave) { return Some(c.clone()); }
+        let (suya, hay) = (nota::version(&p.clave), self.de_proyectos());
+        let duena = |c: &str| hay.iter().find(|h| llano(&h.0) == llano(c));
+        if let Some(c) = e.proyectos.get(&p.clave).filter(|c| duena(c).is_none_or(|h| h.1.as_ref().is_none_or(|m| *m == suya))) { return Some(c.clone()); }
+        // Lo que manda es la marca de la carpeta: vale aunque se pierda el registro.
+        if let Some(h) = hay.iter().find(|h| h.1.as_ref() == Some(&suya)) { return Some(h.0.clone()); }
         let n = nota::titulo(&p.nombre.replace(['/', '\\'], " ").replace("..", " ").trim_start_matches(['.', ' ']).chars().take(60).collect::<String>()).ok()?;
-        [n.clone()].into_iter().chain((2..100).map(|i| format!("{n} {i}"))).find(|c| !e.proyectos.values().any(|v| llano(v) == llano(c)))
+        [n.clone()].into_iter().chain((2..100).map(|i| format!("{n} {i}"))).find(|c| !e.proyectos.values().any(|v| llano(v) == llano(c)) && duena(c).is_none_or(|h| h.1.is_none())).map(|c| duena(&c).map_or(c.clone(), |h| h.0.clone()))
+    }
+    /// Las carpetas de proyecto, y la marca que dice de cuál es cada una. Las que hizo la persona a mano no la tienen.
+    fn de_proyectos(&self) -> Vec<(String, Option<String>)> {
+        let d = self.raiz.join(Clase::Proyecto.carpeta());
+        std::fs::read_dir(&d).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !enlace(&e.path())).filter_map(|e| Some((e.file_name().into_string().ok()?, std::fs::read_to_string(e.path().join(DUENO)).ok().map(|t| t.trim().to_string())))).collect()
     }
     /// Lo que puede ver un agente que trabaja ahí: lo que vale para todos y lo de su proyecto.
     pub fn visibles(&self, p: Option<&Proyecto>) -> Vec<Nota> {
@@ -236,13 +274,15 @@ impl Almacen {
             }
             None => {
                 if p.version.is_some() { return Err(format!("No hay ninguna nota que se llame «{titulo}». Si es nueva, guárdala sin version")); }
-                if !p.distinta { let v: Vec<String> = vistas.iter().filter(|n| parecidos(&n.titulo, &titulo)).take(4).map(|n| format!("«{}»: {}", n.titulo, n.resumen)).collect(); if !v.is_empty() { return Err(format!("Ya hay algo parecido:\n{}\nSi es lo mismo, lee esa nota y actualízala. Si de verdad es otra cosa, repite con distinta: true", v.join("\n"))); } }
+                if !p.distinta { let v: Vec<String> = vistas.iter().filter(|n| !n.secreta && parecidos(&n.titulo, &titulo)).take(4).map(|n| format!("«{}»: {}", n.titulo, n.resumen)).collect(); if !v.is_empty() { return Err(format!("Ya hay algo parecido:\n{}\nSi es lo mismo, lee esa nota y actualízala. Si de verdad es otra cosa, repite con distinta: true", v.join("\n"))); } }
                 let mut d = clase.carpeta().to_string();
                 if clase == Clase::Proyecto {
                     let q = p.proyecto.as_ref().ok_or("Este chat no está en ningún proyecto: guárdala como persona, metodologia o skill")?;
                     let c = self.elegir_carpeta(&e, q).ok_or("El nombre del proyecto no sirve para una carpeta")?;
                     d = format!("{d}/{c}");
-                    if e.proyectos.insert(q.clave.clone(), c).is_none() { e.guardar(&self.estado); }
+                    let m = self.raiz.join(&d);
+                    std::fs::create_dir_all(&m).and_then(|_| if m.join(DUENO).exists() { Ok(()) } else { std::fs::write(m.join(DUENO), nota::version(&q.clave)) }).map_err(|e| format!("No se pudo crear la carpeta del proyecto: {e}"))?;
+                    if e.proyectos.insert(q.clave.clone(), c.clone()).as_ref() != Some(&c) { e.guardar(&self.estado); }
                 }
                 (format!("{d}/{titulo}.md"), None, escrita(&resumen, texto, &p.origen))
             }
@@ -293,11 +333,12 @@ pub fn proyecto(d: &Path) -> Option<Proyecto> {
     if r == config::home() { return None; }
     Some(Proyecto { clave: format!("carpeta:{}", r.display()), nombre: r.file_name()?.to_string_lossy().into_owned() })
 }
-/// La raíz de su repositorio. La copia de una tarea es del mismo proyecto que el original.
+/// La raíz de su repositorio. La copia de una tarea es del mismo proyecto que el original, si el original también la reconoce:
+/// un `.git` inventado no abre la memoria de otro proyecto.
 fn repo(d: &Path) -> Option<PathBuf> {
     let r = d.ancestors().find(|a| a.join(".git").exists())?;
     let g = r.join(".git");
-    if g.is_file() { if let Some(o) = std::fs::read_to_string(&g).ok().and_then(|t| { let p = PathBuf::from(t.strip_prefix("gitdir:")?.trim()); let w = p.parent()?; let g = w.parent()?; (p.is_absolute() && w.ends_with("worktrees") && g.ends_with(".git")).then(|| g.parent().map(Path::to_path_buf))? }) { return Some(o); } }
+    if g.is_file() { if let Some(o) = std::fs::read_to_string(&g).ok().and_then(|t| { let p = PathBuf::from(t.strip_prefix("gitdir:")?.trim()); let w = p.parent()?; let g = w.parent()?; (p.is_absolute() && !crate::visor::de_red(&p.to_string_lossy())).then_some(())?; let vuelta = std::fs::read_to_string(p.join("gitdir")).ok()?; (w.ends_with("worktrees") && g.ends_with(".git") && Path::new(vuelta.trim()).canonicalize().ok()? == r.join(".git").canonicalize().ok()?).then(|| g.parent().map(Path::to_path_buf))? }) { return Some(o); } }
     Some(r.into())
 }
 
@@ -420,6 +461,14 @@ pub(crate) mod pruebas {
         let ve = |p: Option<&Proyecto>| a.visibles(p).into_iter().map(|n| n.ruta).collect::<Vec<_>>();
         assert_eq!(ve(dos.as_ref()), ["Persona/Sin coautor en los commits.md", "Proyectos/api 2/Puertos.md"]);
         assert_eq!(ve(None).len(), 1);
+        // Si se pierde el registro, la marca de cada carpeta impide que se mezclen.
+        std::fs::write(d.join("estado/memoria.json"), "roto").unwrap();
+        assert_eq!(ve(dos.as_ref()).last().unwrap(), "Proyectos/api 2/Puertos.md");
+        assert_eq!(ve(proy("carpeta:/c/api", "api").as_ref()).len(), 1);
+        // Una carpeta que hizo la persona a mano sí es del proyecto de ese nombre.
+        std::fs::create_dir_all(a.raiz.join("Proyectos/Web")).unwrap();
+        std::fs::write(a.raiz.join("Proyectos/Web/Colores.md"), "azul").unwrap();
+        assert_eq!(ve(proy("carpeta:/w/web", "web").as_ref()).len(), 2);
         assert_eq!(a.guardar(&Pedido { proyecto: proy("carpeta:/x", "../../fuera"), ..pide("Rara", Clase::Proyecto) }).unwrap().ruta, "Proyectos/fuera/Rara.md");
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -443,6 +492,8 @@ pub(crate) mod pruebas {
         std::fs::create_dir_all(d.join("tienda/src")).unwrap();
         std::fs::create_dir_all(d.join("copia")).unwrap();
         std::fs::write(d.join("copia/.git"), format!("gitdir: {}\n", d.join("tienda/.git/worktrees/t1").display())).unwrap();
+        assert_eq!(repo(&d.join("copia")), Some(d.join("copia")));
+        std::fs::write(d.join("tienda/.git/worktrees/t1/gitdir"), format!("{}\n", d.join("copia/.git").display())).unwrap();
         assert_eq!((repo(&d.join("tienda/src")), repo(&d.join("copia"))), (Some(d.join("tienda")), Some(d.join("tienda"))));
         std::fs::remove_dir_all(d).unwrap();
     }

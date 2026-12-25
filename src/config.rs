@@ -55,6 +55,10 @@ pub struct Config {
     pub chat_contexto: f32,
     pub chat_minutos: f32,
     pub chat_navegador: bool,
+    /// Las notas que comparten todos los agentes, y dónde están: `propia` o una ruta.
+    pub memoria: bool,
+    pub memoria_carpeta: String,
+    pub memoria_indice: f32,
     pub restaurar: bool,
     pub confirmar: bool,
     /// Minutos sin usar el Baúl para que se cierre solo.
@@ -74,7 +78,7 @@ impl Default for Config {
             historial: 5000.0, rueda: 3.0, copiar_al_seleccionar: false, clic_central: true, shell: "powershell".into(),
             etiquetas: true, sugerencias: true, menu_flecha: true, menu_tab: true,
             nueva_pestana: "al_lado".into(), carpeta_nueva: "actual".into(), atenuar: true, foco_raton: false,
-            avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, chat_navegador: false, restaurar: true, confirmar: true, baul_minutos: 10.0,
+            avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, chat_navegador: false, memoria: true, memoria_carpeta: "propia".into(), memoria_indice: 4000.0, restaurar: true, confirmar: true, baul_minutos: 10.0,
             atajos: Default::default(), ancho_barra: 236.0, errores: vec![],
         }
     }
@@ -93,7 +97,7 @@ macro_rules! datos {
 datos!(zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
     fondo Txt, fondo_intensidad Num, fondo_desenfoque Num, fondo_contraste Si,
     historial Num, rueda Num, copiar_al_seleccionar Si, clic_central Si, shell Txt, etiquetas Si, sugerencias Si, menu_flecha Si, menu_tab Si, nueva_pestana Txt, carpeta_nueva Txt,
-    atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, chat_navegador Si, restaurar Si, confirmar Si, baul_minutos Num);
+    atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, chat_navegador Si, memoria Si, memoria_carpeta Txt, memoria_indice Num, restaurar Si, confirmar Si, baul_minutos Num);
 
 pub enum Tipo {
     Si,
@@ -105,6 +109,7 @@ pub enum Tipo {
     Fuente,
     Tema,
     Foto,
+    Carpeta,
 }
 pub struct Opcion { pub clave: &'static str, pub sec: u8, pub grupo: &'static str, pub nombre: &'static str, pub detalle: &'static str, pub tipo: Tipo }
 
@@ -171,6 +176,9 @@ pub static OPCIONES: &[Opcion] = &[
     op(4, "Agentes", "chat_contexto", "Contexto al cambiar de agente", "Letras de la conversación que recibe el nuevo. Más letras, más consumo", num(8000.0, 200_000.0, 8000.0, "")),
     op(4, "Agentes", "chat_navegador", "Claude puede usar tu Chrome", "Con la extensión Claude in Chrome, y con tus sesiones abiertas. Vale desde el próximo chat", Tipo::Si),
     op(4, "Agentes", "chat_minutos", "Apagar el agente después de", "Minutos sin usarlo. Libera memoria; al escribirle sigue donde iba", num(1.0, 120.0, 1.0, " min")),
+    op(4, "Memoria", "memoria", "Memoria compartida", "Lo que le enseñas a un agente lo saben todos. Se ve y se edita en la página Memoria", Tipo::Si),
+    op(4, "Memoria", "memoria_carpeta", "Carpeta", "Notas .md que también se abren en Obsidian. Si ya tiene cosas, se usa una carpeta propia dentro", Tipo::Carpeta),
+    op(4, "Memoria", "memoria_indice", "Lo que recibe cada agente", "Letras del índice al empezar. Las notas enteras las lee solo cuando las necesita", num(1000.0, 20_000.0, 1000.0, "")),
 ];
 /// Las que valen en este sistema.
 pub fn opciones() -> impl Iterator<Item = &'static Opcion> { OPCIONES.iter().filter(|o| cfg!(windows) || o.clave != "shell") }
@@ -272,7 +280,7 @@ fn ejemplo(txt: &str) -> String {
     let mut sec = u8::MAX;
     for o in opciones().filter(|o| !tiene(o.clave)) {
         if sec != o.sec { sec = o.sec; if !r.ends_with('\n') { r.push('\n'); } r += &format!("\n# ── {} ──\n", SECCIONES[sec as usize].0); }
-        let vale = match &o.tipo { Tipo::Elige(v) => format!(": {}", v.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")), Tipo::Num { min, max, .. } | Tipo::Riel { min, max, .. } => format!(" ({min} a {max})"), Tipo::Foto => ": tema, ninguno o la ruta de una foto".into(), _ => String::new() };
+        let vale = match &o.tipo { Tipo::Elige(v) => format!(": {}", v.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")), Tipo::Num { min, max, .. } | Tipo::Riel { min, max, .. } => format!(" ({min} a {max})"), Tipo::Foto => ": tema, ninguno o la ruta de una foto".into(), Tipo::Carpeta => ": propia o una ruta completa".into(), _ => String::new() };
         r += &format!("{}{} = {}  # {}{vale}\n", if nuevo { "" } else { "# " }, o.clave, fabrica().escrito(o.clave), o.nombre);
     }
     r

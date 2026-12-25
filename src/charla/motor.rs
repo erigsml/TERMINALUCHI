@@ -19,7 +19,7 @@ pub fn agente(clave: &str) -> u8 { AGENTES.iter().position(|a| a.bins[0] == clav
 #[derive(Debug)]
 pub struct Opcion { pub texto: String, pub si: bool, respuesta: Value }
 #[derive(Debug)]
-pub struct Permiso { pub clave: Value, pub titulo: String, /** Entero: lo que no se ve no se puede autorizar. */ pub detalle: String, pub opciones: Vec<Opcion>, /** Si solo cambia archivos, cuáles. */ pub rutas: Vec<PathBuf>, /** La herramienta que lo pide. */ pub paso: String, /** Es de la propia app: abrir otra sesión, ver cómo va… */ pub propia: bool }
+pub struct Permiso { pub clave: Value, pub titulo: String, /** Entero: lo que no se ve no se puede autorizar. */ pub detalle: String, pub opciones: Vec<Opcion>, /** Si solo cambia archivos, cuáles. */ pub rutas: Vec<PathBuf>, /** La herramienta que lo pide. */ pub paso: String, /** Es de la propia app: abrir otra sesión, ver cómo va… */ pub propia: bool, /** Solo lee la memoria, que la persona ya escribió para ellos. */ pub memoria: bool }
 #[derive(Debug)]
 pub enum Evento {
     /// Ya se le puede hablar. `nueva`: no sabe nada de lo anterior.
@@ -77,7 +77,7 @@ impl Motor {
         let mut c = crate::sistema::orden(&ruta.to_string_lossy());
         if claude {
             c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--permission-mode", if auto { "auto" } else { "manual" }, "--disallowedTools", "AskUserQuestion"]);
-            if let (Some(k), Some(p)) = (&llave, orquesta::para_claude()) { let (n, v) = k.variable(); c.env(n, v).arg("--mcp-config").arg(p); }
+            if let (Some(k), Some(p)) = (&llave, llave.as_ref().and_then(orquesta::para_claude)) { let (n, v) = k.variable(); c.env(n, v).arg("--mcp-config").arg(p); }
             // Con `-p` la extensión de Chrome no se conecta sola, aunque esté activada: hay que pedirla.
             // Solo en los chats de la persona: las sesiones que abre otro agente no llevan llave, y tampoco su navegador.
             if llave.is_some() && super::NAVEGADOR.load(Relaxed) { c.arg("--chrome"); }
@@ -86,7 +86,11 @@ impl Motor {
             for d in mas { c.arg("--add-dir").arg(d); }
             // Si Terminaluchi se abrió desde un Claude Code, este no es parte de aquel.
             for v in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] { c.env_remove(v); }
-        } else if clave == "grok" { c.args(["agent", "stdio"]); } else { c.arg("acp"); }
+        } else if clave == "grok" { c.args(["agent", "stdio"]); } else {
+            c.arg("acp");
+            // No está probado que Antigravity acepte servidores por ACP: usa la orden `memoria`, que necesita la llave.
+            if let Some(k) = &llave { let (n, v) = k.variable(); c.env(n, v); }
+        }
         // Con su propio grupo, al cerrarlo se cierra también lo que haya abierto.
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut c, 0);
@@ -100,7 +104,7 @@ impl Motor {
         let oye = std::thread::Builder::new().name("queja".into()).spawn(move || {
             for l in BufReader::new(err).split(b'\n').map_while(Result::ok) { let l = String::from_utf8_lossy(&l).trim().to_string(); if !l.is_empty() { *q.lock().unwrap() = l.chars().take(400).collect(); } }
         });
-        let mut o = Oyente { claude, cwd: cwd.to_string_lossy().into(), retoma: sesion.map(String::from), modelo: modelo.map(String::from), entrada: entrada.clone(), mcp: llave.as_ref().map_or(json!([]), Llave::acp), sesion: ses.clone(), dichos: HashSet::new(), mensaje: String::new(), caben: vec![] };
+        let mut o = Oyente { claude, cwd: cwd.to_string_lossy().into(), retoma: sesion.map(String::from), modelo: modelo.map(String::from), entrada: entrada.clone(), mcp: llave.as_ref().filter(|_| clave != "agy").map_or(json!([]), Llave::acp), sesion: ses.clone(), dichos: HashSet::new(), mensaje: String::new(), caben: vec![] };
         if claude { manda(&entrada, &json!({"type": "control_request", "request_id": "inicio", "request": {"subtype": "initialize"}})); }
         else { manda(&entrada, &json!({"jsonrpc": "2.0", "id": INICIA, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false}, "clientInfo": {"name": "terminaluchi", "version": env!("CARGO_PKG_VERSION")}}})); }
         std::thread::Builder::new().name("motor".into()).spawn(move || {
@@ -308,7 +312,7 @@ fn cadena(v: &Value) -> String { v.as_str().unwrap_or_default().into() }
 fn corto(n: &str) -> String { n.rsplit("__").next().unwrap_or(n).into() }
 fn texto(c: &Value) -> String { match c { Value::String(s) => s.clone(), Value::Array(v) => v.iter().filter_map(|x| x["text"].as_str()).collect::<Vec<_>>().join("\n"), _ => String::new() } }
 fn partes(c: &Value) -> String { c.as_array().into_iter().flatten().filter_map(|x| x["content"]["text"].as_str()).collect::<Vec<_>>().join("\n") }
-const DATOS: [&str; 14] = ["command", "CommandLine", "file_path", "path", "target_file", "AbsolutePath", "TargetFile", "pattern", "Query", "query", "url", "Url", "description", "prompt"];
+const DATOS: [&str; 16] = ["command", "CommandLine", "file_path", "path", "target_file", "AbsolutePath", "TargetFile", "pattern", "Query", "query", "url", "Url", "description", "prompt", "titulo", "consulta"];
 fn dato(i: &Value) -> String { DATOS.iter().find_map(|k| i[*k].as_str()).unwrap_or_default().lines().next().unwrap_or_default().chars().take(400).collect() }
 fn nombre_acp(u: &Value) -> String {
     match u["kind"].as_str().or(u["_meta"]["x.ai/tool"]["kind"].as_str()) {
@@ -355,7 +359,7 @@ fn permiso_claude(clave: &Value, r: &Value) -> Permiso {
         opciones.push(Opcion { texto: t, si: true, respuesta: json!({"behavior": "allow", "updatedInput": i, "updatedPermissions": v}) });
     }
     opciones.push(Opcion { texto: "No".into(), si: false, respuesta: json!({"behavior": "deny", "message": "La persona no lo autorizó. Pregúntale cómo seguir."}) });
-    Permiso { clave: clave.clone(), titulo, detalle: if n == "ExitPlanMode" { cadena(&i["plan"]) } else { detalle(i) } + &largo, paso: cadena(&r["tool_use_id"]), propia: n.strip_prefix("mcp__").and_then(|n| n.strip_prefix(orquesta::NOMBRE)).is_some_and(|n| n.starts_with("__")), opciones, rutas: if matches!(n, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") { ["file_path", "notebook_path"].iter().filter_map(|k| i[*k].as_str()).map(PathBuf::from).collect() } else { vec![] } }
+    Permiso { clave: clave.clone(), titulo, detalle: if n == "ExitPlanMode" { cadena(&i["plan"]) } else { detalle(i) } + &largo, paso: cadena(&r["tool_use_id"]), propia: n.strip_prefix("mcp__").and_then(|n| n.strip_prefix(orquesta::NOMBRE)).is_some_and(|n| n.starts_with("__")), memoria: n.strip_prefix("mcp__").and_then(|n| n.strip_prefix(orquesta::NOMBRE)).is_some_and(|n| matches!(n, "__memoria_buscar" | "__memoria_leer")), opciones, rutas: if matches!(n, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") { ["file_path", "notebook_path"].iter().filter_map(|k| i[*k].as_str()).map(PathBuf::from).collect() } else { vec![] } }
 }
 fn traducir(s: &str) -> String {
     for (a, b) in [("Yes, and don't ask again for ", "Sí, y no preguntar más por "), ("No, and don't ask again for ", "No, y no preguntar más por ")] {
@@ -384,7 +388,7 @@ fn permiso_acp(clave: &Value, p: &Value) -> Permiso {
     let mut opciones: Vec<Opcion> = si.into_iter().chain(no).collect();
     opciones.sort_by_key(|o| match o.texto.as_str() { "Sí" => 0, "No" => 2, _ => 1 });
     let rutas = if u["kind"] == "edit" && !raro { u["content"].as_array().into_iter().flatten().chain(u["locations"].as_array().into_iter().flatten()).filter_map(|c| c["path"].as_str()).map(PathBuf::from).collect() } else { vec![] };
-    Permiso { clave: clave.clone(), titulo, detalle: det, opciones, rutas, paso: cadena(&u["toolCallId"]), propia: false }
+    Permiso { clave: clave.clone(), titulo, detalle: det, opciones, rutas, paso: cadena(&u["toolCallId"]), propia: false, memoria: u["kind"] == "execute" && u["rawInput"].as_object().is_some_and(|o| match (o.get("command"), o.get("CommandLine")) { (Some(Value::String(c)), None) | (None, Some(Value::String(c))) => crate::memoria::agentes::solo_lee(c, &orquesta::programa()), _ => false }) }
 }
 
 #[cfg(test)]

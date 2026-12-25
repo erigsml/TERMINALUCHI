@@ -126,11 +126,14 @@ impl App {
     /// Lee los proyectos y, en otro hilo, el color de los que aún no lo tienen.
     pub fn cargar_proyectos(&mut self) {
         self.espacios = espacios::todos();
+        self.contar_proyectos();
         let faltan: Vec<(String, Vec<PathBuf>)> = self.espacios.iter().filter(|e| e.tono.is_none() && !self.marcas.contains_key(&e.nombre)).map(|e| (e.nombre.clone(), e.carpetas())).collect();
         if faltan.is_empty() { return; }
         let p = self.proxy.clone();
         let _ = std::thread::Builder::new().name("marcas".into()).spawn(move || { let v = faltan.into_iter().filter_map(|(n, c)| Some((n, color_marca(&c)?))).collect(); let _ = p.send_event(Aviso::Marcas(v)); });
     }
+    /// La memoria se reparte por proyectos: ganan los abiertos, como en `proyecto_de`.
+    pub fn contar_proyectos(&self) { crate::memoria::conocer(self.espacios.iter().map(|e| (e.nombre.clone(), e.carpetas())).chain(self.grupos.iter().filter(|g| !g.carpetas.is_empty()).map(|g| (g.nombre.clone(), g.carpetas.clone()))).collect()); }
     pub fn llegan_marcas(&mut self, v: Vec<(String, u32)>) {
         for (n, c) in v {
             if n.is_empty() { if let Some(e) = &mut self.editor { e.logo = Some(c); } continue; }

@@ -30,7 +30,7 @@ static OCIO: AtomicU64 = AtomicU64::new(300);
 static CONTEXTO: AtomicU64 = AtomicU64::new(48_000);
 /// Si Claude Code se abre con la extensión de Chrome.
 static NAVEGADOR: AtomicBool = AtomicBool::new(false);
-pub fn ajustar(c: &config::Config) { NAVEGADOR.store(c.chat_navegador, Relaxed); OCIO.store((c.chat_minutos * 60.0) as u64, Relaxed); CONTEXTO.store(c.chat_contexto as u64, Relaxed); MODO.store(Modo::de(&c.chat_permisos) as u8, Relaxed); }
+pub fn ajustar(c: &config::Config) { NAVEGADOR.store(c.chat_navegador, Relaxed); OCIO.store((c.chat_minutos * 60.0) as u64, Relaxed); CONTEXTO.store(c.chat_contexto as u64, Relaxed); crate::memoria::ajustar(c); MODO.store(Modo::de(&c.chat_permisos) as u8, Relaxed); }
 static MODO: AtomicU8 = AtomicU8::new(0);
 /// Cuánto hace el agente sin preguntar.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Default)]
@@ -55,11 +55,13 @@ pub enum Cosa {
     /// Terminó una respuesta.
     /// Algo que hizo la app: crear una copia, unir una tarea…
     Nota(String),
+    /// Un agente guardó algo en la memoria. `id` es el cambio, para deshacerlo.
+    Memoria { id: String, ruta: String, titulo: String, de: String, #[serde(default)] nueva: bool, #[serde(default)] deshecha: bool },
     Fin { de: String, #[serde(default)] modelo: String, ms: u64, #[serde(default)] falla: Option<String> },
 }
 /// Lo que cada agente sabe de esta conversación.
 #[derive(Serialize, Deserialize, Default, Clone)]
-struct Memo { sesion: Option<String>, /** Cuántas cosas ha visto. */ visto: usize, modelo: Option<String> }
+struct Memo { sesion: Option<String>, /** Cuántas cosas ha visto. */ visto: usize, modelo: Option<String>, /** El índice de la memoria que conoce: si cambió, se le da otra vez. */ #[serde(default)] memoria: String }
 #[derive(Serialize, Deserialize, Default)]
 pub struct Guardada { pub id: String, pub titulo: String, pub cwd: PathBuf, pub motor: String, pub t: u64, memos: BTreeMap<String, Memo>, /** La copia donde trabaja, si tiene una. */ #[serde(default)] pub tarea: Option<Tarea>, /** Cuánto hace sin preguntar. */ #[serde(default)] pub modo: Modo, /** Como se guardaba antes. */ #[serde(default, skip_serializing)] edita: bool, /** El chat que la pidió, si no la abrió la persona. */ #[serde(default)] pub madre: Option<String>, /** Las que pidió él, para verlas aunque se cierren. */ #[serde(default)] pub hijas: Vec<Hija>, /** Lo que quedó escrito o en cola sin enviar. */ #[serde(default)] borrador: String, #[serde(default)] adjuntos: Vec<PathBuf>, pub cosas: Vec<Cosa> }
 /// Una sesión que levantó otro chat, y cómo quedó.
@@ -93,7 +95,7 @@ pub fn es_foto(p: &Path) -> bool { p.extension().and_then(|e| e.to_str()).is_som
 pub fn nombre_motor(clave: &str) -> &'static str { AGENTES[motor::agente(clave) as usize].nombre }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Boton { Campo, Enviar, Parar, Adjuntar, Quitar(usize), QuitarCola(usize), /** Que lo reciba ya, sin esperar a que termine. */ Forzar(usize), /** Que otro agente compruebe la última respuesta. */ Revisar, RevisaCon(String), Modelo, /** Este agente y, si se sabe, este modelo. */ Usar(String, Option<String>), Permiso(usize), Plegar(usize), Copiar(usize), Codigo(usize, usize), Enlace(String), Ver(PathBuf), Navegar(PathBuf), Abrir(String), AlFinal, /** Cambiar de proyecto. */ Proyecto, EnProyecto(PathBuf), OtraCarpeta, Donde, /** Seguir esta conversación en otra carpeta. */ Mover(PathBuf), ElegirMover, /** Quitar de la lista una sesión cerrada. */ OlvidarHija(String), Aparte(bool), Permisos, PonerModo(Modo), Pedirselo(String), Sugerencia(usize), VerTarea, Unir, Arreglar, Descartar, Callar, /** Abre el agente en una terminal, para iniciar sesión. */ Entrar(String) }
+pub enum Boton { Campo, Enviar, Parar, Adjuntar, Quitar(usize), QuitarCola(usize), /** Que lo reciba ya, sin esperar a que termine. */ Forzar(usize), /** Que otro agente compruebe la última respuesta. */ Revisar, RevisaCon(String), Modelo, /** Este agente y, si se sabe, este modelo. */ Usar(String, Option<String>), Permiso(usize), Plegar(usize), Copiar(usize), Codigo(usize, usize), Enlace(String), Ver(PathBuf), Navegar(PathBuf), Abrir(String), AlFinal, /** Cambiar de proyecto. */ Proyecto, EnProyecto(PathBuf), OtraCarpeta, Donde, /** Seguir esta conversación en otra carpeta. */ Mover(PathBuf), ElegirMover, /** Quitar de la lista una sesión cerrada. */ OlvidarHija(String), Aparte(bool), Permisos, PonerModo(Modo), Pedirselo(String), Sugerencia(usize), VerTarea, Unir, Arreglar, Descartar, Callar, /** Abre el agente en una terminal, para iniciar sesión. */ Entrar(String), /** Una nota de la memoria. */ VerNota(String), DeshacerNota(usize) }
 /// Lo que se está escribiendo tras «@» o «/»: desde dónde, qué se ofrece (nombre y detalle) y cuál está elegida.
 pub struct Sugerencias { ini: usize, pub ops: Vec<(String, String)>, pub sel: usize }
 #[derive(Debug)]
@@ -249,7 +251,9 @@ impl Charla {
         self.apagar();
         let memo = self.g.memos.entry(clave.into()).or_default().clone();
         // Las que abrió otro chat no abren más: así nunca se multiplican solas. Con Antigravity no está probado.
-        let llave = if self.g.madre.is_none() && clave != "agy" { orquesta::Llave::nueva(panel, px) } else { None };
+        let (abre, recuerda) = (self.g.madre.is_none() && clave != "agy", crate::memoria::encendida());
+        let que = match (abre, recuerda) { (true, true) => Some("todo"), (true, false) => Some("sesiones"), (false, true) => Some("memoria"), _ => None };
+        let llave = que.and_then(|q| orquesta::Llave::nueva(panel, q, px));
         self.motor = Some(Motor::abrir(panel, clave, &self.g.cwd, memo.sesion.as_deref(), memo.modelo.as_deref(), self.g.modo == Modo::Auto, if self.g.tarea.is_none() { &self.hermanas } else { &[] }, llave, px.clone())?);
         if let Some(t) = &mut self.turno { t.retomada = memo.sesion.is_some(); }
         Ok(())
@@ -265,9 +269,23 @@ impl Charla {
         let mut s = if t.barra { String::new() } else { contexto(&self.g.cosas[visto..i]) };
         // Claude las recibe al arrancar; a los demás se les cuenta.
         if visto == 0 && !t.barra && t.motor != "claude" && self.g.tarea.is_none() && !self.hermanas.is_empty() { s.insert_str(0, &format!("[Este proyecto tiene más carpetas: {}]\n\n", self.hermanas.iter().map(|d| d.to_string_lossy()).collect::<Vec<_>>().join(", "))); }
+        // La memoria, si no la conoce o cambió. Va en el mensaje: así llega a los tres, y también a las delegadas.
+        let sabe = self.g.memos.get(&t.motor).filter(|_| visto > 0).map_or("", |m| &m.memoria);
+        let (mut huella, mut mal) = (None, None);
+        if !t.barra { match crate::memoria::agentes::indice(&self.g.casa(), &t.motor, self.g.madre.is_some()) { Ok(Some((i, h))) => { if h != sabe { s.insert_str(0, &i); } huella = Some(h); } Ok(None) => {} Err(e) => mal = Some(e) } }
         s.push_str(&con_adjuntos(texto, adj));
         m.decir(panel, s, adj.iter().filter(|p| es_foto(p)).cloned().collect(), None, px.clone());
+        let k = t.motor.clone();
+        if let Some(h) = huella { self.g.memos.entry(k).or_default().memoria = h; }
+        if let Some(q) = mal.or_else(crate::memoria::aviso) { self.pega = Some(q); }
     }
+    /// Lo que guardó un agente queda a la vista. Él ya lo sabe: no hace falta contárselo otra vez.
+    pub fn recordado(&mut self, c: Cosa, motor: &str, antes: &str, ahora: String) {
+        if let Some(m) = self.g.memos.get_mut(motor).filter(|m| m.memoria == antes) { m.memoria = ahora; }
+        self.sumar(c);
+        self.guardar();
+    }
+    pub fn quien(&self) -> &str { self.turno.as_ref().map_or(&self.g.motor, |t| &t.motor) }
     /// Si un mensaje en cola se puede enviar ya, y si para eso hay que interrumpir.
     pub fn fuerza(&self, m: &Mensaje) -> Option<bool> {
         let t = self.turno.as_ref().filter(|t| self.fase == Fase::Trabaja && self.listo && !t.parado && !t.cede)?;
@@ -367,6 +385,7 @@ impl Charla {
     /// Lo que ya se aceptó de antemano. Salvo con acceso total, solo archivos suyos y con un «Sí» de una vez.
     fn va_solo(&self, p: &Permiso) -> bool {
         let Some(o) = p.opciones.first().filter(|o| o.si) else { return false };
+        if p.memoria && o.texto == "Sí" { return true; }
         match self.g.modo { Modo::Todo => true, Modo::Pregunta => false, _ => p.propia || o.texto == "Sí" && suyos(&self.g.cwd, &p.rutas) }
     }
     fn poner_modo(&mut self, m: Modo) {
@@ -600,6 +619,7 @@ fn contexto(v: &[Cosa]) -> String {
         Cosa::Dice { texto, de } => Some(format!("[{}]\n{}\n", nombre_motor(de), texto.trim())),
         Cosa::Paso { nombre, dato, de, salida, .. } => Some(format!("[{} usó {nombre}] {dato}{}\n", nombre_motor(de), if matches!(salida, Some((_, true))) { " (falló)" } else { "" })),
         Cosa::Nota(t) => Some(format!("[Nota] {t}\n")),
+        Cosa::Memoria { titulo, de, deshecha, .. } => Some(format!("[{} guardó «{titulo}» en la memoria{}]\n", nombre_motor(de), if *deshecha { ", y la persona lo deshizo" } else { "" })),
         Cosa::Fin { falla: Some(f), .. } => Some(format!("[Se interrumpió: {f}]\n")),
         Cosa::Fin { .. } => None,
     };
@@ -696,6 +716,7 @@ impl App {
             Boton::Navegar(p) => { if p.is_file() { crate::app::abrir_fuera(&p.to_string_lossy()); } return; }
             Boton::Ver(p) => { if p.is_file() { self.ver_archivo(p, None, false); } else if p.is_dir() { crate::app::abrir_fuera(&p.to_string_lossy()); } return; }
             Boton::Abrir(r) => { self.abrir_charla(id, &r); return; }
+            Boton::VerNota(r) => return self.ver_nota(&r),
             _ => {}
         }
         let Some(c) = self.paneles.get_mut(&id).and_then(|p| p.charla.as_deref_mut()) else { return };
@@ -723,6 +744,10 @@ impl App {
             Boton::OlvidarHija(h) => { c.g.hijas.retain(|x| x.id != h); let t = c.g.t; c.guardar(); c.g.t = t; }
             Boton::Permiso(i) => c.responder(i),
             Boton::Plegar(i) => c.v.plegar(i),
+            Boton::DeshacerNota(i) => if let Some(Cosa::Memoria { id: k, deshecha, .. }) = c.g.cosas.get_mut(i) {
+                match crate::memoria::casa().and_then(|m| m.deshacer(k)) { Ok(()) => { *deshecha = true; c.pega = None; c.guardar(); } Err(e) => c.pega = Some(e) }
+                c.v.cambio(i);
+            },
             Boton::Copiar(i) => copia = match c.g.cosas.get(i) { Some(Cosa::Yo { texto, .. } | Cosa::Dice { texto, .. }) => Some(texto.trim().to_string()), Some(Cosa::Paso { dato, salida, .. }) => Some(format!("{dato}\n{}", salida.as_ref().map_or("", |s| &s.0))), _ => None },
             Boton::Codigo(i, n) => copia = c.v.codigo(i, n),
             Boton::AlFinal => c.v.al_final(),
@@ -1224,7 +1249,7 @@ mod pruebas {
     #[test]
     fn se_guarda_y_vuelve() {
         let mut g = Guardada { id: "x".into(), titulo: "T".into(), cosas: vec![yo("hola")], ..Default::default() };
-        g.memos.insert("grok".into(), Memo { sesion: Some("s".into()), visto: 3, modelo: None });
+        g.memos.insert("grok".into(), Memo { sesion: Some("s".into()), visto: 3, ..Default::default() });
         let q: Guardada = serde_json::from_slice(&serde_json::to_vec(&g).unwrap()).unwrap();
         assert_eq!((q.cosas, q.memos["grok"].visto), (g.cosas, 3));
     }

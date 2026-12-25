@@ -446,6 +446,7 @@ impl App {
         })
     }
     pub fn guardar(&self) {
+        self.contar_proyectos();
         if self.dueno.is_none() { return; }
         let (tam, maximizada) = self.win.as_ref().map(|w| { let s = w.v.inner_size(); ((s.width, s.height), w.v.is_maximized()) }).unwrap_or(self.geo);
         let (mut pestanas, mut marcas, mut abajo) = (vec![], vec![], vec![]);

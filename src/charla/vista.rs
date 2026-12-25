@@ -43,6 +43,8 @@ pub struct Vista {
     zona_permiso: Rect,
     tope_permiso: f32,
 }
+const VER: &str = "Ver";
+const DESHACER: &str = "Deshacer";
 fn metro(f: &mut Fuentes) -> impl FnMut(u8, f32, char) -> f32 + '_ { |cara, px, c| { let mut b = [0; 4]; f.ancho(cara, px, c.encode_utf8(&mut b)) } }
 fn metro_de(f: &mut Fuentes, px: f32, t: &str) -> i32 { f.ancho(UI, px, t).ceil() as i32 }
 fn color(t: &Tema, q: Tono) -> u32 { match q { Tono::Texto => t.texto, Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Verde => t.verde, Tono::Rojo => t.rojo } }
@@ -221,6 +223,18 @@ impl Vista {
                     let mut h = plano(t, (ancho - p(26.0)) as f32, Estilo::de(UI, 12.0, Tono::Tenue), p(18.0), s, &mut metro(f));
                     for l in &mut h.lineas { l.y += p(4.0); for t in &mut l.trozos { t.x += p(19.0) as f32; } }
                     b.h = h.h + p(18.0);
+                    b.hoja = h;
+                }
+                Cosa::Memoria { ruta, titulo, de, nueva, deshecha, .. } => {
+                    let t = if *deshecha { format!("Deshecho: «{titulo}» quedó como estaba en la memoria") } else { format!("{} {} en la memoria: «{titulo}»", nombre_motor(de), if *nueva { "guardó" } else { "actualizó" }) };
+                    let mut h = plano(&t, (ancho - p(52.0)) as f32, Estilo::de(UI, 12.5, if *deshecha { Tono::Apagado } else { Tono::Texto }), p(19.0), s, &mut metro(f));
+                    for l in &mut h.lineas { l.y += p(10.0); for t in &mut l.trozos { t.x += p(36.0) as f32; } }
+                    if !*deshecha {
+                        let (mut x, y) = (p(36.0), h.h + p(17.0));
+                        for (t, q) in [(VER, Boton::VerNota(ruta.clone())), (DESHACER, Boton::DeshacerNota(i))] { let w = metro_de(f, 12.0 * s, t) + p(26.0); b.toques.push(((x, y, w, p(28.0)), q)); x += w + p(8.0); }
+                        h.h += p(36.0);
+                    }
+                    b.h = h.h + p(32.0);
                     b.hoja = h;
                 }
                 Cosa::Fin { falla, de, .. } => {
@@ -656,6 +670,10 @@ impl App {
             let cosa = &c.g.cosas[b.de];
             if let (Cosa::Yo { .. }, Some(p), Some(u)) = (cosa, b.hoja.lineas.first(), b.hoja.lineas.last()) { l.redondo(x0 + b.x - g.p(14.0), y + p.y - g.p(9.0), b.w + g.p(28.0), u.y + u.h - p.y + g.p(18.0), 14.0 * s, mezclar(t.fondo, t.texto, 22), 255); }
             if let Cosa::Nota(n) = cosa { g.icono(l, if n.starts_with(super::AHORA_EN) { Icono::Carpeta } else { Icono::Rama }, x0 as f32 + 7.0 * s, y as f32 + 13.0 * s, 12.0, t.apagado); }
+            if let Cosa::Memoria { deshecha, .. } = cosa {
+                l.redondo(x0, y, col, b.hoja.h + g.p(20.0), 10.0 * s, mezclar(t.fondo, t.acento, if *deshecha { 8 } else { 20 }), 255);
+                g.icono(l, Icono::Grafo, (x0 + g.p(19.0)) as f32, y as f32 + 19.5 * s, 14.0, if *deshecha { t.apagado } else { t.acento });
+            }
             if let Cosa::Fin { falla: Some(_), .. } = cosa { if !b.hoja.lineas.is_empty() {
                 l.redondo(x0, y, col, b.hoja.h + g.p(20.0), 10.0 * s, mezclar(t.fondo, t.rojo, 26), 255);
                 g.icono(l, Icono::Info, (x0 + g.p(19.0)) as f32, y as f32 + 19.5 * s, 14.0, t.rojo);
@@ -676,6 +694,7 @@ impl App {
                 let Some(k) = recorte(z, area) else { continue };
                 let en = g.zona(k, Accion::Charla(id, q.clone()));
                 if let Boton::Pedirselo(k) | Boton::Entrar(k) = q { l.redondo(z.0, z.1, z.2, z.3, 8.0 * s, if en { t.activo } else { t.sobre }, 255); g.txt(l, &format!("{} {}", if matches!(q, Boton::Entrar(_)) { "Abrir" } else { "Pedírselo a" }, nombre_motor(k)), z.0 as f32 + 13.0 * s, z.1 as f32 + 18.4 * s, 12.0, t.texto); continue; }
+                if let Boton::VerNota(_) | Boton::DeshacerNota(_) = q { l.redondo(z.0, z.1, z.2, z.3, 8.0 * s, if en { t.activo } else { t.sobre }, 255); g.txt(l, if matches!(q, Boton::VerNota(_)) { VER } else { DESHACER }, z.0 as f32 + 13.0 * s, z.1 as f32 + 18.4 * s, 12.0, t.texto); continue; }
                 if en { l.redondo(z.0 - g.p(4.0), z.1, z.2 + g.p(8.0), z.3, 6.0 * s, t.sobre, 255); }
                 let Boton::Plegar(k) = q else { continue };
                 let (cx, cy) = (z.0 as f32 + 8.0 * s, z.1 as f32 + z.3 as f32 / 2.0);
