@@ -11,24 +11,25 @@ pub struct Estado { pub archivos: usize, pub mas: usize, pub menos: usize }
 pub enum Fallo { /** Los dos lados tocaron lo mismo, y dónde. */ Choca(Vec<String>), Otro(String) }
 impl From<String> for Fallo { fn from(s: String) -> Self { Fallo::Otro(s) } }
 
-/// Git sin preguntar nada ni abrir editores.
-/// Al guardar o unir, que lo pide la persona, valen sus hooks y sus filtros. En lo demás, que la app hace sola, nada del repositorio se ejecuta.
-fn preparar(dir: &Path, args: &[&str], sola: bool) -> Result<std::process::Command, String> {
+/// Git sin preguntar nada, sin abrir editores y sin salir a la red. Nada del repositorio se ejecuta…
+fn preparar(dir: &Path, args: &[&str], suya: bool) -> Result<std::process::Command, String> {
     if crate::visor::repo_de_red(dir) { return Err("Este repositorio apunta a otro equipo de la red".into()); }
     let mut c = crate::sistema::orden("git");
     c.arg("-C").arg(dir).args(["-c", "core.quotepath=false", "-c", "core.fsmonitor=false"]).args(args)
         .env("GIT_TERMINAL_PROMPT", "0").env("GIT_EDITOR", "true").env("LC_ALL", "C.UTF-8")
+        .env("GIT_NO_LAZY_FETCH", "1").env("GIT_ALLOW_PROTOCOL", "ninguno")
         .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE")
         .stdin(std::process::Stdio::null());
-    if sola { crate::visor::sin_programas(&mut c, dir)?; }
+    // …salvo al guardar y unir, que lo pide la persona: ahí valen los hooks y los filtros de su proyecto.
+    if !suya { crate::visor::sin_programas(&mut c, dir)?; }
     Ok(c)
 }
-fn orden(dir: &Path, args: &[&str]) -> Result<std::process::Output, String> {
-    let sola = matches!(args.first(), Some(&("worktree" | "status" | "diff")));
-    preparar(dir, args, sola)?.output().map_err(|e| format!("No se pudo usar git: {e}"))
-}
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let o = orden(dir, args)?;
+fn correr(dir: &Path, args: &[&str], suya: bool) -> Result<std::process::Output, String> { preparar(dir, args, suya)?.output().map_err(|e| format!("No se pudo usar git: {e}")) }
+fn orden(dir: &Path, args: &[&str]) -> Result<std::process::Output, String> { correr(dir, args, false) }
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> { salida(orden(dir, args)?) }
+/// Solo para lo que la persona pidió al aceptar una tarea.
+fn git_suyo(dir: &Path, args: &[&str]) -> Result<String, String> { salida(correr(dir, args, true)?) }
+fn salida(o: std::process::Output) -> Result<String, String> {
     let t = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
     if o.status.success() { return Ok(t(&o.stdout)); }
     let e = t(&o.stderr);
@@ -60,7 +61,13 @@ pub fn crear(cwd: &Path, titulo: &str, donde: &Path) -> Result<Tarea, String> {
     let rama = format!("tarea/{}-{clave}", nombre(titulo));
     let dir = donde.join(format!("{}-{clave}", nombre(&crate::app::corta(&repo))));
     std::fs::create_dir_all(donde).map_err(|e| e.to_string())?;
-    git(&repo, &["worktree", "add", "--quiet", "-b", &rama, &dir.to_string_lossy(), &base])?;
+    // Primero la copia vacía y después sus archivos, ya desde dentro: la configuración puede cambiar con la rama y la carpeta.
+    git(&repo, &["worktree", "add", "--quiet", "--no-checkout", "-b", &rama, &dir.to_string_lossy(), &base])?;
+    if let Err(e) = git(&dir, &["reset", "--hard", "--quiet"]) {
+        let _ = git(&repo, &["worktree", "remove", "--force", &dir.to_string_lossy()]);
+        let _ = git(&repo, &["branch", "--quiet", "-D", &rama]);
+        return Err(e);
+    }
     // La carpeta puede no existir en el último commit.
     let sub = if dir.join(&sub).is_dir() { sub } else { PathBuf::new() };
     Ok(Tarea { repo, dir, rama, origen, base, sub })
@@ -77,7 +84,7 @@ impl Tarea {
         let mio = suyo.with_extension(format!("tlu-{}", crate::sistema::azar().map_err(|e| e.to_string())?));
         std::fs::copy(&suyo, &mio).map_err(|e| e.to_string())?;
         let con = |a: &[&str]| -> Result<String, String> {
-            let o = preparar(&self.dir, a, true)?.env("GIT_INDEX_FILE", &mio).output().map_err(|e| e.to_string())?;
+            let o = preparar(&self.dir, a, false)?.env("GIT_INDEX_FILE", &mio).output().map_err(|e| e.to_string())?;
             if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).into_owned()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
         };
         let r = con(&["add", "-A"]).and_then(|_| con(&["diff", "--cached", "--numstat", &self.desde()]));
@@ -99,14 +106,14 @@ impl Tarea {
         match t.lines().find(|l| l.split(' ').nth(1) == Some("160000")).and_then(|l| l.split('\t').nth(1)) { Some(p) => Err(format!("Dentro de la tarea hay otro repositorio de git ({p}) y sus cambios no quedarían guardados. Muévelo o confírmalo por separado: la copia está en {}", self.dir.display())), None => Ok(()) }
     }
     fn confirmar(&self, mensaje: &str) -> Result<(), String> {
-        git(&self.dir, &["add", "-A"])?;
+        git_suyo(&self.dir, &["add", "-A"])?;
         self.anidado()?;
         // Las marcas de un choque nunca deben llegar a la rama de la persona.
         let o = orden(&self.dir, &["diff", "--cached", "--check", &self.desde()])?;
         let v: Vec<String> = String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.contains("leftover conflict marker")).filter_map(|l| l.split(':').next().map(String::from)).collect();
         if let Some(p) = v.first() { return Err(format!("Quedaron marcas de conflicto (<<<<<<<) en {p}")); }
         if orden(&self.dir, &["diff", "--cached", "--quiet"])?.status.success() && !hay(&self.dir, "MERGE_HEAD") { return Ok(()); }
-        git(&self.dir, &["commit", "--quiet", "-m", mensaje]).map(drop).map_err(|e| format!("Git no dejó guardar los cambios de la tarea:\n{e}"))
+        git_suyo(&self.dir, &["commit", "--quiet", "-m", mensaje]).map(drop).map_err(|e| format!("Git no dejó guardar los cambios de la tarea:\n{e}"))
     }
     /// Une la tarea a su rama. Primero se comprueba que encaje: si no, no se toca nada.
     pub fn unir(&self, mensaje: &str) -> Result<Estado, Fallo> {
@@ -120,15 +127,15 @@ impl Tarea {
         if hay(&self.repo, "MERGE_HEAD") { return Err(Fallo::Otro("Tu proyecto tiene un merge a medio hacer. Termínalo o cancélalo y vuelve a unir la tarea.".into())); }
         self.confirmar(mensaje)?;
         let rama = format!("refs/heads/{}", self.rama);
-        let o = orden(&self.repo, &["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", &rama])?;
+        let o = correr(&self.repo, &["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", &rama], true)?;
         match o.status.code() {
             Some(0) => {}
             Some(1) => return Err(Fallo::Choca(String::from_utf8_lossy(&o.stdout).lines().skip(1).filter(|l| !l.is_empty()).map(String::from).collect())),
             _ => return Err(Fallo::Otro(String::from_utf8_lossy(&o.stderr).trim().to_string())),
         }
-        if let Err(e) = git(&self.repo, &["merge", "--no-edit", "--quiet", &rama]) {
+        if let Err(e) = git_suyo(&self.repo, &["merge", "--no-edit", "--quiet", &rama]) {
             // Git se niega antes de empezar si tienes cambios sin guardar en esos archivos. Si llegó a empezar, se deshace lo suyo.
-            if git(&self.repo, &["rev-parse", "--quiet", "--verify", "MERGE_HEAD"]).ok() == git(&self.repo, &["rev-parse", &rama]).ok() { let _ = git(&self.repo, &["merge", "--abort"]); }
+            if git(&self.repo, &["rev-parse", "--quiet", "--verify", "MERGE_HEAD"]).ok() == git(&self.repo, &["rev-parse", &rama]).ok() { let _ = git_suyo(&self.repo, &["merge", "--abort"]); }
             return Err(Fallo::Otro(if e.contains("would be overwritten") { format!("Tienes cambios sin guardar en los mismos archivos. Haz commit de ellos y vuelve a unir: {}.", e.lines().filter_map(|l| l.strip_prefix('\t')).collect::<Vec<_>>().join(", ")) } else { e }));
         }
         self.dentro()?;
@@ -324,28 +331,42 @@ mod pruebas {
     }
     #[cfg(unix)]
     #[test]
-    fn crear_y_mirar_no_ejecutan_nada_del_repositorio() {
+    fn nada_del_repositorio_se_ejecuta_solo() {
         use std::os::unix::fs::PermissionsExt;
         let (z, r, c) = zona("trampa");
         let marca = z.0.join("marca");
-        let orden = format!("touch '{}'; cat", marca.display());
-        write(r.join(".gitattributes"), "*.txt filter=x\n").unwrap();
+        let toca = |q: &str| format!("echo {q} >> '{}'", marca.display());
+        write(r.join(".gitattributes"), "*.txt filter=x\nsub/*.txt filter=y\n").unwrap();
         git(&r, &["add", "-A"]).unwrap();
         git(&r, &["commit", "-qm", "2"]).unwrap();
-        let gancho = z.0.join("trampa.sh");
-        write(&gancho, format!("#!/bin/sh\ntouch '{}'\n", marca.display())).unwrap();
-        std::fs::set_permissions(&gancho, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Hooks en su carpeta, hooks en la configuración, fsmonitor, filtros, y otro filtro que solo aparece en la rama de la tarea.
         std::fs::create_dir_all(r.join(".git/hooks")).unwrap();
-        std::fs::copy(&gancho, r.join(".git/hooks/post-checkout")).unwrap();
-        for (k, v) in [("filter.x.clean", orden.as_str()), ("filter.x.smudge", &orden), ("filter.x.required", "true"), ("core.fsmonitor", &gancho.to_string_lossy())] { git(&r, &["config", k, v]).unwrap(); }
-        // A secas, git sí lo ejecuta.
-        let _ = std::process::Command::new("git").arg("-C").arg(&r).args(["worktree", "add", "-q", "--detach"]).arg(z.0.join("cebo")).output();
-        assert!(marca.exists(), "la prueba no prueba nada");
+        let guion = |p: PathBuf, q: &str| { write(&p, format!("#!/bin/sh\n{}\n", toca(q))).unwrap(); std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap(); p };
+        for h in ["post-checkout", "post-index-change", "reference-transaction", "post-commit"] { guion(r.join(".git/hooks").join(h), h); }
+        let monitor = guion(z.0.join("monitor.sh"), "fsmonitor");
+        let mut conf = read_to_string(r.join(".git/config")).unwrap();
+        conf += &format!("[core]\n\tfsmonitor = {}\n[filter \"x\"]\n\tclean = \"{}; cat\"\n\tsmudge = \"{}; cat\"\n\trequired = true\n", monitor.display(), toca("clean"), toca("smudge"));
+        for h in ["post-checkout", "post-index-change", "reference-transaction", "post-commit"] { conf += &format!("[hook \"t-{h}\"]\n\tevent = {h}\n\tcommand = \"{}\"\n", toca(&format!("conf-{h}"))); }
+        conf += "[includeIf \"onbranch:tarea/**\"]\n\tpath = otra\n";
+        write(r.join(".git/config"), conf).unwrap();
+        write(r.join(".git/otra"), format!("[filter \"y\"]\n\tclean = \"{0}; cat\"\n\tsmudge = \"{0}; cat\"\n[hook \"rama\"]\n\tevent = post-index-change\n\tcommand = \"{0}\"\n", toca("rama"))).unwrap();
+        // A secas, git sí lo ejecuta todo.
+        assert!(std::process::Command::new("git").arg("-C").arg(&r).args(["worktree", "add", "-q", "-b", "tarea/cebo"]).arg(z.0.join("cebo")).output().unwrap().status.success());
+        let hubo = read_to_string(&marca).unwrap();
+        for q in ["smudge", "post-checkout", "reference-transaction", "rama"] { assert!(hubo.contains(q), "la prueba no prueba {q}: {hubo}"); }
         std::fs::remove_file(&marca).unwrap();
+        let nada = |q: &str| assert!(!marca.exists(), "{q} ejecutó: {}", read_to_string(&marca).unwrap());
         let t = crear(&r, "x", &c).unwrap();
+        nada("crear");
+        assert!(t.dir.join("sub/b.txt").is_file());
         write(t.dir.join("a.txt"), "tres\n").unwrap();
-        assert_eq!(t.mirar().unwrap(), Estado { archivos: 1, mas: 1, menos: 2 });
-        assert!(!marca.exists());
+        write(t.dir.join("sub/b.txt"), "otro\n").unwrap();
+        assert_eq!(t.mirar().unwrap(), Estado { archivos: 2, mas: 2, menos: 3 });
+        nada("mirar");
+        crate::visor::git(&t.dir, &["status", "--porcelain"]).unwrap();
+        nada("status");
+        assert!(!t.descartar().unwrap().0.is_empty() && !t.dir.exists());
+        nada("descartar");
     }
     #[test]
     fn no_pierde_un_repositorio_de_dentro() {
