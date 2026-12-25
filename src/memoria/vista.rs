@@ -258,7 +258,7 @@ impl Pagina {
         let e = g.s * LEER;
         if self.leida.as_ref().is_none_or(|q| q.ancho != an || q.s != e || q.version != n.version) {
             let f = &mut g.fuentes;
-            let hoja = componer(&enlazar(&n.cuerpo), an as f32, e, &mut |_| None, &mut |cara, px, c| f.ancho(cara, px, c.encode_utf8(&mut [0; 4])));
+            let hoja = componer(&enlazar(&visible(&n.cuerpo)), an as f32, e, &mut |_| None, &mut |cara, px, c| f.ancho(cara, px, c.encode_utf8(&mut [0; 4])));
             self.leida = Some(Lectura { ancho: an, s: e, version: n.version.clone(), hoja });
         }
         self.zonas.1 = r;
@@ -338,6 +338,8 @@ fn nota_de(u: &str) -> Option<String> {
     (!d.is_empty()).then_some(d)
 }
 
+/// Una nota larguísima se corta: entera se ve en el editor.
+fn visible(t: &str) -> std::borrow::Cow<'_, str> { match t.char_indices().nth(40_000) { Some((i, _)) => format!("{}…\n\n*La nota sigue: ábrela con el lápiz para verla entera.*", &t[..i]).into(), None => t.into() } }
 /// Los `[[enlaces]]` de Obsidian, como enlaces normales. Los que van dentro de código se dejan como están.
 fn enlazar(t: &str) -> String {
     let (mut s, mut cerca) = (String::new(), false);
@@ -591,6 +593,16 @@ mod pruebas {
         p.ordenar();
         p.mapa.poner(&p.notas, &p.lazos);
         assert!(p.mapa.cuantos() <= 500 && t.elapsed().as_secs() < 5);
+    }
+    #[test]
+    fn una_nota_retorcida_se_dibuja() {
+        for c in [">", "> ", "[", "[[", "*", "`", "- ", "  ", "|", "![", "](", "<a>", "_a", "#"] {
+            let t = std::time::Instant::now();
+            let mut p = Pagina { notas: vec![Nota::de("Persona/x.md", &c.repeat(120_000 / c.len()), 0)], ..Default::default() };
+            p.ordenar();
+            foto(&mut p, 1130, 700, LEJOS, "rara");
+            assert!(t.elapsed().as_secs() < 20, "{c}");
+        }
     }
     #[test]
     fn enlaces_a_la_vista() {
