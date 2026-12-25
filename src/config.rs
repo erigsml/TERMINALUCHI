@@ -54,6 +54,7 @@ pub struct Config {
     pub chat_limites: bool,
     pub chat_contexto: f32,
     pub chat_minutos: f32,
+    pub chat_navegador: bool,
     pub restaurar: bool,
     pub confirmar: bool,
     /// Minutos sin usar el Baúl para que se cierre solo.
@@ -73,7 +74,7 @@ impl Default for Config {
             historial: 5000.0, rueda: 3.0, copiar_al_seleccionar: false, clic_central: true, shell: "powershell".into(),
             etiquetas: true, sugerencias: true, menu_flecha: true, menu_tab: true,
             nueva_pestana: "al_lado".into(), carpeta_nueva: "actual".into(), atenuar: true, foco_raton: false,
-            avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, restaurar: true, confirmar: true, baul_minutos: 10.0,
+            avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, chat_navegador: true, restaurar: true, confirmar: true, baul_minutos: 10.0,
             atajos: Default::default(), ancho_barra: 236.0, errores: vec![],
         }
     }
@@ -92,7 +93,7 @@ macro_rules! datos {
 datos!(zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
     fondo Txt, fondo_intensidad Num, fondo_desenfoque Num, fondo_contraste Si,
     historial Num, rueda Num, copiar_al_seleccionar Si, clic_central Si, shell Txt, etiquetas Si, sugerencias Si, menu_flecha Si, menu_tab Si, nueva_pestana Txt, carpeta_nueva Txt,
-    atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, restaurar Si, confirmar Si, baul_minutos Num);
+    atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, chat_navegador Si, restaurar Si, confirmar Si, baul_minutos Num);
 
 pub enum Tipo {
     Si,
@@ -168,6 +169,7 @@ pub static OPCIONES: &[Opcion] = &[
     op(4, "Tareas", "chat_aparte", "Empezar en una copia aparte", "Los chats nuevos trabajan en su propio worktree de git, sin tocar tu carpeta", Tipo::Si),
     op(4, "Tareas", "chat_limpiar", "Borrar la copia al unir", "Cuando aceptas una tarea, quita su copia y su rama, que ya no hacen falta", Tipo::Si),
     op(4, "Agentes", "chat_contexto", "Contexto al cambiar de agente", "Letras de la conversación que recibe el nuevo. Más letras, más consumo", num(8000.0, 200_000.0, 8000.0, "")),
+    op(4, "Agentes", "chat_navegador", "Claude puede usar tu Chrome", "Con la extensión Claude in Chrome, y con tus sesiones abiertas. Vale desde el próximo chat", Tipo::Si),
     op(4, "Agentes", "chat_minutos", "Apagar el agente después de", "Minutos sin usarlo. Libera memoria; al escribirle sigue donde iba", num(1.0, 120.0, 1.0, " min")),
 ];
 /// Las que valen en este sistema.

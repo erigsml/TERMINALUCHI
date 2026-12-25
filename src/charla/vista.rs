@@ -1,6 +1,6 @@
 //! Cómo se ve el chat: lo hablado en una columna, el permiso si hace falta y, abajo, el campo para escribir.
 use super::texto::{self, Adorno, Estilo, Hoja, LETRA, Tono, componer, plano};
-use super::{Boton, Charla, Cosa, Fase, es_foto, motor, nombre_motor};
+use super::{Boton, Charla, Cosa, Fase, es_foto, motor, nombre_motor, pagina};
 use crate::agentes::AGENTES;
 use crate::app::{Accion, App, Rect, dentro};
 use crate::fuentes::{Fuentes, MONO, UI, UI_B};
@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Una foto ya achicada, y la última medida con que se dibujó.
-pub struct Foto { im: image::RgbaImage, lista: Option<(i32, i32, Vec<u8>)> }
+pub struct Foto { cuando: std::time::SystemTime, im: image::RgbaImage, lista: Option<(i32, i32, Vec<u8>)> }
 /// Un mensaje, una respuesta o un grupo de pasos: de qué cosa a qué cosa va.
 struct Bloque { de: usize, a: usize, y: i32, h: i32, hoja: Hoja, fotos: Vec<(Rect, PathBuf)>, toques: Vec<(Rect, Boton)>, x: i32, w: i32 }
 #[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]
@@ -75,7 +75,14 @@ impl Vista {
         let k = b.hoja.lineas.iter().enumerate().filter(|(_, l)| l.y <= py).filter(|(_, l)| l.trozos.first().is_none_or(|t| t.x <= px + 10.0 * s)).max_by_key(|(k, l)| (l.y, *k)).map_or(0, |q| q.0);
         Some(Sitio(i, k, b.hoja.lineas[k].letra_en(px, s, &mut metro(f))))
     }
-    pub fn poner_foto(&mut self, p: PathBuf, im: Option<image::RgbaImage>) { self.fotos.insert(p, im.map(|im| Foto { im, lista: None })); self.sucio = 0; }
+    pub fn poner_foto(&mut self, p: PathBuf, im: Option<image::RgbaImage>) { self.fotos.insert(p, im.map(|im| Foto { cuando: std::time::SystemTime::now(), im, lista: None })); self.sucio = 0; }
+    /// Al terminar una respuesta, las páginas que hayan cambiado desde que se dibujaron se dibujan otra vez.
+    pub fn repasar_paginas(&self, id: u32, px: &crate::terminal::Proxy) {
+        let v: Vec<_> = self.fotos.iter().filter(|(p, _)| pagina::es(p)).filter_map(|(p, f)| Some((p.clone(), f.as_ref()?.cuando))).collect();
+        if v.is_empty() { return; }
+        let px = px.clone();
+        std::thread::spawn(move || for (p, t) in v { if pagina::fecha(&p).is_some_and(|f| f > t) { if let Some(im) = pagina::foto(&p) { let _ = px.send_event(Aviso::FotoCharla(id, p, Some(im))); } } });
+    }
     /// Medidas con las que entra una foto; si aún no está, la pide.
     fn foto(&self, p: &Path, w: i32, h: i32, pide: &mut Vec<PathBuf>) -> Option<(i32, i32)> {
         match self.fotos.get(p) {
@@ -147,9 +154,11 @@ impl Vista {
                     }
                     b.h = alto + p(16.0);
                 }
-                Cosa::Dice { texto, .. } => {
+                Cosa::Dice { texto, de } => {
+                    // Lo que imprime un comando no abre páginas: solo lo que escribe un agente.
+                    let paginas = de != super::ejecutar::DE;
                     let esto = &*self;
-                    let h = componer(texto, ancho as f32, s, &mut |r| { let r = PathBuf::from(crate::config::expandir(r.strip_prefix("file://").unwrap_or(r))); (r.is_absolute() && es_foto(&r) && !(cfg!(windows) && crate::visor::de_red(&r.to_string_lossy()))).then(|| esto.foto(&r, p(440.0).min(ancho), p(320.0), pide)).flatten().map(|m| (r, m.0, m.1)) }, &mut metro(f));
+                    let h = componer(texto, ancho as f32, s, &mut |r| { let r = PathBuf::from(crate::config::expandir(r.strip_prefix("file://").unwrap_or(r))); let web = paginas && pagina::es(&r); (r.is_absolute() && (web || es_foto(&r)) && !(cfg!(windows) && crate::visor::de_red(&r.to_string_lossy()))).then(|| if web { esto.foto(&r, ancho, p(560.0), pide) } else { esto.foto(&r, p(440.0).min(ancho), p(320.0), pide) }).flatten().map(|m| (r, m.0, m.1)) }, &mut metro(f));
                     b.h = h.h + p(12.0);
                     b.hoja = h;
                 }
@@ -635,7 +644,7 @@ impl App {
                     Adorno::Cita => l.redondo(z.0, z.1, z.2, z.3, 1.5 * s, t.activo, 255),
                     Adorno::Raya => l.rect(z.0, z.1, z.2, 1, t.linea),
                     Adorno::Celda => l.borde(z.0, z.1, z.2, z.3, 0.0, t.linea, 255),
-                    Adorno::Foto(p) => { c.v.pintar_foto(l, p, z, 9.0 * s); if let Some(k) = recorte(z, area) { g.zona(k, Accion::Charla(id, Boton::Ver(p.clone()))); } }
+                    Adorno::Foto(p) => { c.v.pintar_foto(l, p, z, 9.0 * s); if let Some(k) = recorte(z, area) { g.zona(k, Accion::Charla(id, if pagina::es(p) { Boton::Navegar(p.clone()) } else { Boton::Ver(p.clone()) })); } }
                 }
             }
             for (z, q) in &b.toques {
@@ -724,7 +733,7 @@ impl App {
         if !pide.is_empty() {
             for p in &pide { c.v.fotos.insert(p.clone(), None); }
             let px = self.proxy.clone();
-            std::thread::spawn(move || for p in pide { let im = crate::sistema::derecha(&p).map(|i| if i.width() > 900 || i.height() > 700 { i.thumbnail(900, 700) } else { i }.into_rgba8()); let _ = px.send_event(Aviso::FotoCharla(id, p, im)); });
+            std::thread::spawn(move || for p in pide { if pagina::es(&p) { let im = pagina::foto(&p); let _ = px.send_event(Aviso::FotoCharla(id, p, im)); continue; } let im = crate::sistema::derecha(&p).map(|i| if i.width() > 900 || i.height() > 700 { i.thumbnail(900, 700) } else { i }.into_rgba8()); let _ = px.send_event(Aviso::FotoCharla(id, p, im)); });
         }
     }
     /// Arriba, siempre a la vista: en qué proyecto y en qué rama se está. Devuelve lo que queda para el chat.
