@@ -9,6 +9,13 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - Si Claude se queda parado esperando tu respuesta, arriba a la derecha queda un aviso naranja que late cada medio minuto hasta que le contestes. Al tocarlo vas a esa terminal.
 - Los subagentes de Claude, bajo su sesión en la barra izquierda: un numerito avisa cuántos hay y al tocarlo se despliegan. Toca uno para ver su conversación en una pestaña, como en Claude Code.
 - Las secciones de la barra izquierda se pliegan al tocar su título, y así se quedan al volver a abrir.
+- Llévate tus archivos a otro programa: arrástralos desde el árbol, o clic derecho y «Copiar». Una foto llega tal cual es, y también se puede arrastrar o copiar con `Ctrl+C` cuando la tienes abierta. En Linux hace falta Wayland.
+- En Wayland, soltar un archivo sobre la terminal escribe su ruta, como ya pasaba en los demás.
+- Clic derecho en un archivo o carpeta del árbol: crear, renombrar, duplicar, pegar, mover a la papelera, verlo en el explorador, copiar su ruta desde el proyecto y usar una foto de fondo. Nada pisa lo que ya existe.
+- «Pegar aquí» guarda en esa carpeta los archivos que copiaste o, en Linux, también una captura de pantalla.
+- Elige varios archivos con `Ctrl` o `Mayús` para copiarlos, arrastrarlos, duplicarlos o tirarlos juntos.
+- Un SVG abierto trae su barra: cambia cada color (o todos) con la paleta, una rueda de colores o su código, cópialo como imagen o guárdalo en PNG, JPG o SVG, de 256 a 4096 px. El original no se toca. Cualquier foto también se puede guardar como PNG o JPG con clic derecho.
+- Clic derecho en una pestaña: duplicarla, reabrir la última cerrada, abrir su carpeta, copiar la ruta y «Cerrar las de la derecha».
 
 ### Cambios
 
@@ -19,6 +26,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - Al abrir una terminal ya no salen dos líneas pegadas bajo las pestañas.
 - El desenfoque de la foto de fondo se ve igual de fuerte en pantallas con escala.
 - La lista de sesiones ya no deja un hueco cuando se acorta estando desplazada.
+- En una ventana angosta, «Terminal» y «Baúl» ya no se enciman en la barra de abajo.
 - Tras Ctrl+C o un Enter vacío, las etiquetas de la carpeta pasan al prompt nuevo en vez de quedarse en el viejo.
 
 ## [0.6.0] - 2026-12-24

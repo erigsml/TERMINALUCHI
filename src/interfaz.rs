@@ -87,6 +87,22 @@ impl Grafico {
     pub fn reloj(&mut self, l: &mut Lienzo, hora: u64, x: f32, base: f32, tam: f32, c: u32) -> f32 { self.relojes.push(hora); self.der(l, &hace(hora), x, base, tam, c) }
     pub fn ancho(&mut self, t: &str, tam: f32) -> f32 { self.fuentes.ancho(UI, tam * self.s, t) }
     pub fn icono(&mut self, l: &mut Lienzo, i: Icono, cx: f32, cy: f32, lado: f32, c: u32) { self.ic.dibujar(l, i, cx, cy, lado * self.s, c) }
+    /// Etiqueta con el nombre de un archivo, para que acompañe al ratón: píxeles con transparencia, ancho, alto y escala.
+    pub fn ficha(&mut self, nombre: &str, escala: i32) -> (Vec<u32>, i32, i32, i32) {
+        let (e, t) = (escala.max(1), tema::actual());
+        let k = e as f32;
+        let tx = self.fuentes.ancho(UI, 12.0 * k, nombre).min(220.0 * k);
+        // El lado tiene que ser múltiplo de la escala. A la izquierda y arriba, hueco para la flecha.
+        let (dx, dy) = (14 * e, 12 * e);
+        let (w, h) = (dx + (tx / k) as i32 * e + 21 * e, dy + 27 * e);
+        let (mut px, mut forma) = (vec![t.sobre; (w * h) as usize], vec![0u32; (w * h) as usize]);
+        Lienzo::new(&mut forma, w, h).redondo(dx, dy, w - dx, h - dy, 6.0 * k, 0xffffff, 255);
+        let mut l = Lienzo::new(&mut px, w, h);
+        l.borde(dx, dy, w - dx, h - dy, 6.0 * k, t.acento, 255);
+        self.fuentes.texto_max(&mut l, UI, 12.0 * k, nombre, (dx + 10 * e) as f32, dy as f32 + 17.6 * k, 221.0 * k, t.texto);
+        for (p, f) in px.iter_mut().zip(&forma) { let a = f & 255; *p = a << 24 | mezclar(0, *p & 0xffffff, a); }
+        (px, w, h, e)
+    }
     /// Trazo curvo y fino, en píxeles desde (x, y).
     pub fn curva(&mut self, l: &mut Lienzo, camino: &str, x: i32, y: i32, w: i32, h: i32, grosor: f32, c: u32) {
         if w <= 0 || h <= 0 { return; }
@@ -207,6 +223,7 @@ const PIE: f32 = 32.0;
 
 impl App {
     pub fn pintar(&mut self) {
+        self.aplicar_rueda();
         let (Some(mut g), Some(mut w)) = (self.g.take(), self.win.take()) else { return };
         let tam = w.v.inner_size();
         if let (Some(aw), Some(ah)) = (NonZeroU32::new(tam.width), NonZeroU32::new(tam.height)) {
@@ -577,11 +594,14 @@ impl App {
         let mut x = z.0 + g.p(6.0);
         let s = if n > 1 { format!("Terminal  {n}") } else { "Terminal".to_string() };
         let w = g.ancho(&s, 11.5) as i32 + g.p(34.0);
+        // Si no cabe, queda solo el icono.
+        let cabe = x + w <= limite;
+        let w = if cabe { w } else { g.p(28.0) };
         let en = g.zona((x, y, w, h), Accion::Abajo);
         if ab || en { l.redondo(x, y, w, h, 6.0 * g.s, if ab { t.activo } else { t.sobre }, 255); }
         let c = if ab || en { t.texto } else { t.tenue };
         g.icono(l, Icono::Terminal, (x + g.p(14.0)) as f32, cy, 13.0, if ab { t.acento } else { c });
-        g.txt(l, &s, (x + g.p(25.0)) as f32, by, 11.5, c);
+        if cabe { g.txt(l, &s, (x + g.p(25.0)) as f32, by, 11.5, c); }
         x += w + g.p(4.0);
         if self.panel().is_some_and(|p| p.propia.is_some()) { return; }
         // Carpeta: clic para ver sus archivos.
@@ -1012,13 +1032,29 @@ impl App {
             let y = ini + i as i32 * hf - des;
             let en = g.zona((g.p(5.0), y.max(ini), bw - g.p(11.0), y + hf - y.max(ini)), Accion::Arbol(f.ruta.clone(), f.dir));
             let abierto = !f.dir && self.panel().and_then(|p| p.vista.as_ref()).is_some_and(|v| v.ruta == f.ruta);
-            if en || abierto { l.redondo(g.p(5.0), y, bw - g.p(11.0), hf, 5.0 * g.s, if abierto { t.activo } else { t.sobre }, 255); }
+            let elegido = self.arbol.sel.contains(&f.ruta);
+            if en || abierto || elegido { l.redondo(g.p(5.0), y, bw - g.p(11.0), hf, 5.0 * g.s, if elegido { mezclar(t.barra, t.acento, if en { 80 } else { 58 }) } else if abierto { t.activo } else { t.sobre }, 255); }
             let x = m + g.p(f.prof as f32 * 12.0);
             let cy = (y + hf / 2) as f32;
             let oculto = f.nombre.starts_with('.');
             if f.dir { g.icono(l, if self.arbol.abierto(&f.ruta) { Icono::Abajo } else { Icono::Derecha }, (x + g.p(4.0)) as f32, cy, 10.0, t.apagado); }
             g.icono(l, if f.dir { Icono::Carpeta } else { Icono::Archivo }, (x + g.p(18.0)) as f32, cy, 13.0, if f.dir { mezclar(t.barra, t.acento, if oculto { 120 } else { 210 }) } else { t.apagado });
             let tx = (x + g.p(30.0)) as f32;
+            // Escribiendo su nombre.
+            let edita = match &self.renombra { Some((Renombre::Archivo(p, e), s)) if *p == f.ruta => Some((s, e.as_str())), Some((Renombre::Nuevo(..), s)) if f.ruta.as_os_str().is_empty() => Some((s, "")), _ => None };
+            if let Some((s, e)) = edita {
+                let (bx, w) = (tx as i32 - g.p(5.0), bw - g.p(8.0) - tx as i32 + g.p(5.0));
+                g.zona((bx, y, w, hf), Accion::Nada);
+                l.redondo(bx, y + g.p(1.0), w, hf - g.p(2.0), 4.0 * g.s, t.fondo, 255);
+                l.borde(bx, y + g.p(1.0), w, hf - g.p(2.0), 4.0 * g.s, t.acento, 255);
+                let fin = (bx + w) as f32 - 6.0 * g.s;
+                // Si no cabe, se ve el final, que es donde se escribe.
+                let mut v = format!("{s}▏");
+                while v.chars().count() > 1 && g.ancho(&v, 12.0) > fin - tx { v.remove(0); }
+                let q = g.txt(l, &v, tx, cy + 4.0 * g.s, 12.0, t.texto);
+                if !e.is_empty() && q < fin { g.txt_max(l, e, q, cy + 4.0 * g.s, 12.0, fin - q, t.apagado); }
+                continue;
+            }
             if f.prof == 0 { g.fuentes.texto_max(l, UI_B, 12.5 * g.s, &f.nombre, tx, cy + 4.2 * g.s, (bw - g.p(10.0)) as f32 - tx, t.texto); continue; }
             g.txt_max(l, &f.nombre, tx, cy + 4.0 * g.s, 12.0, (bw - g.p(10.0)) as f32 - tx, if oculto { t.apagado } else if f.dir { t.texto } else { mezclar(t.barra, t.texto, 205) });
         }
@@ -1279,7 +1315,7 @@ impl App {
         let (hi, hs, pad) = (g.p(25.0), g.p(9.0), g.p(5.0));
         let mut w: f32 = 0.0;
         let mut h = 2 * pad;
-        for i in &m.items { match i { Item::Sep => h += hs, Item::Proyecto(i) => { h += hi; w = w.max(self.espacios.get(*i).map(|e| g.ancho(&e.nombre, 12.5)).unwrap_or(0.0) + 110.0 * g.s); } Item::Colores(_) => { h += g.p(30.0); w = w.max(130.0 * g.s); } Item::Op(n, a, ..) => { h += hi; let k = g.ancho(n, 12.5) + g.ancho(a, 11.0); w = w.max(k); } } }
+        for i in &m.items { match i { Item::Sep => h += hs, Item::Proyecto(i) => { h += hi; w = w.max(self.espacios.get(*i).map(|e| g.ancho(&e.nombre, 12.5)).unwrap_or(0.0) + 110.0 * g.s); } Item::Colores(_) => { h += g.p(30.0); w = w.max(130.0 * g.s); } Item::Paleta(..) => { h += g.p(60.0); w = w.max(170.0 * g.s); } Item::Rueda => { h += g.p(140.0); w = w.max(182.0 * g.s); } Item::Op(n, a, ..) => { h += hi; let k = g.ancho(n, 12.5) + g.ancho(a, 11.0); w = w.max(k); } } }
         // Si alguna opción lleva icono, todos los textos se alinean con las que lo tienen.
         let sangra = g.p(if m.items.iter().any(|i| matches!(i, Item::Op(_, _, o, _) if icono_menu(o, &t).is_some())) { 34.0 } else { 14.0 });
         let w = w as i32 + g.p(48.0) + sangra;
@@ -1292,6 +1328,17 @@ impl App {
         let mut yy = y + pad;
         for i in &m.items {
             match i {
+                Item::Rueda => { self.tonos.pintar(l, g, x, yy); yy += g.p(140.0); }
+                Item::Paleta(id, de) => {
+                    let paso = (w - g.p(20.0)) as f32 / 8.0;
+                    for (i, c) in crate::dibujo::PALETA.iter().enumerate() {
+                        let (cx, cy) = (x as f32 + g.p(10.0) as f32 + paso * ((i % 8) as f32 + 0.5), (yy + g.p(15.0) + (i / 8) as i32 * g.p(29.0)) as f32);
+                        let en = g.zona(((cx - paso / 2.0) as i32, cy as i32 - g.p(14.0), paso as i32, g.p(28.0)), Accion::Menu(Orden::Pintar(*id, *de, Some(*c))));
+                        l.circulo(cx, cy, 9.0 * g.s, if en { t.texto } else { mezclar(t.fondo, t.texto, 60) });
+                        l.circulo(cx, cy, if en { 7.4 } else { 8.0 } * g.s, *c);
+                    }
+                    yy += g.p(60.0);
+                }
                 Item::Colores(q) => {
                     let act = self.grupos.iter().find(|x| x.id == *q).filter(|x| x.tono.is_none()).map(|x| x.color);
                     let paso = (w - g.p(20.0)) as f32 / COLORES.len() as f32;

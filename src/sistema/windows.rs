@@ -40,6 +40,100 @@ pub fn pide_pintar(v: &winit::window::Window) -> bool {
     let Ok(RawWindowHandle::Win32(h)) = v.window_handle().map(|h| h.as_raw()) else { return false };
     unsafe { windows_sys::Win32::Graphics::Gdi::GetUpdateRect(h.hwnd.get() as _, std::ptr::null_mut(), 0) != 0 }
 }
+/// Dónde está el ratón al soltar un archivo: el aviso de Windows no lo dice.
+pub fn raton(v: &winit::window::Window) -> Option<(f32, f32)> {
+    let mut p = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    let h = asa(v)?;
+    (unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) != 0 && windows_sys::Win32::Graphics::Gdi::ScreenToClient(h, &mut p) != 0 }).then_some((p.x as f32, p.y as f32))
+}
+fn asa(v: &winit::window::Window) -> Option<windows_sys::Win32::Foundation::HWND> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let RawWindowHandle::Win32(h) = v.window_handle().ok()?.as_raw() else { return None };
+    Some(h.hwnd.get() as _)
+}
+/// Sacar archivos de la ventana, copiándolos o arrastrándolos. Recibirlos ya lo hace la librería de ventanas,
+/// que también deja OLE listo en este hilo.
+pub struct Llevar;
+impl Llevar {
+    pub fn nuevo(_: &winit::window::Window, _: crate::terminal::Proxy) -> Option<Self> { Some(Llevar) }
+    pub fn copiar(&self, p: &[PathBuf]) -> bool {
+        use windows_sys::Win32::System::Ole::{OleFlushClipboard, OleSetClipboard};
+        // `OleFlushClipboard`: lo copiado sigue ahí aunque se cierre Terminaluchi.
+        Objeto::de(p).is_some_and(|o| unsafe { OleSetClipboard(o.0) >= 0 && OleFlushClipboard() >= 0 })
+    }
+    /// ¿Hay archivos que pegar?
+    pub fn hay(&self) -> bool { unsafe { windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable(windows_sys::Win32::System::Ole::CF_HDROP as u32) != 0 } }
+    pub fn traer(&self) -> Option<impl FnOnce() -> Option<crate::gestor::Traido> + Send + 'static> {
+        use windows_sys::Win32::{System::{DataExchange::*, Ole::CF_HDROP}, UI::Shell::DragQueryFileW};
+        let mut v = vec![];
+        unsafe {
+            if OpenClipboard(std::ptr::null_mut()) == 0 { return None; }
+            let h = GetClipboardData(CF_HDROP as u32);
+            if !h.is_null() {
+                for i in 0..DragQueryFileW(h as _, u32::MAX, std::ptr::null_mut(), 0) {
+                    let mut b = vec![0u16; DragQueryFileW(h as _, i, std::ptr::null_mut(), 0) as usize + 1];
+                    let n = DragQueryFileW(h as _, i, b.as_mut_ptr(), b.len() as u32) as usize;
+                    v.push(PathBuf::from(String::from_utf16_lossy(&b[..n])));
+                }
+            }
+            CloseClipboard();
+        }
+        (!v.is_empty()).then_some(move || Some(crate::gestor::Traido::Rutas(v)))
+    }
+    /// Vuelve cuando se suelta el botón.
+    pub fn arrastrar(&self, v: &winit::window::Window, p: &[PathBuf], _: (Vec<u32>, i32, i32, i32)) -> bool {
+        use windows_sys::Win32::{System::Ole::DROPEFFECT_COPY, UI::Shell::SHDoDragDrop};
+        let (Some(h), Some(o)) = (asa(v), Objeto::de(p)) else { return false };
+        let mut efecto = 0;
+        unsafe { SHDoDragDrop(h, o.0, std::ptr::null_mut(), DROPEFFECT_COPY, &mut efecto) >= 0 }
+    }
+}
+/// Un `IDataObject` con esos archivos, el mismo que daría el Explorador.
+struct Objeto(*mut core::ffi::c_void);
+impl Objeto {
+    fn de(v: &[PathBuf]) -> Option<Self> {
+        use windows_sys::Win32::UI::Shell::SHCreateDataObject;
+        const IDATAOBJECT: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x0000010e_0000_0000_c000_000000000046);
+        let ids: Vec<Ficha> = v.iter().map(|p| Ficha::de(p)).collect::<Option<_>>()?;
+        let ps: Vec<_> = ids.iter().map(|i| i.0 as *const _).collect();
+        let mut o = std::ptr::null_mut();
+        let r = unsafe { SHCreateDataObject(std::ptr::null(), ps.len() as u32, ps.as_ptr(), std::ptr::null_mut(), &IDATAOBJECT, &mut o) };
+        (r >= 0 && !o.is_null()).then_some(Objeto(o))
+    }
+}
+/// Cómo llama el Explorador a un archivo.
+struct Ficha(*mut windows_sys::Win32::UI::Shell::Common::ITEMIDLIST);
+impl Ficha {
+    fn de(p: &std::path::Path) -> Option<Self> {
+        // No entiende las barras normales.
+        let ruta = ancho(&p.to_str()?.replace('/', "\\"));
+        let mut id = std::ptr::null_mut();
+        (unsafe { windows_sys::Win32::UI::Shell::SHParseDisplayName(ruta.as_ptr(), std::ptr::null_mut(), &mut id, 0, std::ptr::null_mut()) } >= 0 && !id.is_null()).then_some(Ficha(id))
+    }
+}
+impl Drop for Ficha { fn drop(&mut self) { unsafe { windows_sys::Win32::UI::Shell::ILFree(self.0); } } }
+/// A la papelera de reciclaje. Si algo no cabe en ella, Windows pregunta antes de borrarlo del todo.
+pub fn papelera(v: &[PathBuf]) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::*;
+    let mut lista: Vec<u16> = v.iter().flat_map(|p| ancho(&p.to_string_lossy().replace('/', "\\"))).collect();
+    lista.push(0);
+    let mut o: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    o.wFunc = FO_DELETE;
+    o.pFrom = lista.as_ptr();
+    o.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT) as u16;
+    let r = unsafe { SHFileOperationW(&mut o) };
+    if r != 0 { Err(format!("Windows respondió con el error {r}")) } else if o.fAnyOperationsAborted != 0 { Err("Quedó cancelado".into()) } else { Ok(()) }
+}
+/// Abre el Explorador con ese archivo ya señalado.
+pub fn ver_en_carpeta(p: PathBuf) {
+    if let Some(f) = Ficha::de(&p) { unsafe { windows_sys::Win32::UI::Shell::SHOpenFolderAndSelectItems(f.0, 0, std::ptr::null(), 0); } }
+}
+impl Drop for Objeto {
+    fn drop(&mut self) {
+        // Los objetos COM empiezan por su tabla de funciones: `QueryInterface`, `AddRef` y `Release`.
+        unsafe { let tabla = *(self.0 as *const *const unsafe extern "system" fn(*mut core::ffi::c_void) -> u32); (*tabla.add(2))(self.0); }
+    }
+}
 pub fn soltar_memoria() {}
 /// Dónde guardar lo nuestro. A una aplicación de Microsoft Store, Windows le aparta su propia copia de AppData y las shells
 /// no la ven: por eso se usa la ruta real de esa copia, la misma para todos.

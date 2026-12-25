@@ -27,6 +27,8 @@ pub fn al_frente(v: &winit::window::Window, _: String) -> Option<()> { v.focus_w
 
 /// Panel que usan los avisos sobre config.toml: no es de ninguna terminal.
 pub const CONFIG: u32 = u32::MAX;
+/// Lo que falla con los archivos del árbol tampoco es de ninguna terminal.
+pub const ARCHIVOS: u32 = u32::MAX - 1;
 
 impl Notas {
     pub fn olvidar(&mut self, panel: u32) { self.v.retain(|n| n.panel != panel); let v = &self.v; self.tarjetas.retain(|t| v.iter().any(|n| n.id == t.0)); }
@@ -54,7 +56,7 @@ impl App {
         self.notas.tarjetas.retain(|t| v.iter().any(|n| n.id == t.0));
         self.notas.v.push(Nota { id, panel, agente, titulo, proyecto, texto, tipo, t: ahora_ms(), leida: false });
         if self.notas.v.len() > 40 { self.notas.v.remove(0); }
-        if panel == CONFIG || if agente.is_some() { self.cfg.avisos } else { self.cfg.avisos_comandos } {
+        if panel == CONFIG || panel == ARCHIVOS || if agente.is_some() { self.cfg.avisos } else { self.cfg.avisos_comandos } {
             if self.enfocada {
                 self.notas.tarjetas.push((id, Instant::now() + Duration::from_secs(if tipo == Tipo::Termino { 8 } else { 15 })));
                 if self.notas.tarjetas.len() > 3 { self.notas.tarjetas.remove(0); }

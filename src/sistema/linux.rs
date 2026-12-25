@@ -14,6 +14,20 @@ pub fn preparar() {
 }
 /// El escritorio conserva lo que se le entregó: aquí no hace falta.
 pub fn pide_pintar(_: &winit::window::Window) -> bool { false }
+/// A la papelera del escritorio, de donde se pueden recuperar.
+pub fn papelera(v: &[PathBuf]) -> Result<(), String> {
+    let o = Command::new("gio").arg("trash").arg("--").args(v).output().map_err(|_| "Hace falta «gio», que viene con GLib".to_string())?;
+    if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
+}
+/// Abre el explorador de archivos con ese ya señalado.
+pub fn ver_en_carpeta(p: PathBuf) {
+    std::thread::spawn(move || {
+        let bien = Command::new("gdbus").args(["call", "--session", "--timeout", "5", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1", "--method", "org.freedesktop.FileManager1.ShowItems", &format!("['{}']", super::llevar::enlace(&p)), ""]).output().is_ok_and(|o| o.status.success());
+        if !bien { if let Some(d) = p.parent() { abrir_fuera(&d.to_string_lossy()); } }
+    });
+}
+/// Dónde está el ratón al soltar un archivo, si el sistema no lo dijo ya.
+pub fn raton(_: &winit::window::Window) -> Option<(f32, f32)> { None }
 pub fn soltar_memoria() { unsafe { libc::malloc_trim(0); } }
 pub fn datos_locales() -> Option<std::path::PathBuf> { None }
 pub fn sin_prisa() { unsafe { libc::nice(10); } }

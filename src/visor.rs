@@ -14,13 +14,14 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use unicode_width::UnicodeWidthChar;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Boton { Editar, Autores, Historial, Ver(String), Codigo, Fondo, Zoom(i8), Guardar, Descartar, Plegar(u32), IrArchivo(u32), Abrir(PathBuf) }
+pub enum Boton { Editar, Autores, Historial, Ver(String), Codigo, Fondo, /** `None`: todos. */ Color(Option<u32>), Lado, CopiarPng, Sacar(crate::dibujo::Formato), Nada, Zoom(i8), Guardar, Descartar, Plegar(u32), IrArchivo(u32), Abrir(PathBuf) }
 
 #[derive(Clone, Default, Debug)]
 pub struct Commit { pub sha: String, pub autor: String, pub t: u64, pub msg: String }
 #[derive(Default)]
 pub struct Linea { pub txt: String, /** desde qué byte, color (255 = normal) y estilo */ pub tonos: Vec<(u32, u8, u8)> }
-pub enum Imagen { Mapa(image::RgbaImage), Svg(Box<resvg::usvg::Tree>) }
+pub fn ext_imagen(p: &Path) -> bool { p.extension().is_some_and(|e| ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "ico"].iter().any(|x| e.eq_ignore_ascii_case(x))) }
+pub enum Imagen { Mapa(image::RgbaImage), Svg(Box<crate::dibujo::Dibujo>) }
 pub enum Contenido { Cargando, Texto(Vec<Linea>), Parche(Box<Parche>, Vec<Linea>), Imagen(Imagen), Nada(String) }
 #[derive(Default)]
 pub struct Git { historial: Vec<Commit>, autores: Vec<Commit>, /** por línea, índice en `autores` */ pub lineas: Vec<u32> }
@@ -322,7 +323,7 @@ pub fn leer_texto(p: &Path) -> (Contenido, Option<Base>) {
     if chico { if let Some(c) = colorear_codigo(&t, &p.to_string_lossy()) { for (l, x) in v.iter_mut().zip(c) { if l.txt == x.txt { l.tonos = x.tonos; } } } }
     (Contenido::Texto(v), bien.then_some(Base { crlf, fecha }))
 }
-fn leer(p: &Path, codigo: bool) -> Contenido {
+pub fn leer(p: &Path, codigo: bool) -> Contenido {
     let e = ext(p);
     match e.as_str() {
         "svg" if !codigo => {
@@ -349,7 +350,7 @@ fn leer(p: &Path, codigo: bool) -> Contenido {
                 resolve_string: Box::new(move |h, o, r| if cfg!(windows) && !enlace_junto(h) { None } else { de_fabrica(h, o, r) }),
             };
             let res = resvg::usvg::Resolvers { font: &fuentes, image_href: imagenes };
-            match resvg::usvg::Tree::from_data(&b, &o, &res) { Ok(t) => Contenido::Imagen(Imagen::Svg(Box::new(t))), Err(e) => Contenido::Nada(format!("El SVG tiene un error: {e}")) }
+            match resvg::usvg::Tree::from_data(&b, &o, &res) { Ok(t) => Contenido::Imagen(Imagen::Svg(Box::new(crate::dibujo::Dibujo::nuevo(t, b.len())))), Err(e) => Contenido::Nada(format!("El SVG tiene un error: {e}")) }
         }
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico" => {
             match image::ImageReader::open(p).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string()).and_then(|r| r.decode().map_err(|e| e.to_string())) {
@@ -434,12 +435,21 @@ impl Vista {
             Parte::Tonos(n, v) => self.tenida(n, v, id, prox),
             _ if turno != self.turno => {}
             Parte::Contenido(Contenido::Texto(v), n, b) => { self.peso = n; self.recibir_texto(v, b); }
-            Parte::Contenido(c, n, _) => { if self.sucio() { return; } self.ed = None; self.cont = c; self.peso = n; self.cols = 0; self.cache = None; if self.asoma { self.enfocar_archivo(); } }
+            Parte::Contenido(c, n, _) => { if self.sucio() { return; } self.ed = None;
+                let antes = std::mem::replace(&mut self.cont, c);
+                // Si el archivo cambió, siguen los colores que ya le habías puesto.
+                if let (Contenido::Imagen(Imagen::Svg(a)), Contenido::Imagen(Imagen::Svg(d))) = (antes, &mut self.cont) { d.lado = a.lado; d.cambios = a.cambios; d.cambios.retain(|c| d.colores.contains(&c.0)); d.rehacer(); }
+                 self.peso = n; self.cols = 0; self.cache = None; if self.asoma { self.enfocar_archivo(); } }
             Parte::Colores(v) => if let Contenido::Parche(_, l) = &mut self.cont { for (i, x) in v { if l.get(i).is_some_and(|q| q.txt == x.txt) { l[i].tonos = x.tonos; } } },
             // Con cambios sin guardar, los autores ya no casarían con las líneas.
             Parte::Git(mut g) => { if self.sucio() { g.lineas = std::mem::take(&mut self.git.lineas); g.autores = std::mem::take(&mut self.git.autores); } self.git = g; }
         }
     }
+    /// Una imagen entera a la vista: arrastrarla la saca de la ventana. Ampliada, se mueve.
+    pub fn se_lleva(&self) -> bool { self.es_imagen() && self.zoom == 0.0 && self.commit.is_none() }
+    pub fn olvidar_dibujado(&mut self) { self.cache = None; }
+    /// ¿Se está viendo sobre fondo oscuro?
+    pub fn oscuro(&self) -> bool { self.fondo == 2 }
     pub fn es_imagen(&self) -> bool { matches!(self.cont, Contenido::Imagen(_)) }
     pub fn lineas(&self) -> &[Linea] { if let Contenido::Texto(t) | Contenido::Parche(_, t) = &self.cont { t } else { &[] } }
 
@@ -679,7 +689,16 @@ impl App {
         match &v.cont {
             Contenido::Cargando => {}
             Contenido::Nada(s) => { g.txt(l, s, (z.0 + g.p(18.0)) as f32, (z.1 + g.p(30.0)) as f32, 13.0, t.tenue); }
-            Contenido::Imagen(_) => dibujar_imagen(l, g, z, v),
+            Contenido::Imagen(im) => {
+                let mut z = z;
+                if let (Imagen::Svg(d), false) = (im, v.asoma) {
+                    let h = g.p(38.0);
+                    z.3 -= h;
+                    v.zona = z;
+                    crate::dibujo::barra(l, g, id, (z.0, z.1 + z.3, z.2, h), d, crate::dibujo::escribiendo(&self.renombra, id), self.llevar.is_some());
+                }
+                dibujar_imagen(l, g, z, v)
+            }
             Contenido::Texto(_) => dibujar_texto(l, g, id, z, v, self.enfocada && self.foco() == id),
             Contenido::Parche(..) => parche::dibujar(l, g, id, z, v),
         }
@@ -806,7 +825,7 @@ fn dibujar_texto(l: &mut Lienzo, g: &mut Grafico, id: u32, z: Rect, v: &mut Vist
 fn dibujar_imagen(l: &mut Lienzo, g: &mut Grafico, z: Rect, v: &mut Vista) {
     let t = g.t;
     let Contenido::Imagen(im) = &v.cont else { return };
-    let (iw, ih) = match im { Imagen::Mapa(m) => (m.width() as f32, m.height() as f32), Imagen::Svg(s) => (s.size().width(), s.size().height()) };
+    let (iw, ih) = match im { Imagen::Mapa(m) => (m.width() as f32, m.height() as f32), Imagen::Svg(s) => (s.arbol.size().width(), s.arbol.size().height()) };
     let m = 28.0 * g.s;
     let cabe = ((z.2 as f32 - 2.0 * m) / iw).min((z.3 as f32 - 2.0 * m - 18.0 * g.s) / ih).max(0.01);
     // Las fotos pequeñas no se agrandan solas; un SVG sí, porque no pierde calidad.
@@ -835,7 +854,7 @@ fn dibujar_imagen(l: &mut Lienzo, g: &mut Grafico, z: Rect, v: &mut Vista) {
                 let clave = (x - a, y - b, w, h);
                 if v.cache.as_ref().is_none_or(|c| (c.0, c.1, c.2) != (clave, vw, vh)) {
                     if let Some(mut p) = resvg::tiny_skia::Pixmap::new(vw as u32, vh as u32) {
-                        resvg::render(s, resvg::tiny_skia::Transform::from_row(w as f32 / iw, 0.0, 0.0, h as f32 / ih, clave.0 as f32, clave.1 as f32), &mut p.as_mut());
+                        resvg::render(s.a_la_vista(), resvg::tiny_skia::Transform::from_row(w as f32 / iw, 0.0, 0.0, h as f32 / ih, clave.0 as f32, clave.1 as f32), &mut p.as_mut());
                         let d = p.pixels().iter().flat_map(|q| { let c = q.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect();
                         v.cache = Some((clave, vw, vh, d));
                     }

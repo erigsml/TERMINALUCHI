@@ -34,6 +34,13 @@ pub enum Aviso {
     Baul(u64, Box<Result<crate::boveda::Boveda, crate::boveda::Fallo>>),
     Fin(u32),
     Portapapeles(String),
+    /// Archivos soltados en la ventana y dónde, sin contar la escala de la pantalla.
+    #[cfg_attr(windows, allow(dead_code))]
+    Suelta(Vec<std::path::PathBuf>, f32, f32),
+    /// Un dibujo sacado como imagen, y si era para copiarlo.
+    Exportado(bool, Result<std::path::PathBuf, String>),
+    /// Terminó algo con archivos: qué decir si falló, y lo que quedó hecho.
+    Archivos(&'static str, Result<Vec<std::path::PathBuf>, String>),
     Mensaje(u32, String),
     ComandoIniciado(u32),
     ComandoTerminado(u32),

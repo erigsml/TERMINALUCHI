@@ -3,6 +3,10 @@
 mod linux;
 #[cfg(unix)]
 pub use linux::*;
+#[cfg(unix)]
+mod llevar;
+#[cfg(unix)]
+pub use llevar::Llevar;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -23,4 +27,14 @@ pub fn azar() -> std::io::Result<String> {
     let mut b = [0u8; 16];
     bytes_al_azar(&mut b)?;
     Ok(format!("{:032x}", u128::from_ne_bytes(b)))
+}
+
+/// Una foto ya girada como se tomó: las del celular guardan aparte hacia dónde va el derecho.
+pub fn derecha(p: &std::path::Path) -> Option<image::DynamicImage> {
+    use image::ImageDecoder;
+    let mut d = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    let giro = d.orientation().ok()?;
+    let mut i = image::DynamicImage::from_decoder(d).ok()?;
+    i.apply_orientation(giro);
+    Some(i)
 }

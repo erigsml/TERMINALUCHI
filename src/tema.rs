@@ -55,7 +55,7 @@ static ACTUAL: RwLock<Tema> = RwLock::new(INCLUIDOS[0].1);
 pub fn actual() -> Tema { *ACTUAL.read() }
 pub fn poner(t: Tema) { *ACTUAL.write() = t; }
 
-fn hex(s: &str) -> Option<u32> {
+pub fn hex(s: &str) -> Option<u32> {
     let h = &s[s.find('#')? + 1..];
     let h: String = h.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
     match h.len() {

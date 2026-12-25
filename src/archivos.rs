@@ -9,6 +9,12 @@ pub struct Arbol {
     /// Carpetas de un espacio de trabajo; vacío si solo se mira `raiz`.
     raices: Vec<PathBuf>,
     abiertos: HashSet<PathBuf>, pub filas: Vec<Fila>,
+    /// Los elegidos con Ctrl o Mayús.
+    pub sel: Vec<PathBuf>,
+    /// Desde dónde se elige un tramo.
+    ancla: Option<PathBuf>,
+    /// Se está escribiendo el nombre de algo nuevo: en qué carpeta y si es otra carpeta.
+    pub nuevo: Option<(PathBuf, bool)>,
 }
 
 impl Arbol {
@@ -18,6 +24,30 @@ impl Arbol {
     /// Varias carpetas a la vez, como un «workspace» de VS Code. `raiz` pasa a ser su nombre.
     pub fn ir_varias(&mut self, nombre: &str, v: &[PathBuf]) {
         if self.raiz != Path::new(nombre) || self.raices != v { self.raiz = nombre.into(); self.raices = v.to_vec(); self.recargar(); }
+    }
+    pub fn abrir(&mut self, p: &Path) { self.abiertos.insert(p.into()); }
+    pub fn es_raiz(&self, p: &Path) -> bool { self.filas.iter().any(|f| f.prof == 0 && f.ruta == p) }
+    /// Una carpeta cambió de nombre: sigue desplegada, y lo de dentro también.
+    pub fn mudar(&mut self, de: &Path, a: &Path) {
+        self.abiertos = self.abiertos.drain().map(|p| match p.strip_prefix(de) { Ok(r) if r.as_os_str().is_empty() => a.into(), Ok(r) => a.join(r), Err(_) => p }).collect();
+    }
+    /// Clic con Ctrl (suma o quita) o con Mayús (todo el tramo).
+    pub fn elegir(&mut self, p: &Path, tramo: bool) {
+        if self.es_raiz(p) { return; }
+        let pos = |q: &Path| self.filas.iter().position(|f| f.ruta == q);
+        if let (true, Some(b)) = (tramo, pos(p)) {
+            let a = self.ancla.as_deref().and_then(pos).unwrap_or(b);
+            self.sel = self.filas[a.min(b)..=a.max(b)].iter().filter(|f| f.prof > 0).map(|f| f.ruta.clone()).collect();
+            return;
+        }
+        self.ancla = Some(p.into());
+        if let Some(i) = self.sel.iter().position(|q| q == p) { self.sel.remove(i); } else { self.sel.push(p.into()); }
+    }
+    pub fn soltar_eleccion(&mut self, p: &Path) { self.sel.clear(); self.ancla = Some(p.into()); }
+    /// Todos los elegidos si `p` es uno de ellos; si no, solo `p`.
+    pub fn elegidos(&self, p: &Path) -> Vec<PathBuf> {
+        if !self.sel.iter().any(|q| q == p) { return vec![p.into()]; }
+        self.filas.iter().filter(|f| self.sel.contains(&f.ruta)).map(|f| f.ruta.clone()).collect()
     }
     pub fn abierto(&self, p: &Path) -> bool { self.abiertos.contains(p) }
     pub fn alternar(&mut self, p: &Path) {
@@ -33,8 +63,12 @@ impl Arbol {
             self.filas.push(Fila { nombre: if r == crate::config::home() { "~".into() } else { r.file_name().map(|n| n.to_string_lossy().into()).unwrap_or_else(|| "/".into()) }, ruta: r.clone(), dir: true, prof: 0 });
             if abrir { self.leer(&r, 1); }
         }
+        let f = &self.filas;
+        self.sel.retain(|p| f.iter().any(|f| f.ruta == *p));
     }
     fn leer(&mut self, d: &Path, prof: u16) {
+        // Una fila sin nombre, donde se escribe el de lo nuevo.
+        if let Some((_, dir)) = self.nuevo.as_ref().filter(|n| n.0 == d) { let dir = *dir; self.filas.push(Fila { ruta: PathBuf::new(), nombre: String::new(), dir, prof }); }
         let Ok(rd) = std::fs::read_dir(d) else { return };
         let mut v: Vec<(bool, String, PathBuf)> = rd.flatten().take(3000).filter_map(|e| {
             let n = e.file_name().to_string_lossy().into_owned();
