@@ -18,12 +18,9 @@ fn navegador() -> Option<PathBuf> {
     let rutas: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH")?).collect();
     v.iter().find_map(|n| rutas.iter().map(|d| d.join(n)).find(|p| p.is_file()))
 }
+/// En Windows no: una página puede pedir `file://otro-equipo/…`, que no pasa por la red del navegador, y Windows mandaría tus credenciales.
 #[cfg(windows)]
-fn navegador() -> Option<PathBuf> {
-    let v = [r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe", r"BraveSoftware\Brave-Browser\Application\brave.exe"];
-    let casas: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(|k| std::env::var_os(k).map(PathBuf::from)).collect();
-    v.iter().find_map(|n| casas.iter().map(|d| d.join(n)).find(|p| p.is_file()))
-}
+fn navegador() -> Option<PathBuf> { None }
 
 /// Tarda lo que un navegador en abrir: siempre fuera del hilo de la ventana.
 pub fn foto(p: &Path) -> Option<RgbaImage> {
@@ -71,6 +68,7 @@ mod pruebas {
         assert!(!es(Path::new("/a/b.png")) && !es(Path::new("/a/html")));
     }
     /// Necesita un navegador: `cargo test -- --ignored pagina`.
+    #[cfg(unix)]
     #[test]
     #[ignore]
     fn dibuja_sin_red() {
