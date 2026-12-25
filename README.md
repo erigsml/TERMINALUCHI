@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.microsoft.com/detail/9PBQ6D9SZJW9"><img src="https://get.microsoft.com/images/es%20dark.svg" height="52" alt="Descargar Terminaluchi en Microsoft Store"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/erigsml/TERMINALUCHI/releases/latest">Descargar</a>
   ·
   <a href="#instalación">Instalación</a>
@@ -217,6 +221,12 @@ Queda en el menú de aplicaciones. Se instala solo para tu usuario, sin `sudo`. 
 [JetBrains Mono](https://www.jetbrains.com/lp/mono/) e [Inter](https://rsms.me/inter/), que son las que usa de fábrica.
 
 ### Windows (en pruebas)
+
+<a href="https://apps.microsoft.com/detail/9PBQ6D9SZJW9"><img src="https://get.microsoft.com/images/es%20dark.svg" height="44" alt="Descargar Terminaluchi en Microsoft Store"></a>
+
+Desde la Store se instala sin avisos y se actualiza sola, aunque las versiones nuevas llegan antes a GitHub: hoy ahí está la 0.5.0, sin el Baúl.
+
+O con el instalador:
 
 1. Baja `Terminaluchi-Instalador.exe` de [**Releases**](https://github.com/erigsml/TERMINALUCHI/releases/latest).
 2. Ábrelo y sigue los pasos. No pide ser administrador.
