@@ -7,6 +7,7 @@ use crate::fuentes::{Fuentes, MONO, UI, UI_B};
 use crate::iconos::Icono;
 use crate::interfaz::Grafico;
 use crate::lienzo::{Lienzo, mezclar};
+use crate::pedidos::claro;
 use crate::terminal::Aviso;
 use crate::tema::Tema;
 use crate::uso::duracion;
@@ -36,6 +37,8 @@ pub struct Vista {
     /// La escala con la que se pintó: la de la ventana por el tamaño del chat.
     s: f32,
     abiertos: HashSet<usize>,
+    /// Lo que se ha visto de cada nota propuesta.
+    pub propuestas: HashMap<usize, Propuesta>,
     pub sel: Option<(Sitio, Sitio)>,
     fotos: HashMap<PathBuf, Option<Foto>>,
     /// Cuánto se bajó en lo que pide permiso.
@@ -44,6 +47,23 @@ pub struct Vista {
     tope_permiso: f32,
 }
 fn de_nota(b: &Boton) -> &'static str { match b { Boton::VerNota(_) => "Ver", Boton::DeshacerNota(_) => "Deshacer", Boton::AceptarNota(_, true) => "Guardar", Boton::AceptarNota(..) => "No", _ => "" } }
+/// Para aceptar una nota hay que haberla visto de arriba abajo, y que el botón no acabe de llegar bajo el ratón.
+#[derive(Default)]
+pub struct Propuesta { alto: i32, /** Hasta dónde se ha visto, sin saltos desde el principio. */ visto: i32, boton: Option<(Rect, std::time::Instant)> }
+impl Propuesta {
+    /// Lo que se ve ahora, contando desde donde empieza la tarjeta.
+    fn ver(&mut self, (desde, hasta): (i32, i32), alto: i32, boton: Option<Rect>, ahora: std::time::Instant) {
+        if self.alto != alto { *self = Self { alto, ..Default::default() }; }
+        if desde <= self.visto { self.visto = self.visto.max(hasta.min(alto)); }
+        self.boton = boton.map(|z| (z, self.boton.filter(|b| b.0 == z).map_or(ahora, |b| b.1)));
+    }
+    pub fn entera(&self) -> bool { self.alto > 0 && self.visto >= self.alto }
+    pub fn quieta(&self, ahora: std::time::Instant) -> bool { self.boton.is_some_and(|b| ahora.saturating_duration_since(b.1).as_millis() >= 400) }
+}
+/// Dónde va a quedar una nota propuesta y a quién le llega.
+fn destino(ruta: &str, q: &crate::memoria::Pedido) -> String {
+    match (ruta.split('/').next().unwrap_or(""), &q.proyecto) { ("Proyectos", Some(p)) => format!("Proyectos · solo en {}", p.nombre), (c, _) => format!("{c} · la recibirán los agentes en todos tus proyectos") }
+}
 fn metro(f: &mut Fuentes) -> impl FnMut(u8, f32, char) -> f32 + '_ { |cara, px, c| { let mut b = [0; 4]; f.ancho(cara, px, c.encode_utf8(&mut b)) } }
 fn metro_de(f: &mut Fuentes, px: f32, t: &str) -> i32 { f.ancho(UI, px, t).ceil() as i32 }
 fn color(t: &Tema, q: Tono) -> u32 { match q { Tono::Texto => t.texto, Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Verde => t.verde, Tono::Rojo => t.rojo } }
@@ -224,15 +244,21 @@ impl Vista {
                     b.h = h.h + p(18.0);
                     b.hoja = h;
                 }
-                Cosa::Memoria { id, ruta, titulo, de, nueva, deshecha, propuesta } => {
+                Cosa::Memoria { id, ruta, titulo, de, nueva, deshecha, propuesta, quita } => {
+                    let titulo = claro(titulo);
                     let t = match propuesta { _ if *deshecha && id.is_empty() => format!("«{titulo}» no se guardó en la memoria"), _ if *deshecha => format!("Deshecho: «{titulo}» quedó como estaba en la memoria"), Some(_) => format!("{} quiere {} en la memoria: «{titulo}»", nombre_motor(de), if *nueva { "guardar" } else { "actualizar" }), None => format!("{} {} en la memoria: «{titulo}»", nombre_motor(de), if *nueva { "guardó" } else { "actualizó" }) };
                     let mut h = plano(&t, (ancho - p(52.0)) as f32, Estilo::de(UI, 12.5, if *deshecha { Tono::Apagado } else { Tono::Texto }), p(19.0), s, &mut metro(f));
                     // Entera: lo que no se ve no se puede aceptar.
                     if let Some(q) = propuesta {
-                        let d = plano(&format!("{}\n\n{}", q.resumen, q.texto), (ancho - p(52.0)) as f32, Estilo::de(UI, 12.5, Tono::Tenue), p(19.0), s, &mut metro(f));
-                        let y = h.h + p(6.0);
-                        for mut l in d.lineas { l.y += y; h.lineas.push(l); }
-                        h.h = y + d.h;
+                        // También los caracteres que podrían disfrazar algo.
+                        let ver = |t: &str| t.lines().map(claro).collect::<Vec<_>>().join("\n");
+                        for (t, tono) in [(claro(&destino(ruta, q)), Tono::Apagado), (ver(&format!("{}\n\n{}", q.resumen, q.texto)), Tono::Tenue), (if quita.is_empty() { String::new() } else { format!("Se quita de la nota:\n{}", ver(quita)) }, Tono::Rojo)] {
+                            if t.is_empty() { continue; }
+                            let d = plano(&t, (ancho - p(52.0)) as f32, Estilo::de(UI, 12.5, tono), p(19.0), s, &mut metro(f));
+                            let y = h.h + p(6.0);
+                            for mut l in d.lineas { l.y += y; h.lineas.push(l); }
+                            h.h = y + d.h;
+                        }
                     }
                     for l in &mut h.lineas { l.y += p(10.0); for t in &mut l.trozos { t.x += p(36.0) as f32; } }
                     if !*deshecha {
@@ -665,6 +691,10 @@ impl App {
         let bloques = std::mem::take(&mut c.v.bloques);
         for (i, b) in bloques.iter().enumerate() {
             let y = base + b.y;
+            if let Some((z, Boton::AceptarNota(k, _))) = b.toques.first() {
+                let z = (x0 + z.0, y + z.1, z.2, z.3);
+                c.v.propuestas.entry(*k).or_default().ver((area.1 - y, area.1 + area.3 - y), z.1 + z.3 - y, Some(z).filter(|z| recorte(*z, area) == Some(*z)), std::time::Instant::now());
+            }
             if y + b.h < area.1 - g.p(40.0) || y > area.1 + area.3 { continue; }
             let en = dentro((x0, y, col, b.h), g.raton.0, g.raton.1) && dentro(area, g.raton.0, g.raton.1);
             for (z, q) in &b.fotos {
@@ -961,5 +991,28 @@ mod pruebas {
         let (_, b, yb) = marcado(&v, &mut g, x0, 1, 2, 2, 7).unwrap();
         let (a, b) = (v.sitio(a, ya, 1.0, &mut g.fuentes).unwrap(), v.sitio(b, yb, 1.0, &mut g.fuentes).unwrap());
         for par in [(a, b), (b, a)] { v.sel = Some(par); assert_eq!(v.seleccion().as_deref(), Some("negrita con código y ✅ emoji\n\n• lista")); }
+    }
+    #[test]
+    fn una_nota_se_acepta_vista_y_quieta() {
+        let t = std::time::Instant::now();
+        let d = |n| t + std::time::Duration::from_millis(n);
+        let z = (0, 300, 60, 28);
+        let mut p = Propuesta::default();
+        assert!(!p.entera() && !p.quieta(d(900)));
+        // Solo se ve el final, que es donde está el botón.
+        p.ver((500, 900), 800, Some(z), t);
+        assert!(!p.entera() && p.quieta(d(400)));
+        // Saltar al principio no basta: falta lo de en medio.
+        p.ver((-10, 390), 800, None, d(500));
+        p.ver((500, 900), 800, Some(z), d(600));
+        assert!(!p.entera() && !p.quieta(d(900)) && p.quieta(d(1000)));
+        p.ver((200, 600), 800, None, d(1100));
+        p.ver((500, 900), 800, Some(z), d(1200));
+        assert!(p.entera());
+        // Si el botón se mueve, se vuelve a esperar. Si la nota cambia de forma, se vuelve a mirar.
+        p.ver((490, 890), 800, Some((0, 310, 60, 28)), d(2000));
+        assert!(p.entera() && !p.quieta(d(2399)) && p.quieta(d(2400)));
+        p.ver((490, 890), 900, Some(z), d(3000));
+        assert!(!p.entera());
     }
 }

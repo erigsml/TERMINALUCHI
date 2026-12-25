@@ -254,10 +254,12 @@ impl Almacen {
     /// Todo lo que se comprueba al guardar, sin guardar. Dice cómo quedaría.
     pub fn revisar(&self, p: &Pedido) -> Result<Cambio, String> { self.escribir(p, true) }
     fn escribir(&self, p: &Pedido, solo_ver: bool) -> Result<Cambio, String> {
-        let titulo = nota::titulo(&p.titulo)?;
-        let texto: String = p.texto.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
+        // Sin letras invisibles ni texto al revés: lo que se guarda es lo que se ve.
+        let limpio = crate::pedidos::limpio;
+        let titulo = nota::titulo(&limpio(&p.titulo))?;
+        let texto = limpio(&p.texto);
         let texto = texto.trim();
-        let resumen = nota::una_linea(&p.resumen);
+        let resumen = nota::una_linea(&limpio(&p.resumen));
         if resumen.is_empty() { return Err("Falta el resumen: una línea que diga de qué trata".into()); }
         if resumen.chars().count() > 200 { return Err("El resumen es muy largo: que quepa en 200 letras".into()); }
         if texto.is_empty() { return Err("Falta el texto de la nota".into()); }

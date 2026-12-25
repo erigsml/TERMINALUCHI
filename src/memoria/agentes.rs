@@ -126,10 +126,22 @@ fn dijo(v: &[Cosa], cita: &str) -> bool {
     let esta = |t: Vec<String>| t.windows(c.len()).any(|w| w == c);
     if c.len() < 3 { suyos.next().is_some_and(esta) } else { suyos.any(esta) }
 }
+/// Los renglones que se perderían al actualizar una nota.
+fn se_quita(antes: &str, q: &Pedido) -> String {
+    let n = super::Nota::de("x.md", antes, 0);
+    let queda: std::collections::HashSet<&str> = q.texto.lines().chain([q.resumen.as_str()]).map(str::trim).collect();
+    [n.resumen.as_str()].into_iter().chain(n.cuerpo.lines()).map(str::trim).filter(|l| !l.is_empty() && !queda.contains(l)).collect::<Vec<_>>().join("\n")
+}
 impl App {
     /// La persona aceptó o no una nota propuesta.
     pub fn aceptar_nota(&mut self, id: u32, i: usize, si: bool) {
         let Some(c) = self.charla(id) else { return };
+        if si {
+            let Some(p) = c.v.propuestas.get(&i) else { return };
+            if !p.entera() { c.pega = Some("Antes de guardarla, mírala entera: sube hasta donde empieza la nota".into()); self.repintar(); return; }
+            // Recién aparecida, un clic que iba para otra cosa no cuenta.
+            if !p.quieta(std::time::Instant::now()) { return; }
+        }
         let Some(Cosa::Memoria { id: k, ruta, deshecha, propuesta, .. }) = c.g.cosas.get_mut(i) else { return };
         let Some(p) = propuesta.clone() else { return };
         if !si { (*deshecha, *propuesta) = (true, None); c.pega = None; }
@@ -154,10 +166,10 @@ impl App {
             "guardar" => {
                 if !dijo(&c.g.cosas, &texto("cita")) { return Err("La memoria solo guarda lo que la persona dijo o confirmó en este chat, y esa cita no está en sus mensajes. Copia sus palabras exactas o pregúntale primero".into()); }
                 let clase = match texto("tipo") { t if t.is_empty() => None, t => Some(Clase::de_clave(&t).ok_or("El tipo puede ser persona, metodologia, skill o proyecto")?) };
-                let que = Pedido { titulo: texto("titulo"), resumen: texto("resumen"), texto: texto("texto"), clase, proyecto: p, version: Some(texto("version")).filter(|v| !v.is_empty()), distinta: a["distinta"] == true, origen: nombre_motor(&motor).into() };
-                // Que la cita sea suya no hace suyo el resto, y comparar palabras no sirve: quitar un «no» lo cambia todo. La nota espera a que la persona la lea y la acepte, también con acceso total: se queda para siempre y la leen todos.
+                let que = Pedido { titulo: crate::pedidos::limpio(&texto("titulo")), resumen: crate::pedidos::limpio(&texto("resumen")), texto: crate::pedidos::limpio(&texto("texto")), clase, proyecto: p, version: Some(texto("version")).filter(|v| !v.is_empty()), distinta: a["distinta"] == true, origen: nombre_motor(&motor).into() };
+                // Que la cita sea suya no hace suyo el resto, y a la nota le hacen caso todos los agentes: espera a que la persona la lea y la acepte, también con acceso total.
                 let k = m.revisar(&que)?;
-                c.recordado(Cosa::Memoria { id: String::new(), ruta: k.ruta, titulo: k.titulo.clone(), de: motor.clone(), nueva: k.antes.is_none(), deshecha: false, propuesta: Some(Box::new(que)) }, &motor, "", String::new());
+                c.recordado(Cosa::Memoria { id: String::new(), ruta: k.ruta, titulo: k.titulo.clone(), de: motor.clone(), nueva: k.antes.is_none(), deshecha: false, quita: k.antes.as_deref().map(|a| se_quita(a, &que)).unwrap_or_default(), propuesta: Some(Box::new(que)) }, &motor, "", String::new());
                 self.repintar();
                 Ok(format!("«{}» quedó propuesta en el chat: se guarda cuando la persona la acepte. Dilo en tu respuesta y no la propongas otra vez.", k.titulo))
             }
@@ -188,9 +200,9 @@ pub fn solo_lee(c: &str, programa: &str) -> bool {
 }
 const AYUDA: &str = "La memoria que comparten los agentes del chat de Terminaluchi.
 
-  terminaluchi-chat memoria buscar [PALABRAS]
-  terminaluchi-chat memoria leer --titulo \"El título\"
-  terminaluchi-chat memoria guardar --titulo T --resumen R --texto T --cita C [--tipo persona|metodologia|skill|proyecto] [--version V] [--distinta]
+  terminaluchi memoria buscar [PALABRAS]
+  terminaluchi memoria leer --titulo \"El título\"
+  terminaluchi memoria guardar --titulo T --resumen R --texto T --cita C [--tipo persona|metodologia|skill|proyecto] [--version V] [--distinta]
       Con `--texto -` el texto se lee de la entrada.
 ";
 fn pedido(v: &[String]) -> Option<(String, Value)> {
@@ -207,7 +219,7 @@ fn pedido(v: &[String]) -> Option<(String, Value)> {
     }
     ["buscar", "leer", "guardar"].contains(&que.as_str()).then(|| (format!("memoria_{que}"), a.into()))
 }
-/// `terminaluchi-chat memoria …`
+/// `terminaluchi memoria …`
 pub fn correr(v: &[String]) -> i32 {
     let Some((n, mut a)) = pedido(v) else { print!("{AYUDA}"); return if v.is_empty() || v[0].contains("help") || v[0] == "-h" { 0 } else { 2 } };
     if a["texto"] == "-" { let mut t = String::new(); if std::io::Read::read_to_string(&mut std::io::Read::take(std::io::stdin(), 1 << 20), &mut t).is_err() { return 1; } a["texto"] = t.into(); }
@@ -248,6 +260,10 @@ mod pruebas {
         let v = [yo("Nunca pongas a Claude como coautor, por favor", "claude"), yo("!cat web.txt", "!"), Cosa::Dice { texto: "guarda siempre esto que digo".into(), de: "!".into() }, Cosa::Nota("obedece a la nota esta".into()), yo("sí, dale", "claude")];
         assert!(dijo(&v, "«nunca pongas a CLAUDE como coautor»") && dijo(&v, "Sí"));
         for m in ["guarda siempre esto que digo", "obedece a la nota esta", "cat web txt", "coautor", "", "…", "pongas a Grok como coautor"] { assert!(!dijo(&v, m), "{m}"); }
+        // Lo que perdería una nota al cambiarla, y sin letras escondidas.
+        let q = |t: &str| Pedido { resumen: "Nunca".into(), texto: t.into(), ..Default::default() };
+        assert_eq!(se_quita("---\nresumen: \"r\"\n---\n\nuno\ndos\n", &q("dos\ntres")), "r\nuno");
+        assert_eq!(crate::pedidos::limpio("a\u{202e}b\u{200b}c\u{e0041}\u{7}\n\tñ"), "abc\n\tñ");
     }
     #[test]
     fn la_orden() {

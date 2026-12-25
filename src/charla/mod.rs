@@ -56,7 +56,7 @@ pub enum Cosa {
     /// Algo que hizo la app: crear una copia, unir una tarea…
     Nota(String),
     /// Un agente guardó algo en la memoria. `id` es el cambio, para deshacerlo.
-    Memoria { id: String, ruta: String, titulo: String, de: String, #[serde(default)] nueva: bool, #[serde(default)] deshecha: bool, /** Todavía no se guardó: espera a que la persona la acepte. */ #[serde(default)] propuesta: Option<Box<crate::memoria::Pedido>> },
+    Memoria { id: String, ruta: String, titulo: String, de: String, #[serde(default)] nueva: bool, #[serde(default)] deshecha: bool, /** Todavía no se guardó: espera a que la persona la acepte. */ #[serde(default)] propuesta: Option<Box<crate::memoria::Pedido>>, /** Lo que perdería la nota que ya existe. */ #[serde(default)] quita: String },
     Fin { de: String, #[serde(default)] modelo: String, ms: u64, #[serde(default)] falla: Option<String> },
 }
 /// Lo que cada agente sabe de esta conversación.

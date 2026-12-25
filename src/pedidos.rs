@@ -82,6 +82,8 @@ pub fn claro(s: &str) -> String {
     }
     r
 }
+/// Sin los caracteres que `claro` delataría, salvo saltos y tabuladores.
+pub fn limpio(s: &str) -> String { s.chars().filter(|c| matches!(c, '\n' | '\t') || claro(c.encode_utf8(&mut [0; 4])).starts_with(*c)).collect() }
 pub(crate) fn escrita(v: &[String]) -> String {
     v.iter().map(|a| if a.is_empty() { "''".into() } else { claro(&crate::shell::Shell::Bash.citar(a)) }).collect::<Vec<_>>().join(" ")
 }
