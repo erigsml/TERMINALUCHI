@@ -392,6 +392,8 @@ impl App {
         let Some(raiz) = self.congelar(&p.raiz) else { return };
         let c = Cerrada { raiz, abajo: p.abajo.as_ref().map(|a| self.congelar_abajo(a)), nombre: p.nombre.clone(), grupo: p.grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g)).cloned(), lugar: i };
         self.cerradas.push(c);
+        // Lo que se cierra pasa a «Recientes».
+        self.indexar();
         if self.cerradas.len() > CERRADAS { self.cerradas.remove(0); }
     }
     /// Vuelve a abrir la última que cerraste: su carpeta, sus paneles, su grupo y, si tenía un agente, su sesión.
@@ -1182,6 +1184,7 @@ impl App {
         // Si ya está abierta aquí, se va a esa pestaña.
         if let Some(p) = self.paneles.iter().find(|(_, p)| p.agente.as_ref().is_some_and(|v| v.sesion.as_deref() == Some(id)) || (p.viva.is_none() && p.sesion.as_ref().is_some_and(|s| s.1 == id))).map(|(i, _)| *i) { self.ir_a(p); return; }
         let Some(s) = self.indice.sesiones.iter().find(|s| s.id == id).cloned() else { return };
+        if s.chat { return self.abrir_charla(self.foco(), id); }
         if let Some(o) = orden_retomar(s.agente, &s.id) { self.nueva_pestana(s.cwd, Some(o)); }
     }
     pub fn ir_a(&mut self, id: u32) {
@@ -2065,7 +2068,7 @@ impl App {
         if pal.is_empty() { return v; }
         for s in self.indice.sesiones.iter().filter(|s| !self.indice.fuera.contains(&s.id) && (va(&s.titulo) || va(&corta(&s.cwd)))).take(8) {
             let a = &AGENTES[s.agente as usize];
-            v.push(Entrada { icono: a.icono, color: Some(a.color), texto: s.titulo.clone(), detalle: corta(&s.cwd), destino: Destino::Sesion(s.id.clone()) });
+            v.push(Entrada { icono: a.icono, color: Some(a.color), texto: s.titulo.clone(), detalle: if s.chat { format!("Chat · {}", corta(&s.cwd)) } else { corta(&s.cwd) }, destino: Destino::Sesion(s.id.clone()) });
         }
         for (i, (n, t)) in self.temas.iter().enumerate().filter(|(_, t)| va(&format!("tema {}", t.0))) { v.push(Entrada { icono: Icono::Ajustes, color: Some(t.acento), texto: format!("Tema {n}"), detalle: String::new(), destino: Destino::Tema(i) }); }
         let mut vistos = std::collections::HashSet::new();
@@ -2075,7 +2078,7 @@ impl App {
 
     pub fn historial_visible(&self) -> Vec<&Sesion> {
         let q = self.buscador.to_lowercase();
-        self.indice.sesiones.iter().filter(|s| q.is_empty() || s.titulo.to_lowercase().contains(&q) || s.cwd.to_string_lossy().to_lowercase().contains(&q)).collect()
+        self.indice.sesiones.iter().filter(|s| q.is_empty() || s.titulo.to_lowercase().contains(&q) || s.cwd.to_string_lossy().to_lowercase().contains(&q) || self.proyecto_de(&s.cwd).is_some_and(|p| p.0.to_lowercase().contains(&q))).collect()
     }
 
     #[cfg(feature = "pruebas")]

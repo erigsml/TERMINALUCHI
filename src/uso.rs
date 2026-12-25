@@ -1,7 +1,7 @@
 //! Historial de sesiones y estadísticas de uso, leídos de los archivos locales de cada agente.
 //!
 //! La primera vez se recorren todas las transcripciones; después solo lo que se haya agregado.
-use crate::agentes::{ANTIGRAVITY, CLAUDE};
+use crate::agentes::{ANTIGRAVITY, CLAUDE, GROK};
 use crate::config::{dir_cache, home};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
-pub struct Sesion { pub agente: u8, pub id: String, pub titulo: String, pub cwd: PathBuf, pub t: u64 }
+pub struct Sesion { pub agente: u8, pub id: String, pub titulo: String, pub cwd: PathBuf, pub t: u64, /** Es del chat, no de una terminal. */ pub chat: bool }
 #[derive(Default, Debug)]
 pub struct Indice { pub sesiones: Vec<Sesion>, pub fuera: HashSet<String> }
 
@@ -129,13 +129,25 @@ pub fn indexar() -> Indice {
     }
     let mut s: Vec<Sesion> = meta.archivos.iter().filter(|(k, f)| vistos.contains(*k) && k.matches('/').count() == 1 && !(f.titulo.is_empty() && f.primero.is_empty())).map(|(k, f)| Sesion {
         agente: CLAUDE, id: k.rsplit('/').next().unwrap().trim_end_matches(".jsonl").into(),
-        titulo: if f.titulo.is_empty() { f.primero.clone() } else { f.titulo.clone() }, cwd: f.cwd.clone().into(), t: f.t,
+        titulo: if f.titulo.is_empty() { f.primero.clone() } else { f.titulo.clone() }, cwd: f.cwd.clone().into(), t: f.t, chat: false,
     }).collect();
     s.extend(antigravity());
-    s.sort_by_key(|s| std::cmp::Reverse(s.t));
+    s.extend(grok(None));
+    let s = juntar(s, crate::charla::recientes(usize::MAX));
     let fuera = crate::agentes::claudes_abiertos().into_iter().map(|f| f.session_id).collect();
     crate::sistema::soltar_memoria();
     Indice { sesiones: s, fuera }
+}
+
+/// Las de terminal y los chats en una lista. Lo que un agente guardó de un chat no se repite como si fuera de terminal,
+/// y no sale lo que ya no se puede retomar porque su carpeta no existe.
+fn juntar(mut s: Vec<Sesion>, chats: Vec<crate::charla::Reciente>) -> Vec<Sesion> {
+    let de_chat: HashSet<&str> = chats.iter().flat_map(|c| c.sesiones()).collect();
+    // Preguntar por una ruta de red podría tardar, o entregar tus credenciales en Windows.
+    s.retain(|s| !de_chat.contains(s.id.as_str()) && (s.cwd.as_os_str().is_empty() || crate::visor::de_red(&s.cwd.to_string_lossy()) || s.cwd.is_dir()));
+    s.extend(chats.iter().map(|c| Sesion { agente: crate::charla::motor::agente(&c.motor), id: c.id.clone(), titulo: if c.titulo.trim().is_empty() { "Chat".into() } else { limpiar(&c.titulo) }, cwd: c.casa(), t: c.t, chat: true }));
+    s.sort_by_key(|s| std::cmp::Reverse(s.t));
+    s
 }
 
 pub fn guardar(p: &Path, b: &[u8]) {
@@ -145,6 +157,23 @@ pub fn guardar(p: &Path, b: &[u8]) {
     if crate::sistema::privado(std::fs::OpenOptions::new().write(true).create(true).truncate(true)).open(&t).and_then(|mut f| f.write_all(b)).is_ok() { let _ = std::fs::rename(&t, p); }
 }
 
+/// Las de Grok: una carpeta por proyecto, y en cada una sus sesiones. Con `solo`, las de ese proyecto.
+pub fn grok(solo: Option<&Path>) -> Vec<Sesion> { grok_en(&home().join(".grok/sessions"), solo) }
+fn grok_en(raiz: &Path, solo: Option<&Path>) -> Vec<Sesion> {
+    #[derive(Deserialize)]
+    struct Info { id: String, cwd: PathBuf }
+    #[derive(Deserialize)]
+    struct R { info: Info, #[serde(default)] generated_title: Option<String>, #[serde(default)] session_summary: Option<String>, updated_at: String, #[serde(default)] num_chat_messages: u32, #[serde(default)] session_kind: Option<String> }
+    let en = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let de = match solo { Some(c) => vec![raiz.join(c.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>())], None => en(raiz) };
+    de.iter().flat_map(|d| en(d)).filter_map(|d| {
+        let r: R = serde_json::from_slice(&std::fs::read(d.join("summary.json")).ok()?).ok()?;
+        // Sin mensajes no hay nada que retomar, y las «headless» las lanzó un programa, no la persona.
+        if r.num_chat_messages == 0 || r.session_kind.as_deref() == Some("headless") { return None; }
+        let titulo = [r.generated_title, r.session_summary].into_iter().flatten().map(|t| limpiar(&t)).find(|t| !t.is_empty()).unwrap_or_else(|| "Conversación".into());
+        Some(Sesion { agente: GROK, id: r.info.id, titulo, cwd: r.info.cwd, t: epoca(&r.updated_at)? as u64 * 1000, chat: false })
+    }).collect()
+}
 pub fn antigravity() -> Vec<Sesion> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -154,7 +183,7 @@ pub fn antigravity() -> Vec<Sesion> {
     for l in b.split(|&c| c == b'\n') {
         let Ok(h) = serde_json::from_slice::<H>(l) else { continue };
         let Some(id) = h.conversation_id else { continue };
-        let s = m.entry(id.clone()).or_insert_with(|| Sesion { agente: ANTIGRAVITY, id, titulo: String::new(), cwd: h.workspace.unwrap_or_default().into(), t: 0 });
+        let s = m.entry(id.clone()).or_insert_with(|| Sesion { agente: ANTIGRAVITY, id, titulo: String::new(), cwd: h.workspace.unwrap_or_default().into(), t: 0, chat: false });
         s.t = s.t.max(h.timestamp.unwrap_or(0));
         if s.titulo.is_empty() && h.r#type.is_none() { s.titulo = limpiar(&h.display.unwrap_or_default()); }
     }
@@ -279,4 +308,37 @@ pub fn duracion(ms: u64) -> String {
 }
 pub fn hace(t: u64) -> String {
     match crate::terminal::ahora_ms().saturating_sub(t) / 1000 { s @ 0..=59 => format!("{s}s"), s @ 60..=3599 => format!("{}m", s / 60), s @ 3600..=86399 => format!("{}h", s / 3600), s => format!("{}d", s / 86400) }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn las_de_grok() {
+        let d = std::env::temp_dir().join(format!("tlu-grok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for (c, id, titulo, n, tipo) in [("%2Fhome%2Fa%2Fmi%20app_1", "uno", "Citas", 4, None), ("%2Fhome%2Fa%2Fmi%20app_1", "robot", "x", 4, Some("headless")), ("%2Fhome%2Fb", "vacia", "", 0, None), ("%2Fhome%2Fb", "dos", "", 2, None)] {
+            std::fs::create_dir_all(d.join(c).join(id)).unwrap();
+            let cwd = if c.ends_with('b') { "/home/b" } else { "/home/a/mi app_1" };
+            std::fs::write(d.join(c).join(id).join("summary.json"), serde_json::json!({ "info": { "id": id, "cwd": cwd }, "generated_title": titulo, "updated_at": "2026-12-25T16:57:47.536828142Z", "num_chat_messages": n, "session_kind": tipo }).to_string()).unwrap();
+        }
+        std::fs::write(d.join("session_search.sqlite"), "x").unwrap();
+        let mut v: Vec<_> = grok_en(&d, None).into_iter().map(|s| (s.id, s.titulo)).collect();
+        v.sort();
+        assert_eq!(v, [("dos".into(), "Conversación".to_string()), ("uno".into(), "Citas".into())]);
+        let v = grok_en(&d, Some(Path::new("/home/a/mi app_1")));
+        assert_eq!((v.len(), v[0].id.as_str(), v[0].t / 1000), (1, "uno", epoca("2026-12-25T16:57:47Z").unwrap() as u64));
+        assert_eq!(crate::agentes::AGENTES[GROK as usize].nombre, "Grok");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn chats_y_terminales_en_una_lista() {
+        let d = std::env::temp_dir().to_string_lossy().into_owned();
+        let s = |id: &str, cwd: &str, t| Sesion { agente: CLAUDE, id: id.into(), titulo: id.into(), cwd: cwd.into(), t, chat: false };
+        let chat = |id: &str, cwd: &str, t: u64, ses: &str| serde_json::from_value(serde_json::json!({ "id": id, "titulo": "", "cwd": cwd, "motor": "agy", "t": t, "memos": { "claude": { "sesion": ses, "visto": 1, "modelo": null } } })).unwrap();
+        let v = juntar(vec![s("suelta", &d, 1), s("del-chat", &d, 5), s("huerfana", "/no/existe/tlu", 9), s("sin-carpeta", "", 2)], vec![chat("c1", &d, 3, "del-chat"), chat("c2", "/no/existe/tlu", 4, "otra")]);
+        // El chat sale aunque su carpeta ya no esté: se puede leer igual.
+        assert_eq!(v.iter().map(|s| (s.id.as_str(), s.chat)).collect::<Vec<_>>(), [("c2", true), ("c1", true), ("sin-carpeta", false), ("suelta", false)]);
+        assert_eq!((v[0].agente, v[0].titulo.as_str()), (ANTIGRAVITY, "Chat"));
+    }
 }

@@ -68,9 +68,12 @@ pub struct Guardada { pub id: String, pub titulo: String, pub cwd: PathBuf, pub 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Hija { pub id: String, pub titulo: String, pub motor: String, pub t: u64, #[serde(default)] pub falla: bool }
 /// Lo mismo, sin lo hablado: para la lista.
-#[derive(Deserialize)]
-pub struct Reciente { pub id: String, pub titulo: String, pub cwd: PathBuf, pub motor: String, pub t: u64, #[serde(default)] pub tarea: Option<Tarea> }
-impl Reciente { pub fn casa(&self) -> PathBuf { self.tarea.as_ref().map_or_else(|| self.cwd.clone(), Tarea::casa) } }
+#[derive(Deserialize, Clone)]
+pub struct Reciente { pub id: String, pub titulo: String, pub cwd: PathBuf, pub motor: String, pub t: u64, #[serde(default)] pub tarea: Option<Tarea>, #[serde(default)] memos: BTreeMap<String, Memo> }
+impl Reciente {
+    /// Las sesiones que cada agente guarda por su lado: son esta misma conversación.
+    pub fn sesiones(&self) -> impl Iterator<Item = &str> { self.memos.values().filter_map(|m| m.sesion.as_deref()) }
+    pub fn casa(&self) -> PathBuf { self.tarea.as_ref().map_or_else(|| self.cwd.clone(), Tarea::casa) } }
 impl Guardada { /// La carpeta de siempre, aunque trabaje en una copia.
     pub fn casa(&self) -> PathBuf { self.tarea.as_ref().map_or_else(|| self.cwd.clone(), Tarea::casa) } }
 
@@ -89,7 +92,16 @@ fn archivo(id: &str) -> Option<PathBuf> { (id.len() == 32 && id.bytes().all(|b| 
 pub fn recientes(n: usize) -> Vec<Reciente> {
     let mut v: Vec<_> = std::fs::read_dir(dir()).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
     v.sort_by(|a, b| b.0.cmp(&a.0));
-    v.into_iter().filter_map(|(_, p)| serde_json::from_slice(&std::fs::read(p).ok()?).ok()).take(n).collect()
+    // Cada archivo trae la conversación entera: el que no cambió no se vuelve a leer.
+    static LEIDAS: std::sync::Mutex<BTreeMap<PathBuf, (std::time::SystemTime, Reciente)>> = std::sync::Mutex::new(BTreeMap::new());
+    let mut leidas = LEIDAS.lock().unwrap_or_else(|e| e.into_inner());
+    leidas.retain(|p, _| v.iter().any(|x| x.1 == *p));
+    v.into_iter().filter_map(|(t, p)| {
+        if let Some((_, r)) = leidas.get(&p).filter(|x| x.0 == t) { return Some(r.clone()); }
+        let r: Reciente = serde_json::from_slice(&std::fs::read(&p).ok()?).ok()?;
+        leidas.insert(p, (t, r.clone()));
+        Some(r)
+    }).take(n).collect()
 }
 pub fn es_foto(p: &Path) -> bool { p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&e.to_ascii_lowercase().as_str())) }
 pub fn nombre_motor(clave: &str) -> &'static str { AGENTES[motor::agente(clave) as usize].nombre }
@@ -819,7 +831,7 @@ impl App {
         self.menu = Some(Menu { x, y: -(y - 14.0).max(1.0), items, panel: id });
         self.repintar();
     }
-    fn abrir_charla(&mut self, id: u32, cual: &str) {
+    pub fn abrir_charla(&mut self, id: u32, cual: &str) {
         if let Some(i) = self.paneles.iter().find(|p| p.1.charla.as_ref().is_some_and(|c| c.g.id == cual)).map(|p| *p.0) { self.ir_a(i); return; }
         let Some(c) = Charla::abrir(cual) else { return };
         // En el mismo sitio si aún no se ha usado.

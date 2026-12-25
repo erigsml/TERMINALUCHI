@@ -14,13 +14,14 @@ pub struct Agente {
 }
 pub const CLAUDE: u8 = 0;
 pub const ANTIGRAVITY: u8 = 1;
+pub const GROK: u8 = 5;
 pub const AGENTES: &[Agente] = &[
     Agente { nombre: "Claude Code", bins: &["claude"], icono: Icono::Claude, color: 0xd97757, retomar: Some("claude --resume {}") },
     Agente { nombre: "Antigravity", bins: &["agy", "antigravity"], icono: Icono::Antigravity, color: 0x5b9dff, retomar: Some("agy --conversation {}") },
     Agente { nombre: "Copilot", bins: &["copilot"], icono: Icono::Copilot, color: 0xc9c9cf, retomar: None },
     Agente { nombre: "Codex", bins: &["codex"], icono: Icono::Codex, color: 0xe8e8ea, retomar: Some("codex resume {}") },
     Agente { nombre: "Gemini", bins: &["gemini"], icono: Icono::Gemini, color: 0x7aa7ff, retomar: None },
-    Agente { nombre: "Grok", bins: &["grok"], icono: Icono::Grok, color: 0xe8e8ea, retomar: None },
+    Agente { nombre: "Grok", bins: &["grok"], icono: Icono::Grok, color: 0xe8e8ea, retomar: Some("grok --resume {}") },
     Agente { nombre: "Cursor", bins: &["cursor-agent"], icono: Icono::Cursor, color: 0xe8e8ea, retomar: None },
     Agente { nombre: "opencode", bins: &["opencode"], icono: Icono::OpenCode, color: 0xe8e8ea, retomar: None },
 ];
@@ -108,6 +109,9 @@ fn adjunta(pid: i32) -> Option<i32> {
     claudes_abiertos().into_iter().find(|f| f.fondo().is_some_and(|j| j == q) || f.name.as_ref() == Some(q)).map(|f| f.pid)
 }
 
+/// `grok --resume <sesión>`, `agy --conversation <sesión>`.
+fn retomada(a: &[String]) -> Option<String> { a.get(a.iter().position(|x| x == "--resume" || x == "--conversation")? + 1).filter(|s| !s.starts_with('-')).cloned() }
+
 /// Quita del título los símbolos de «cargando» que ponen los agentes.
 pub fn limpiar_titulo(t: &str) -> &str {
     t.trim_start_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '~' | '/' | '¿' | '¡' | '(' | '[' | '"' | '.')).trim()
@@ -139,10 +143,14 @@ impl Vivo {
                     self.sesion = Some(f.session_id);
                 }
             }
-        } else if self.agente == ANTIGRAVITY && self.sesion.is_none() {
+        } else if matches!(self.agente, ANTIGRAVITY | GROK) && self.sesion.is_none() {
             // La conversación más reciente de esta carpeta, si empezó después de abrir el agente.
             let cwd = crate::sistema::carpeta(self.pid);
-            self.sesion = crate::uso::antigravity().into_iter().filter(|s| s.cwd == cwd && s.t >= self.desde).max_by_key(|s| s.t).map(|s| s.id);
+            let v = if self.agente == GROK { crate::uso::grok(Some(&cwd)) } else { crate::uso::antigravity() };
+            // Si se abrió retomando una, es esa.
+            self.sesion = crate::sistema::proceso(self.pid).and_then(|(_, a)| retomada(&a)).or_else(|| v.into_iter().filter(|s| s.cwd == cwd && s.t >= self.desde).max_by_key(|s| s.t).map(|s| s.id)
+                // Un chat en esta misma carpeta también usa a este agente, y esa no es la de la terminal.
+                .filter(|id| !crate::charla::recientes(usize::MAX).iter().any(|c| c.sesiones().any(|s| s == id))));
         }
         // Los demás: si la pantalla se mueve sola (sin que tú escribas), está trabajando.
         let sit = sit.unwrap_or(if ahora.saturating_sub(ultima_salida) < 1600 && ultima_salida > ultima_tecla + 400 { Situacion::Trabajando } else { Situacion::Listo });
