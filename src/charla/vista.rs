@@ -29,6 +29,8 @@ pub struct Vista {
     tope: f32,
     suelto: bool,
     area: Rect,
+    /// Dónde empieza la columna: va centrada, así que casi nunca es el borde del área.
+    x0: i32,
     alto_campo: Rect,
     campo_y: f32,
     /// La escala con la que se pintó: la de la ventana por el tamaño del chat.
@@ -70,7 +72,7 @@ impl Vista {
         let y = y as i32 - self.area.1 + self.desliza as i32;
         let i = self.bloques.iter().rposition(|b| b.y <= y && !b.hoja.lineas.is_empty()).or_else(|| self.bloques.iter().position(|b| !b.hoja.lineas.is_empty()))?;
         let b = &self.bloques[i];
-        let (px, py) = (x - b.x as f32, y - b.y);
+        let (px, py) = (x - (self.x0 + b.x) as f32, y - b.y);
         // En una tabla hay varios renglones a la misma altura: vale el que está debajo del ratón.
         let k = b.hoja.lineas.iter().enumerate().filter(|(_, l)| l.y <= py).filter(|(_, l)| l.trozos.first().is_none_or(|t| t.x <= px + 10.0 * s)).max_by_key(|(k, l)| (l.y, *k)).map_or(0, |q| q.0);
         Some(Sitio(i, k, b.hoja.lineas[k].letra_en(px, s, &mut metro(f))))
@@ -631,6 +633,7 @@ impl App {
         // ── Lo hablado ──
         let area = (r.0, r.1, r.2, (abajo - r.1).max(0));
         c.v.area = area;
+        c.v.x0 = x0;
         let trabaja = c.fase != Fase::Libre;
         let alto = c.v.armar(&c.g.cosas, trabaja, col, s, &mut g.fuentes, &mut pide) + if trabaja && !espera { g.p(34.0) } else { g.p(6.0) };
         c.v.tope = (alto - area.3).max(0) as f32;
@@ -880,5 +883,59 @@ impl App {
             g.txt_max(l, &r.titulo, (x0 + g.p(36.0)) as f32, cy + 4.5 * s, 13.0, col as f32 - w - 64.0 * s, if en { t.texto } else { mezclar(t.fondo, t.texto, 215) });
             y += hf;
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::config::Config;
+    /// La columna centrada en un panel de 1116 a la derecha de la barra, como en una pantalla de 1366.
+    fn vista(s: f32) -> (Vista, Grafico, i32) {
+        let mut g = Grafico::new(&Config::default(), s);
+        let r = (250, 40, 1116, 700);
+        let col = (r.2 - g.p(32.0)).min(g.p(760.0));
+        let x0 = r.0 + (r.2 - col) / 2;
+        let cosas = [
+            Cosa::Yo { texto: "Hola, ¿qué tal?".into(), adj: vec![], de: "claude".into() },
+            Cosa::Dice { texto: "# Título\nUna **negrita** con `código` y ✅ emoji\n\n- lista uno\n  - dentro\n1. número\n\n> cita\n\n```\nfn a() {}\n```\n\n| uno | dos |\n|---|---|\n| tres | cuatro cinco |".into(), de: "claude".into() },
+            Cosa::Nota("Una nota".into()),
+        ];
+        let mut v = Vista { area: r, x0, s, ..Default::default() };
+        v.armar(&cosas, false, col, s, &mut g.fuentes, &mut vec![]);
+        (v, g, x0)
+    }
+    /// De qué x a qué x queda pintado lo marcado en ese renglón, leído de los píxeles.
+    fn marcado(v: &Vista, g: &mut Grafico, x0: i32, i: usize, k: usize, a: usize, b: usize) -> Option<(f32, f32, f32)> {
+        let q = &v.bloques[i];
+        let (w, h) = (1366, 768);
+        let mut buf = vec![0; (w * h) as usize];
+        let y = v.area.1 - v.desliza as i32 + q.y;
+        pintar_hoja(&mut Lienzo::new(&mut buf, w, h), g, &q.hoja, (x0 + q.x, y), v.area, Some(((k, a), (k, b))), 1);
+        let fila = y + q.hoja.lineas[k].y;
+        let xs: Vec<i32> = (0..w).filter(|x| buf[(fila * w + x) as usize] != 0).collect();
+        Some((*xs.first()? as f32, (*xs.last()? + 1) as f32, fila as f32 + 4.0))
+    }
+    #[test]
+    fn se_marca_lo_que_esta_bajo_el_raton() {
+        for s in [1.0, 1.1, 1.25] {
+            let (v, mut g, x0) = vista(s);
+            for i in 0..v.bloques.len() { for k in 0..v.bloques[i].hoja.lineas.len() { for n in 0..v.bloques[i].hoja.lineas[k].letras() {
+                let Some((a, b, y)) = marcado(&v, &mut g, x0, i, k, n, n + 1) else { panic!("no se pintó {i} {k} {n}") };
+                let en = |x: f32, f: &mut Fuentes| v.sitio(x, y, s, f);
+                let w = b - a;
+                assert_eq!(en(a + w * 0.2, &mut g.fuentes), Some(Sitio(i, k, n)), "escala {s}, pintada de {a} a {b}");
+                assert_eq!(en(b - w * 0.2, &mut g.fuentes), Some(Sitio(i, k, n + 1)), "escala {s}, pintada de {a} a {b}");
+            } } }
+        }
+    }
+    #[test]
+    fn se_copia_lo_marcado() {
+        let (mut v, mut g, x0) = vista(1.0);
+        // De «negrita» a «lista», en los dos sentidos.
+        let (a, _, ya) = marcado(&v, &mut g, x0, 1, 1, 4, 11).unwrap();
+        let (_, b, yb) = marcado(&v, &mut g, x0, 1, 2, 2, 7).unwrap();
+        let (a, b) = (v.sitio(a, ya, 1.0, &mut g.fuentes).unwrap(), v.sitio(b, yb, 1.0, &mut g.fuentes).unwrap());
+        for par in [(a, b), (b, a)] { v.sel = Some(par); assert_eq!(v.seleccion().as_deref(), Some("negrita con código y ✅ emoji\n\n• lista")); }
     }
 }
