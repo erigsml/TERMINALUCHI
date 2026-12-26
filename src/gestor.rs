@@ -93,7 +93,7 @@ impl App {
                 if !raiz { items.push(op("Duplicar", Orden::Duplicar(v.clone()))); }
             }
             items.extend([Item::Sep, op("Copiar ruta", Orden::CopiarTexto(p.to_string_lossy().into()))]);
-            if let Some(r) = p.strip_prefix(&self.arbol.raiz).ok().filter(|r| !r.as_os_str().is_empty()) { items.push(op("Copiar ruta desde el proyecto", Orden::CopiarTexto(r.to_string_lossy().into()))); }
+            if let Some(r) = self.arbol.raiz_de(&p).and_then(|r| p.strip_prefix(r).ok()).filter(|r| !r.as_os_str().is_empty()) { items.push(op("Copiar ruta desde el proyecto", Orden::CopiarTexto(r.to_string_lossy().into()))); }
             items.push(op("Escribir ruta en la terminal", Orden::Insertar(v.clone())));
             if arbol {
                 items.extend([Item::Sep, op("Nuevo archivo", Orden::Nuevo(en.clone(), false)), op("Nueva carpeta", Orden::Nuevo(en, true))]);

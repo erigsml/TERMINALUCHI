@@ -46,6 +46,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 
 ### Arreglos
 
+- El explorador enseña todas las carpetas del proyecto también en un chat o una terminal sueltos, no solo en sus pestañas agrupadas.
 - En el chat se marca el texto que está bajo el ratón, no uno corrido a la derecha.
 - Arrastrar archivos del árbol fuera de la ventana y soltarlos después desde otro programa los copia, también si aquel arrastre se canceló. Devolver varios al árbol en Windows ya no crea copias, y llevar una carpeta junto con algo de dentro no lo repite.
 - Al abrir una terminal ya no salen dos líneas pegadas bajo las pestañas.

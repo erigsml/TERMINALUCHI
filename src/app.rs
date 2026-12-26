@@ -523,10 +523,12 @@ impl App {
     }
     fn grupo_actual(&self) -> Option<&Grupo> { let g = self.pestanas.get(self.activa)?.grupo?; self.grupos.iter().find(|x| x.id == g) }
     pub fn situar_arbol(&mut self, recargar: bool) {
-        match self.grupo_actual().filter(|g| g.carpetas.len() > 1).map(|g| (g.nombre.clone(), g.carpetas.clone())) {
-            Some((n, v)) => self.arbol.ir_varias(&n, &v),
-            None => { let c = self.cwd(self.foco()); self.arbol.ir(&c); }
-        }
+        let c = self.cwd(self.foco());
+        // El proyecto de la carpeta, tenga o no su grupo de pestañas. Si salió de él con un «cd», el del grupo.
+        let g = self.grupo_actual();
+        let suyo = || { let v = self.carpetas_de(&c); Some((self.proyecto_de(&c)?.0, v)) };
+        let p = match g { Some(g) if g.carpetas.iter().any(|d| c.starts_with(d)) => Some((g.nombre.clone(), g.carpetas.clone())), _ => suyo().or_else(|| g.map(|g| (g.nombre.clone(), g.carpetas.clone()))) };
+        match p.filter(|p| p.1.len() > 1) { Some((n, v)) => self.arbol.ir_varias(&n, &v, &c), None => self.arbol.ir(&c) }
         if recargar { self.arbol.recargar(); }
     }
     /// Orden para abrir un agente; en un espacio de trabajo Claude recibe todas las carpetas.

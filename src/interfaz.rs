@@ -1092,7 +1092,7 @@ impl App {
     }
 
     fn pintar_arbol(&mut self, l: &mut Lienzo, g: &mut Grafico, bw: i32, alto: i32) {
-        // Siempre la carpeta de la terminal activa, también después de un «cd».
+        // Siempre el proyecto o la carpeta de lo que está activo, también después de un «cd».
         self.situar_arbol(false);
         let t = g.t;
         let m = g.p(10.0);

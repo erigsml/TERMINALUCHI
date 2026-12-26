@@ -22,9 +22,16 @@ impl Arbol {
         if self.raiz != raiz || !self.raices.is_empty() { self.raices.clear(); self.raiz = raiz.into(); self.abiertos.insert(raiz.into()); self.recargar(); }
     }
     /// Varias carpetas a la vez, como un «workspace» de VS Code. `raiz` pasa a ser su nombre.
-    pub fn ir_varias(&mut self, nombre: &str, v: &[PathBuf]) {
-        if self.raiz != Path::new(nombre) || self.raices != v { self.raiz = nombre.into(); self.raices = v.to_vec(); self.recargar(); }
+    /// La que contiene `en` sale desplegada.
+    pub fn ir_varias(&mut self, nombre: &str, v: &[PathBuf], en: &Path) {
+        if self.raiz == Path::new(nombre) && self.raices == v { return; }
+        self.raiz = nombre.into();
+        self.raices = v.to_vec();
+        if let Some(r) = v.iter().filter(|r| en.starts_with(r)).max_by_key(|r| r.as_os_str().len()) { self.abiertos.insert(r.clone()); }
+        self.recargar();
     }
+    /// La raíz a la que pertenece un archivo.
+    pub fn raiz_de(&self, p: &Path) -> Option<&Path> { self.filas.iter().filter(|f| f.prof == 0 && p.starts_with(&f.ruta)).map(|f| f.ruta.as_path()).max_by_key(|r| r.as_os_str().len()) }
     pub fn abrir(&mut self, p: &Path) { self.abiertos.insert(p.into()); }
     pub fn es_raiz(&self, p: &Path) -> bool { self.filas.iter().any(|f| f.prof == 0 && f.ruta == p) }
     /// Una carpeta cambió de nombre: sigue desplegada, y lo de dentro también.
