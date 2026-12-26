@@ -678,7 +678,7 @@ impl App {
         let (ag, titulo, proy) = (c.agente(), c.titulo(), crate::app::corta(&c.g.casa()));
         self.avisar_madre(panel);
         if self.eligiendo() { self.repintar(); }
-        if r.is_some() && !self.repo.0.as_os_str().is_empty() { self.mirar_repo(self.repo.0.clone()); }
+        if r.is_some() { self.mirar_git(); }
         if let Some((t, s)) = r {
             if !(self.enfocada && self.pestanas.get(self.activa).is_some_and(|p| p.visibles().contains(&panel))) {
                 if let Some(p) = self.paneles.get_mut(&panel) { p.sin_ver = true; }
@@ -699,7 +699,7 @@ impl App {
         c.hecho(h, id, &px);
         p.cwd = c.g.cwd.clone();
         self.avisar_madre(id);
-        if cambia { self.guardar(); if !self.repo.0.as_os_str().is_empty() { self.mirar_repo(self.repo.0.clone()); } }
+        if cambia { self.guardar(); self.mirar_git(); }
         self.repintar();
     }
     /// Apaga los agentes que llevan rato sin usarse.

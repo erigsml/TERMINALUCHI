@@ -39,6 +39,8 @@ pub struct Grafico {
     pub raton: (f32, f32),
     /// Bloques visibles del panel bajo el ratón, para saber cuándo repintar.
     pub tramos: Vec<(i32, i32)>,
+    /// Lo que significa la marca que hay bajo el ratón, y dónde está.
+    pub globo: Option<(Rect, String)>,
     pub t: Tema,
     /// Terminales a la vista: panel, zona y huella de las marcas de bloque que se ven.
     terms: Vec<(u32, Rect, u64)>,
@@ -53,7 +55,7 @@ pub struct Grafico {
 }
 impl Grafico {
     pub fn new(cfg: &Config, pantalla: f32) -> Self {
-        let mut g = Grafico { fuentes: Fuentes::new(&cfg.fuente, &cfg.fuente_ui), ic: Iconos::default(), s: 1.0, pantalla, px: 0.0, celda: (8, 17, 13), pad: (0, 0), cursor: (0, 0), caret: None, nuevo: None, zonas: vec![], contenido: (0, 0, 0, 0), divs: vec![], max_desliza: 0.0, raton: (-1.0, -1.0), tramos: vec![], t: tema::actual(), terms: vec![], varias: false, parcial: false, giros: vec![], ms: 0, relojes: vec![] };
+        let mut g = Grafico { fuentes: Fuentes::new(&cfg.fuente, &cfg.fuente_ui), ic: Iconos::default(), s: 1.0, pantalla, px: 0.0, celda: (8, 17, 13), pad: (0, 0), cursor: (0, 0), caret: None, nuevo: None, zonas: vec![], contenido: (0, 0, 0, 0), divs: vec![], max_desliza: 0.0, raton: (-1.0, -1.0), tramos: vec![], globo: None, t: tema::actual(), terms: vec![], varias: false, parcial: false, giros: vec![], ms: 0, relojes: vec![] };
         g.ajustar(cfg);
         g
     }
@@ -87,6 +89,28 @@ impl Grafico {
     pub fn reloj(&mut self, l: &mut Lienzo, hora: u64, x: f32, base: f32, tam: f32, c: u32) -> f32 { self.relojes.push(hora); self.der(l, &hace(hora), x, base, tam, c) }
     pub fn ancho(&mut self, t: &str, tam: f32) -> f32 { self.fuentes.ancho(UI, tam * self.s, t) }
     pub fn icono(&mut self, l: &mut Lienzo, i: Icono, cx: f32, cy: f32, lado: f32, c: u32) { let c = crate::agentes::visible(c, &self.t); self.ic.dibujar(l, i, cx, cy, lado * self.s, c) }
+    /// Cuántas cosas esperan, en la esquina de un botón que acaba en `x`.
+    fn numerito(&mut self, l: &mut Lienzo, n: usize, x: i32, y: i32) {
+        if n == 0 { return; }
+        let s = if n > 9 { "9+".into() } else { n.to_string() };
+        let (a, h) = (self.p(if n > 9 { 17.0 } else { 13.0 }), self.p(13.0));
+        let q = (x - a + self.p(2.0), y - self.p(1.0));
+        l.redondo(q.0, q.1, a, h, h as f32 / 2.0, self.t.acento, 255);
+        let w = self.fuentes.ancho(UI_B, 9.0 * self.s, &s);
+        self.txt_b(l, &s, q.0 as f32 + (a as f32 - w) / 2.0, q.1 as f32 + 9.7 * self.s, 9.0, self.t.fondo);
+    }
+    /// Si el ratón está ahí, al final del cuadro se dice qué significa.
+    pub fn explica(&mut self, r: Rect, s: impl FnOnce() -> String) { if dentro(r, self.raton.0, self.raton.1) { self.globo = Some((r, s())); } }
+    fn pintar_globo(&mut self, l: &mut Lienzo) {
+        let Some((r, s)) = self.globo.clone() else { return };
+        let t = self.t;
+        let (w, h) = (self.ancho(&s, 11.5) as i32 + self.p(18.0), self.p(24.0));
+        let x = (r.0 + r.2 / 2 - w / 2).clamp(self.p(6.0), (l.w - w - self.p(6.0)).max(self.p(6.0)));
+        let y = if r.1 + r.3 + self.p(4.0) + h < l.h { r.1 + r.3 + self.p(4.0) } else { r.1 - h - self.p(4.0) };
+        l.redondo(x, y, w, h, 6.0 * self.s, t.sobre, 255);
+        l.borde(x, y, w, h, 6.0 * self.s, t.linea, 255);
+        self.txt(l, &s, (x + self.p(9.0)) as f32, y as f32 + 16.0 * self.s, 11.5, t.texto);
+    }
     /// Etiqueta con el nombre de un archivo, para que acompañe al ratón: píxeles con transparencia, ancho, alto y escala.
     pub fn ficha(&mut self, nombre: &str, escala: i32) -> (Vec<u32>, i32, i32, i32) {
         let (e, t) = (escala.max(1), tema::actual());
@@ -314,7 +338,7 @@ impl App {
                     w.filas = nuevas;
                     if a < z { danos.push((0, a as i32, an, (z - a) as i32)); }
                     // Con un menú abierto, esas filas son solo de las animaciones: apuntarlas haría que el otro búfer pintara la terminal encima.
-                    if !self.tapado() && let Some(Some(d)) = w.danos.front_mut() { *d = (a as i32, z as i32); }
+                    if !(self.tapado() || g.globo.is_some()) && let Some(Some(d)) = w.danos.front_mut() { *d = (a as i32, z as i32); }
                     // El búfer siempre se entrega: así el otro también se pone al día.
                     if danos.is_empty() { danos.push((0, 0, 1, 1)); }
                 }
@@ -389,7 +413,7 @@ impl App {
             let y = |f: i32| r.1 + pad + f * ch;
             fr = unir(fr, (if a <= 1 { r.1 } else { y(a - 1) }, if z >= filas - 2 { r.1 + r.3 } else { y(z + 2) }));
         }
-        (fr == NADA || !self.tapado()).then_some(fr)
+        (fr == NADA || !(self.tapado() || g.globo.is_some())).then_some(fr)
     }
 
     /// Redibuja una franja de las terminales; lo demás del búfer ya está bien.
@@ -461,6 +485,7 @@ impl App {
         // Lo que queda debajo de la ventanita no reacciona al ratón.
         let raton = g.raton;
         if self.en_lupa(raton.0, raton.1) || self.asoma.as_ref().is_some_and(|a| dentro(a.zona, raton.0, raton.1)) { g.raton = (-1.0, -1.0); }
+        g.globo = None;
         l.base(0, 0, w, h, g.t.fondo);
         let alto = g.p(38.0);
         let bx = if self.con_barra() { g.p(self.cfg.ancho_barra).min(w - g.p(200.0)) } else { 0 };
@@ -522,6 +547,7 @@ impl App {
         self.pintar_notas(l, g, alto);
         self.pintar_puertos(l, g, h - pie);
         self.pintar_pedido(l, g, alto, h - pie);
+        g.pintar_globo(l);
         self.pintar_menu(l, g);
         self.pintar_paleta(l, g);
         self.pintar_editor(l, g);
@@ -742,14 +768,7 @@ impl App {
         x -= g.p(8.0);
         g.boton(l, Icono::Campana, (x, ty, lado, lado), 16.0, self.notas.abierta, Accion::Campana);
         let n = self.notas.sin_leer();
-        if n > 0 {
-            let s = if n > 9 { "9+".into() } else { n.to_string() };
-            let (a, h) = (g.p(if n > 9 { 17.0 } else { 13.0 }), g.p(13.0));
-            let q = (x + lado - a + g.p(2.0), ty - g.p(1.0));
-            l.redondo(q.0, q.1, a, h, h as f32 / 2.0, t.acento, 255);
-            let w = g.fuentes.ancho(UI_B, 9.0 * g.s, &s);
-            g.txt_b(l, &s, q.0 as f32 + (a as f32 - w) / 2.0, q.1 as f32 + 9.7 * g.s, 9.0, t.fondo);
-        }
+        g.numerito(l, n, x + lado, ty);
         x -= lado + g.p(2.0);
         g.boton(l, Icono::Ajustes, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Ajustes)), Accion::VerAjustes);
         x -= lado + g.p(2.0);
@@ -839,6 +858,9 @@ impl App {
         let (m, lado, hc) = (g.p(8.0), g.p(26.0), g.p(38.0));
         let y = alto + (hc - lado) / 2;
         g.boton(l, Icono::Carpeta, (m, y, lado, lado), 16.0, self.modo_archivos, Accion::Modo(true));
+        let n = self.paneles.values().filter(|p| p.vista.as_ref().is_some_and(|v| v.sucio())).count();
+        g.numerito(l, n, m + lado, y);
+        if n > 0 { g.explica((m, y, lado, lado), || format!("{n} {} sin guardar", if n == 1 { "archivo" } else { "archivos" })); }
         g.boton(l, Icono::Chat, (m + lado + g.p(4.0), y, lado, lado), 16.0, !self.modo_archivos, Accion::Modo(false));
         g.boton(l, Icono::Buscar, (m + 2 * (lado + g.p(4.0)), y, lado, lado), 15.0, false, Accion::Paleta);
         g.boton(l, Icono::Cerrar, (bw - m - lado, y, lado, lado), 13.0, false, Accion::AlternarBarra);
@@ -1095,6 +1117,8 @@ impl App {
     fn pintar_arbol(&mut self, l: &mut Lienzo, g: &mut Grafico, bw: i32, alto: i32) {
         // Siempre el proyecto o la carpeta de lo que está activo, también después de un «cd».
         self.situar_arbol(false);
+        self.arbol_al_dia();
+        let sucios: Vec<&std::path::PathBuf> = self.paneles.values().filter_map(|p| p.vista.as_ref()).filter(|v| v.sucio()).map(|v| &v.ruta).collect();
         let t = g.t;
         let m = g.p(10.0);
         let ini = alto + g.p(2.0);
@@ -1129,8 +1153,17 @@ impl App {
                 if !e.is_empty() && q < fin { g.txt_max(l, e, q, cy + 4.0 * g.s, 12.0, fin - q, t.apagado); }
                 continue;
             }
-            if f.prof == 0 { g.fuentes.texto_max(l, UI_B, 12.5 * g.s, &f.nombre, tx, cy + 4.2 * g.s, (bw - g.p(10.0)) as f32 - tx, t.texto); continue; }
-            g.txt_max(l, &f.nombre, tx, cy + 4.0 * g.s, 12.0, (bw - g.p(10.0)) as f32 - tx, if oculto { t.apagado } else if f.dir { t.texto } else { mezclar(t.barra, t.texto, 205) });
+            let (est, repo) = (self.arbol.git.de(&f.ruta), self.arbol.git.repo(&f.ruta));
+            let fin = crate::estados::pintar(l, g, ((bw - g.p(14.0)) as f32, cy), est, repo, f.dir, sucios.contains(&&f.ruta));
+            let (ini_m, fin_m) = (fin as i32, bw - g.p(8.0));
+            if fin_m - ini_m > g.p(8.0) && y >= ini {
+                // Con su propia zona, para que se redibuje al llegar a la marca; el clic hace lo mismo que en la fila.
+                let r = (ini_m, y, fin_m - ini_m, hf);
+                g.zona(r, Accion::Arbol(f.ruta.clone(), f.dir));
+                g.explica(r, || crate::estados::decir(est, repo, f.dir, sucios.contains(&&f.ruta)));
+            }
+            if f.prof == 0 { g.fuentes.texto_max(l, UI_B, 12.5 * g.s, &f.nombre, tx, cy + 4.2 * g.s, fin - tx, t.texto); continue; }
+            g.txt_max(l, &f.nombre, tx, cy + 4.0 * g.s, 12.0, fin - tx, if let Some(e) = est.filter(|_| repo.is_none()) { crate::estados::color(g, e) } else if oculto { t.apagado } else if f.dir { t.texto } else { mezclar(t.barra, t.texto, 205) });
         }
         if self.arbol.filas.is_empty() { g.txt(l, "Carpeta vacía", (m + g.p(2.0)) as f32, (ini + g.p(16.0)) as f32, 12.0, t.apagado); }
         l.clip = clip;

@@ -15,6 +15,9 @@ pub struct Arbol {
     ancla: Option<PathBuf>,
     /// Se está escribiendo el nombre de algo nuevo: en qué carpeta y si es otra carpeta.
     pub nuevo: Option<(PathBuf, bool)>,
+    /// Los repositorios de git a la vista, contando el que contiene a la carpeta de arriba.
+    pub repos: Vec<PathBuf>,
+    pub git: crate::estados::Estados,
 }
 
 impl Arbol {
@@ -70,6 +73,8 @@ impl Arbol {
             self.filas.push(Fila { nombre: if r == crate::config::home() { "~".into() } else { r.file_name().map(|n| n.to_string_lossy().into()).unwrap_or_else(|| "/".into()) }, ruta: r.clone(), dir: true, prof: 0 });
             if abrir { self.leer(&r, 1); }
         }
+        self.repos = self.filas.iter().filter(|f| f.dir && f.ruta.join(".git").exists()).map(|f| f.ruta.clone()).collect();
+        for r in self.filas.iter().filter(|f| f.prof == 0) { if let Some(d) = r.ruta.ancestors().find(|d| d.join(".git").exists()) { if !self.repos.iter().any(|x| x == d) { self.repos.push(d.into()); } } }
         let f = &self.filas;
         self.sel.retain(|p| f.iter().any(|f| f.ruta == *p));
     }

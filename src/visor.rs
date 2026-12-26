@@ -1,6 +1,7 @@
 //! Visor de archivos: texto con colores, imágenes, SVG y quién cambió cada línea (al estilo GitLens).
 use crate::editar::{Base, Edicion};
 use crate::parche::{self, Parche};
+use crate::carril::{Carril, Marca, leer_marcas};
 use crate::app::{Accion, App, Rect, dentro};
 use crate::fuentes::{MONO, UI};
 use crate::iconos::Icono;
@@ -14,7 +15,7 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use unicode_width::UnicodeWidthChar;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Boton { Editar, Autores, Historial, Ver(String), Codigo, Fondo, /** `None`: todos. */ Color(Option<u32>), Lado, CopiarPng, Sacar(crate::dibujo::Formato), Nada, Zoom(i8), Guardar, Descartar, Plegar(u32), IrArchivo(u32), Abrir(PathBuf) }
+pub enum Boton { Editar, Autores, Historial, Ver(String), Codigo, Fondo, /** `None`: todos. */ Color(Option<u32>), Lado, CopiarPng, Sacar(crate::dibujo::Formato), Nada, Zoom(i8), Guardar, Descartar, Plegar(u32), IrArchivo(u32), Abrir(PathBuf), /** La barra o la miniatura. */ Carril }
 
 #[derive(Clone, Default, Debug)]
 pub struct Commit { pub sha: String, pub autor: String, pub t: u64, pub msg: String }
@@ -26,7 +27,7 @@ pub enum Contenido { Cargando, Texto(Vec<Linea>), Parche(Box<Parche>, Vec<Linea>
 #[derive(Default)]
 pub struct Git { historial: Vec<Commit>, autores: Vec<Commit>, /** por línea, índice en `autores` */ pub lineas: Vec<u32> }
 impl std::fmt::Debug for Parte { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("Parte") } }
-pub enum Parte { Contenido(Contenido, u64, Option<Base>), Git(Git), /** toca volver a colorear lo que se escribe */ Tinta, Tonos(u64, Vec<Linea>), Colores(Vec<(usize, Linea)>) }
+pub enum Parte { Contenido(Contenido, u64, Option<Base>), Git(Git), Marcas(Vec<Marca>), /** toca volver a colorear lo que se escribe */ Tinta, Tonos(u64, Vec<Linea>), Colores(Vec<(usize, Linea)>) }
 
 pub struct Vista {
     pub ruta: PathBuf,
@@ -54,6 +55,13 @@ pub struct Vista {
     pub ed: Option<Edicion>,
     pub seguir: bool,
     pub git_viejo: bool,
+    /// Qué líneas cambiaron desde el último commit, y cómo estaban en el disco antes de escribir.
+    pub marcas: Vec<Marca>,
+    pub en_disco: Vec<Marca>,
+    pub carril: Carril,
+    /// La palabra señalada con Ctrl y, al llegar de otro sitio, a qué línea y byte hay que ir.
+    pub apunta: Option<(usize, usize, usize)>,
+    pub destino: Option<(usize, usize)>,
     /// Es la ventanita de un commit y no una pestaña.
     pub asoma: bool,
     pub zona: Rect,
@@ -382,13 +390,18 @@ pub const CAMBIOS: &str = "cambios";
 /// Resumen del repositorio para la barra de abajo.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Repo { pub rama: String, pub mas: u32, pub menos: u32, pub nuevos: u32, pub subir: u32, pub bajar: u32 }
+/// Cuántos commits faltan por subir y por bajar, según la primera línea de `git status -b`.
+pub fn adelanto(c: &str) -> (u32, u32) {
+    let t = c.split_once(" [").map_or("", |x| x.1);
+    let num = |k: &str| t.split(k).nth(1).and_then(|x| x.trim_start().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).unwrap_or(0);
+    (num("ahead"), num("behind"))
+}
 pub fn leer_repo(dir: &Path) -> Option<Repo> {
     let s = git(dir, &["--no-optional-locks", "status", "--porcelain=v1", "-b", "--ignore-submodules=dirty"])?;
     let c = s.lines().next()?.strip_prefix("## ")?;
-    let num = |t: &str, k: &str| t.split(k).nth(1).and_then(|x| x.trim_start().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).unwrap_or(0);
     let rama = c.strip_prefix("No commits yet on ").unwrap_or(c).split("...").next()?.to_string();
-    let estado = c.split_once(" [").map(|x| x.1).unwrap_or("");
-    let mut r = Repo { subir: num(estado, "ahead"), bajar: num(estado, "behind"), nuevos: s.lines().filter(|l| l.starts_with("??")).count() as u32, rama: if rama.starts_with("HEAD ") { "sin rama".into() } else { rama }, ..Default::default() };
+    let (subir, bajar) = adelanto(c);
+    let mut r = Repo { subir, bajar, nuevos: s.lines().filter(|l| l.starts_with("??")).count() as u32, rama: if rama.starts_with("HEAD ") { "sin rama".into() } else { rama }, ..Default::default() };
     // « 3 files changed, 12 insertions(+), 4 deletions(-)»
     let d = git(dir, &["--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--shortstat", "HEAD", "--"]).unwrap_or_default();
     for p in d.split(',') { let n = p.trim().split(' ').next().and_then(|x| x.parse().ok()).unwrap_or(0); if p.contains("insertion") { r.mas = n } else if p.contains("deletion") { r.menos = n } }
@@ -420,7 +433,7 @@ fn leer_git(p: &Path) -> Option<Git> {
 
 impl Vista {
     pub fn nueva(ruta: PathBuf, commit: Option<String>, previa: bool) -> Vista {
-        Vista { ruta, commit, previa, cont: Contenido::Cargando, git: Git::default(), peso: 0, turno: 0, ver_autores: false, ver_hist: false, codigo: false, desliza: 0.0, hist_desliza: 0, linea: None, sel: None, filas: vec![], cols: 0, ult: 80, pad: 0, ed: None, seguir: false, git_viejo: false, asoma: false, zona: (0, 0, 0, 0), margen: 0, celda: (8, 17), zoom: 0.0, centro: (0.0, 0.0), fondo: 0, escala: 1.0, cache: None }
+        Vista { ruta, commit, previa, cont: Contenido::Cargando, git: Git::default(), peso: 0, turno: 0, ver_autores: false, ver_hist: false, codigo: false, desliza: 0.0, hist_desliza: 0, linea: None, sel: None, filas: vec![], cols: 0, ult: 80, pad: 0, ed: None, seguir: false, git_viejo: false, marcas: vec![], en_disco: vec![], carril: Carril::default(), apunta: None, destino: None, asoma: false, zona: (0, 0, 0, 0), margen: 0, celda: (8, 17), zoom: 0.0, centro: (0.0, 0.0), fondo: 0, escala: 1.0, cache: None }
     }
     pub fn nombre(&self) -> String {
         let n = self.ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -442,6 +455,7 @@ impl Vista {
             let q = if let Contenido::Parche(q, l) = &x { Some((q.metas.clone(), q.archs.clone(), q.plegados.clone(), l.iter().map(|l| l.txt.clone()).collect::<Vec<_>>())) } else { None };
             let _ = prox.send_event(Aviso::Vista(id, n, Box::new(Parte::Contenido(x, peso, base))));
             if let Some((m, a, f, l)) = q { parche::colores(&m, &a, &f, &l, &p, solo, |c| prox.send_event(Aviso::Vista(id, n, Box::new(Parte::Colores(c)))).is_ok()); }
+            if c.is_none() && con_git && !especial { let _ = prox.send_event(Aviso::Vista(id, n, Box::new(Parte::Marcas(leer_marcas(&p))))); }
             if c.is_none() && con_git { if let Some(g) = leer_git(&p) { let _ = prox.send_event(Aviso::Vista(id, n, Box::new(Parte::Git(g)))); } }
         });
     }
@@ -457,6 +471,7 @@ impl Vista {
                 if let (Contenido::Imagen(Imagen::Svg(a)), Contenido::Imagen(Imagen::Svg(d))) = (antes, &mut self.cont) { d.lado = a.lado; d.cambios = a.cambios; d.cambios.retain(|c| d.colores.contains(&c.0)); d.rehacer(); }
                  self.peso = n; self.cols = 0; self.cache = None; if self.asoma { self.enfocar_archivo(); } }
             Parte::Colores(v) => if let Contenido::Parche(_, l) = &mut self.cont { for (i, x) in v { if l.get(i).is_some_and(|q| q.txt == x.txt) { l[i].tonos = x.tonos; } } },
+            Parte::Marcas(m) => { if !self.sucio() { self.marcas = m.clone(); } self.en_disco = m; }
             // Con cambios sin guardar, los autores ya no casarían con las líneas.
             Parte::Git(mut g) => { if self.sucio() { g.lineas = std::mem::take(&mut self.git.lineas); g.autores = std::mem::take(&mut self.git.autores); } self.git = g; }
         }
@@ -497,7 +512,7 @@ impl Vista {
     pub fn caben(&self) -> usize { (self.zona.3 / self.celda.1.max(1)).max(1) as usize }
     pub fn girar(&mut self, lineas: f32, x: f32, y: f32) {
         if self.es_imagen() { self.acercar(1.12f32.powf(lineas / 1.5), Some((x, y))); return; }
-        if self.ver_hist && x > (self.zona.0 + self.zona.2) as f32 { self.hist_desliza = (self.hist_desliza as f32 - lineas).clamp(0.0, self.git.historial.len().saturating_sub(4) as f32) as usize; return; }
+        if self.ver_hist && x > self.orilla() as f32 { self.hist_desliza = (self.hist_desliza as f32 - lineas).clamp(0.0, self.git.historial.len().saturating_sub(4) as f32) as usize; return; }
         self.bajar(-lineas);
     }
     pub fn bajar(&mut self, n: f32) { self.desliza = (self.desliza + n).clamp(0.0, (self.filas.len() as f32 - self.caben() as f32 + 3.0).max(0.0)); }
@@ -528,6 +543,14 @@ impl Vista {
             col += a;
         }
         Some((l as usize, fin))
+    }
+    /// Como `punto`, pero solo si hay una letra justo ahí.
+    pub fn letra_en(&self, x: f32, y: f32) -> Option<(usize, usize)> {
+        let medio = self.celda.0 as f32 / 2.0;
+        if y >= self.zona.1 as f32 + (self.filas.len() as f32 - self.desliza.floor()) * self.celda.1 as f32 { return None; }
+        // Los dos bordes de la letra: si dan lo mismo, ahí no hay nada escrito.
+        let (a, b) = (self.punto(x - medio, y)?, self.punto(x + medio, y)?);
+        (a.0 == b.0 && a.1 < b.1).then_some(a)
     }
     pub fn pulsar(&mut self, x: f32, y: f32, k: u32, extiende: bool) {
         self.al_dia();
@@ -766,6 +789,11 @@ fn dibujar_texto(l: &mut Lienzo, g: &mut Grafico, id: u32, z: Rect, v: &mut Vist
     let t = g.t;
     let (cw, ch, cb) = g.celda;
     let dig = v.lineas().len().max(100).to_string().len() as i32;
+    // La orilla derecha es de la barra y la miniatura.
+    let entera = z;
+    let lado = v.sitio_mapa(g, z);
+    let z = (z.0, z.1, z.2 - lado, z.3);
+    v.zona = z;
     let ga = if v.ver_autores { g.p(196.0) } else { 0 };
     let num = g.p(14.0) + dig * cw + g.p(16.0);
     v.margen = ga + num;
@@ -776,6 +804,13 @@ fn dibujar_texto(l: &mut Lienzo, g: &mut Grafico, id: u32, z: Rect, v: &mut Vist
         let n = v.caben() as f32;
         if f < v.desliza { v.desliza = f; } else if f > v.desliza + n - 1.0 { v.desliza = f - n + 1.0; }
     } }
+    if let Some((ln, b)) = v.destino.take_if(|_| !v.filas.is_empty()) {
+        let p = v.acotar((ln, b));
+        (v.linea, v.sel) = (Some(p.0), Some((p, p)));
+        // Un poco arriba del centro, para ver lo que sigue.
+        v.desliza = 0.0;
+        v.bajar(v.filas.partition_point(|f| (f.0 as usize) < p.0) as f32 - v.caben() as f32 / 3.0);
+    }
     v.bajar(0.0);
     let caret = v.sel.map(|s| s.1).filter(|_| v.ed.is_some());
     let fila_c = caret.map(|c| v.filas.partition_point(|f| (f.0 as usize, f.1 as usize) <= c).saturating_sub(1));
@@ -814,7 +849,12 @@ fn dibujar_texto(l: &mut Lienzo, g: &mut Grafico, id: u32, z: Rect, v: &mut Vist
             for c in s.chars() { g.fuentes.celda_glifo(l, MONO, g.px, c, x, y + cb, cw, if Some(ln) == viva { t.tenue } else { t.apagado }); x += cw; }
         }
         let x0 = z.0 + v.margen;
+        v.pintar_marca(l, g, id, ln as u32, b0 == 0, x0 - g.p(9.0), y);
         let col = pintar_letras(l, g, li, (b0 as usize, fin), x0, y, |b| sel.is_some_and(|(p, q)| (ln, b) >= p && (ln, b) < q).then_some(sel_c));
+        if let Some((_, a, b)) = v.apunta.filter(|q| q.0 == ln && q.1 < fin && q.2 > b0 as usize) {
+            let col = |h: usize| li.txt[b0 as usize..h.clamp(b0 as usize, fin)].chars().fold(0, |q, x| q + ancho(x, q)) as i32;
+            l.rect(x0 + col(a) * cw, y + ch - g.p(2.0), (col(b) - col(a)) * cw, g.p(1.0), t.acento);
+        }
         if let Some(c) = caret.filter(|_| Some(k) == fila_c) {
             let q: usize = li.txt[b0 as usize..c.1].chars().fold(0, |q, x| q + ancho(x, q));
             if foco { cursor = Some((x0 + q as i32 * cw, y)); } else { l.rect(x0 + q as i32 * cw, y, 1, ch, t.apagado); }
@@ -834,12 +874,7 @@ fn dibujar_texto(l: &mut Lienzo, g: &mut Grafico, id: u32, z: Rect, v: &mut Vist
         }
     }
     if let Some((x, y)) = cursor.filter(|c| c.1 + ch <= z.1 + z.3) { g.fijar_caret(l, id, x, y); }
-    let (n, c) = (v.filas.len() as f32, v.caben() as f32);
-    if n > c {
-        let al = (z.3 as f32 * c / n).max(24.0 * g.s);
-        let y = z.1 as f32 + (z.3 as f32 - al) * (v.desliza / (n - c + 3.0)).min(1.0);
-        l.redondo(z.0 + z.2 - g.p(6.0), y as i32, g.p(4.0), al as i32, 2.0 * g.s, t.tenue, 110);
-    }
+    v.pintar_carril(l, g, id, entera, lado > g.p(12.0));
 }
 
 /// Devuelve el trozo de la ventana que ocupa.

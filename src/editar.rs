@@ -79,6 +79,7 @@ impl Vista {
         // Las líneas tocadas ya no son de ningún commit.
         let g = &mut self.git.lineas;
         if b.0 < g.len() { g.splice(a.0..=b.0, std::iter::repeat_n(u32::MAX, n)); }
+        crate::carril::retocar(&mut self.marcas, a.0, b.0, n);
         self.cols = 0;
         if let Some(e) = &mut self.ed { e.version += 1; e.error = None; }
         quitado
@@ -108,6 +109,8 @@ impl Vista {
         let e = self.ed.as_mut().unwrap();
         if atras { e.rehacer.push(c); } else { e.deshacer.push(c); }
         e.columna = None;
+        // Deshecho todo, vuelve a ser lo que hay en el disco.
+        if !e.sucio() { self.marcas = self.en_disco.clone(); }
         self.poner_cursor(p, false);
     }
     pub fn insertar(&mut self, s: &str) {
@@ -260,7 +263,7 @@ impl Vista {
         true
     }
     /// Descarta lo escrito y vuelve a leer el archivo.
-    pub fn descartar(&mut self) { if let Some(b) = self.ed.take().map(|e| e.base) { self.ed = Some(Edicion::nueva(b)); } self.recargar(); }
+    pub fn descartar(&mut self) { if let Some(b) = self.ed.take().map(|e| e.base) { self.ed = Some(Edicion::nueva(b)); } self.marcas = self.en_disco.clone(); self.recargar(); }
     /// Si otro programa cambió el archivo y aquí no hay nada pendiente, se vuelve a leer.
     pub fn mirar_disco(&mut self) {
         let Some(e) = self.ed.as_ref().filter(|e| !e.sucio()) else { return };

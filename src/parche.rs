@@ -282,12 +282,7 @@ pub fn dibujar(l: &mut Lienzo, g: &mut Grafico, id: u32, z: Rect, v: &mut Vista)
         l.rect(z.0, y, z.2, 2 * ch, t.fondo);
         nombre(l, g, y, m.arch);
     }
-    let (n, c) = (v.filas.len() as f32, v.caben() as f32);
-    if n > c {
-        let al = (z.3 as f32 * c / n).max(24.0 * g.s);
-        let y = z.1 as f32 + (z.3 as f32 - al) * (v.desliza / (n - c + 3.0)).min(1.0);
-        l.redondo(z.0 + z.2 - g.p(6.0), y as i32, g.p(4.0), al as i32, 2.0 * g.s, t.tenue, 110);
-    }
+    v.pintar_carril(l, g, id, z, false);
 }
 fn ruta(l: &mut Lienzo, g: &mut Grafico, a: &Arch, x: i32, cy: i32, der: i32) {
     let t = g.t;

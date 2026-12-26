@@ -76,6 +76,9 @@ pub enum Aviso {
     #[cfg_attr(unix, allow(dead_code))]
     Historia(Shell, Vec<u8>),
     /// Carpeta, su repositorio y la versión de Node si es un proyecto que lo usa.
+    /// Lo que se halló tras un Ctrl + clic: panel, archivo, línea, palabra, sitios y dónde se tocó.
+    Definido(u32, std::path::PathBuf, usize, String, Vec<crate::definir::Sitio>, (f32, f32)),
+    Estados(Box<crate::estados::Estados>, std::time::Duration),
     Git(std::path::PathBuf, Option<crate::visor::Repo>, Option<String>),
     Vista(u32, u32, Box<crate::visor::Parte>),
     /// Se guardó config.toml.

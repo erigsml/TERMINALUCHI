@@ -4,8 +4,19 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 
 ## Sin publicar
 
+### Novedades
+
+- **Git en el árbol de carpetas**, como en VS Code: `U` es nuevo, `M` cambiado, `A` agregado y `!` en conflicto. Las carpetas llevan un punto si algo de dentro cambió, y cada repositorio dice cuántos cambios tiene y cuántos commits faltan por subir (`↑`) o bajar (`↓`).
+- Un archivo abierto con cambios sin guardar lleva un punto en el árbol.
+- Al abrir un archivo se ve qué líneas cambiaron desde el último commit: verde lo nuevo, ámbar lo cambiado y un triángulo rojo donde se borró algo. También mientras escribes.
+- **Miniatura del archivo** a la derecha, con los cambios marcados: haz clic o arrástrala para moverte.
+- **Ir a la definición**: con `Ctrl` apretado, haz clic en una función, un tipo o una variable y se abre donde está escrita. Si hay varias, eliges. Busca por texto en el repositorio, sin instalar nada.
+- Un número en el botón de carpetas dice cuántos archivos tienes sin guardar.
+- Al pasar el ratón por una marca de git, dice qué significa.
+
 ### Arreglos
 
+- La barra de la derecha de un archivo ya se puede arrastrar; también en los cambios de un commit.
 - Una pestaña que se va a una carpeta de fuera del proyecto sale sola de su grupo. Si entra en la de otro proyecto abierto, se une a él. Los grupos hechos a mano no cambian.
 
 ## [0.7.1] - 2026-12-25
