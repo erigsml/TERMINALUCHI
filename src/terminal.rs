@@ -59,6 +59,7 @@ pub enum Aviso {
     Listado(u32, Vec<String>),
     Consumo(&'static str, Result<crate::charla::consumo::Cuenta, String>),
     FotoCharla(u32, std::path::PathBuf, Option<image::RgbaImage>),
+    /** La imagen del visor, entera. */ FotoLupa(std::path::PathBuf, Option<image::RgbaImage>),
     ComandoIniciado(u32),
     ComandoTerminado(u32),
     Indice(Box<crate::uso::Indice>),

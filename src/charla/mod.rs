@@ -107,7 +107,7 @@ pub fn es_foto(p: &Path) -> bool { p.extension().and_then(|e| e.to_str()).is_som
 pub fn nombre_motor(clave: &str) -> &'static str { AGENTES[motor::agente(clave) as usize].nombre }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Boton { Campo, Enviar, Parar, Adjuntar, Quitar(usize), QuitarCola(usize), /** Que lo reciba ya, sin esperar a que termine. */ Forzar(usize), /** Que otro agente compruebe la última respuesta. */ Revisar, RevisaCon(String), Modelo, /** Este agente y, si se sabe, este modelo. */ Usar(String, Option<String>), Permiso(usize), Plegar(usize), Copiar(usize), Codigo(usize, usize), Enlace(String), Ver(PathBuf), Navegar(PathBuf), Abrir(String), AlFinal, /** Cambiar de proyecto. */ Proyecto, EnProyecto(PathBuf), OtraCarpeta, Donde, /** Seguir esta conversación en otra carpeta. */ Mover(PathBuf), ElegirMover, /** Quitar de la lista una sesión cerrada. */ OlvidarHija(String), Aparte(bool), Permisos, PonerModo(Modo), Pedirselo(String), Sugerencia(usize), VerTarea, Unir, Arreglar, Descartar, Callar, /** Abre el agente en una terminal, para iniciar sesión. */ Entrar(String), /** Una nota de la memoria. */ VerNota(String), DeshacerNota(usize), /** Aceptar o no una propuesta. */ AceptarNota(usize, bool) }
+pub enum Boton { Campo, Enviar, Parar, Adjuntar, Quitar(usize), QuitarCola(usize), /** Que lo reciba ya, sin esperar a que termine. */ Forzar(usize), /** Que otro agente compruebe la última respuesta. */ Revisar, RevisaCon(String), Modelo, /** Este agente y, si se sabe, este modelo. */ Usar(String, Option<String>), Permiso(usize), Plegar(usize), Copiar(usize), Codigo(usize, usize), Enlace(String), Ver(PathBuf), /** Verla encima del chat. */ Lupa(PathBuf), Navegar(PathBuf), Abrir(String), AlFinal, /** Cambiar de proyecto. */ Proyecto, EnProyecto(PathBuf), OtraCarpeta, Donde, /** Seguir esta conversación en otra carpeta. */ Mover(PathBuf), ElegirMover, /** Quitar de la lista una sesión cerrada. */ OlvidarHija(String), Aparte(bool), Permisos, PonerModo(Modo), Pedirselo(String), Sugerencia(usize), VerTarea, Unir, Arreglar, Descartar, Callar, /** Abre el agente en una terminal, para iniciar sesión. */ Entrar(String), /** Una nota de la memoria. */ VerNota(String), DeshacerNota(usize), /** Aceptar o no una propuesta. */ AceptarNota(usize, bool) }
 /// Lo que se está escribiendo tras «@» o «/»: desde dónde, qué se ofrece (nombre y detalle) y cuál está elegida.
 pub struct Sugerencias { ini: usize, pub ops: Vec<(String, String)>, pub sel: usize }
 #[derive(Debug)]
@@ -335,7 +335,7 @@ impl Charla {
         // Interrumpido para seguir con otro mensaje: no es un fallo ni una parada.
         let falla = if t.cede && !t.parado { None } else { falla };
         if abria { self.apagar(); }
-        self.v.repasar_paginas(panel, px);
+        self.v.repasar_fotos(panel, px);
         let modelo = self.g.memos.get(&t.motor).and_then(|m| m.modelo.clone()).unwrap_or_default();
         self.sumar(Cosa::Fin { de: t.motor.clone(), modelo, ms: ahora_ms().saturating_sub(t.desde), falla: falla.clone() });
         // Lo que no llegó a leer se le contará la próxima vez.
@@ -728,6 +728,7 @@ impl App {
             Boton::Permisos => return self.menu_permisos(id, x, y),
             Boton::VerTarea => { if let Some(t) = self.charla(id).and_then(|c| c.g.tarea.clone()) { self.ver_archivo(t.dir.join(crate::visor::CAMBIOS), Some(format!("{}:{}", crate::visor::CAMBIOS, t.desde())), true); let f = self.foco(); if let Some(v) = self.paneles.get_mut(&f).and_then(|p| p.vista.as_mut()) { v.recargar(); } } return; }
             Boton::Enlace(u) => { self.enlace_charla(id, &u); return; }
+            Boton::Lupa(p) => return self.abrir_lupa(id, p),
             Boton::Navegar(p) => { if p.is_file() { crate::app::abrir_fuera(&p.to_string_lossy()); } return; }
             Boton::Ver(p) => { if p.is_file() { self.ver_archivo(p, None, false); } else if p.is_dir() { crate::app::abrir_fuera(&p.to_string_lossy()); } return; }
             Boton::Abrir(r) => { self.abrir_charla(id, &r); return; }
@@ -1057,6 +1058,7 @@ impl App {
             // Pudo cambiar de rama o crear el repositorio.
             if c.g.tarea.is_none() { c.rama = tareas::puede(&c.g.cwd); }
             c.guardar();
+            c.v.repasar_fotos(id, &px);
             c.mirar_tarea(id, &px);
             if !c.cola.is_empty() { let m = c.cola.remove(0); c.decir(m, id, &px); }
         }

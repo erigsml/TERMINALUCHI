@@ -47,7 +47,7 @@ pub enum Accion {
     NuevaSesion(u8), Buscador, IrPanel(u32), Subs(u32), MasSubs(u32), VerSub(u32, String), Seccion(u8), Retomar(String), Historial,
     Uso, MirarConsumo, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
-    /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
+    /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, Lupa(crate::lupa::Toca), GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
     Arbol(PathBuf, bool), Menu(Orden), Charla(u32, crate::charla::Boton), BuscarOtro(bool), CerrarBusqueda, VerMemoria, Memoria(crate::memoria::vista::Toque),
 }
 /// Opciones de los menús.
@@ -282,6 +282,7 @@ pub struct App {
     pub puertos: Puertos,
     pub editor: Option<Editor>,
     pub asoma: Option<crate::parche::Asoma>,
+    pub lupa: Option<crate::lupa::Lupa>,
     pub espera: Option<crate::parche::Espera>,
     pub en_enlace: Option<Enlace>,
     pub marcas: std::collections::HashMap<String, u32>,
@@ -351,7 +352,7 @@ impl App {
             arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], elige: Default::default(), bienvenida: None, mem: None, repite: false, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
-            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
+            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, lupa: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
             #[cfg(feature = "pruebas")]
             guion: (std::env::var("TLU_GUION").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default().lines().map(String::from).collect(), inicio),
             #[cfg(feature = "pruebas")]
@@ -1321,6 +1322,7 @@ impl App {
             }
             Accion::MenuNueva => { let (x, y) = self.raton; self.menu_nueva(x - 10.0, y + 14.0) }
             Accion::Detalles => self.detalles(),
+            Accion::Lupa(t) => self.tocar_lupa(t),
             Accion::GuardarCierre => self.guardar_y_cerrar(el),
             Accion::Editor(q) => self.tocar_editor(q),
             Accion::Baul(q) => self.tocar_baul(q),
@@ -1420,6 +1422,7 @@ impl App {
         if self.eligiendo() && !esc { self.teclear_modelos(k, texto, ct || al); return; }
         if self.menu.is_some() { self.menu = None; self.repintar(); if esc { return; } }
         if self.teclear_selector(k, texto, ct || al) { return; }
+        if self.paleta.is_none() && self.renombra.is_none() && self.campo == Campo::Ninguno && self.teclear_lupa(k, ct, al) { return; }
         let c = match base { Key::Character(s) => s.to_lowercase(), _ => String::new() };
         let panel = self.foco();
         let combo = atajos::combo(k, base, m);
@@ -1712,7 +1715,8 @@ impl App {
                 return;
             }
             Arrastre::Vista(id) => {
-                if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.arrastrar(x, y, x - antes.0, y - antes.1); }
+                if id == crate::lupa::LUPA { if let Some(q) = &mut self.lupa { q.v.arrastrar(x, y, x - antes.0, y - antes.1); } }
+                else if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.arrastrar(x, y, x - antes.0, y - antes.1); }
                 self.repintar();
                 return;
             }
@@ -1753,7 +1757,8 @@ impl App {
                 (_, Some(Accion::Buscador | Accion::BuscaAjustes)) => CursorIcon::Text,
                 (_, Some(Accion::AnchoBarra)) => CursorIcon::EwResize,
                 (_, Some(Accion::Divisor(d))) => if self.g.as_ref().is_some_and(|g| g.divs.iter().any(|q| q.0 == *d && q.1)) { CursorIcon::EwResize } else { CursorIcon::NsResize },
-                (_, None | Some(Accion::Mover | Accion::Nada | Accion::Memoria(crate::memoria::vista::Toque::Mapa(None)))) => CursorIcon::Default,
+                (_, Some(Accion::Lupa(crate::lupa::Toca::Foto))) => CursorIcon::Grab,
+                (_, None | Some(Accion::Mover | Accion::Nada | Accion::Lupa(crate::lupa::Toca::Fondo | crate::lupa::Toca::Barra) | Accion::Memoria(crate::memoria::vista::Toque::Mapa(None)))) => CursorIcon::Default,
                 _ => CursorIcon::Pointer,
             };
             w.v.set_cursor(cur);
@@ -1858,6 +1863,12 @@ impl App {
             (Some(Accion::Memoria(crate::memoria::vista::Toque::Mapa(p))), 0) => { self.arrastre = Arrastre::Memoria; self.tomar_mapa(p, k == 2); }
             (Some(Accion::Rueda(z, luz)), 0) => { self.arrastre = Arrastre::Rueda(z, luz); self.girar_rueda(z, luz); }
             (Some(Accion::Riel(k, rx, rw)), 0) => { self.arrastre = Arrastre::Riel(k, rx, rw); self.mover_riel(k, rx, rw); }
+            (Some(Accion::Lupa(crate::lupa::Toca::Foto)), 0) => {
+                self.pulsar_lupa(x, y, k == 2);
+                if let Some(q) = &self.lupa { self.arrastre = if q.v.se_lleva() && self.llevar.is_some() { Arrastre::Archivo(q.v.ruta.clone(), None) } else { Arrastre::Vista(crate::lupa::LUPA) }; }
+            }
+            (Some(Accion::Lupa(crate::lupa::Toca::Foto)), 2) => self.menu_lupa(x, y),
+            (Some(Accion::Charla(id, crate::charla::Boton::Lupa(p))), 2) => self.menu_foto(id, p, x, y),
             (Some(a), 0) => self.accion(a, el),
             _ => {}
         }
@@ -2024,7 +2035,7 @@ impl App {
     fn girar(&mut self, lineas: f32) {
         // Ctrl + rueda agranda o achica todo; sobre una imagen, la acerca.
         let imagen = matches!(self.zona_en(self.raton.0, self.raton.1), Some((Accion::Panel(id), _)) if self.paneles.get(&id).and_then(|p| p.vista.as_ref()).is_some_and(|v| v.es_imagen()));
-        if self.mods.control_key() && !imagen {
+        if self.mods.control_key() && !imagen && !self.en_lupa(self.raton.0, self.raton.1) {
             self.rueda += lineas / 3.0;
             let n = self.rueda.trunc();
             if n != 0.0 { self.rueda -= n; self.acercar(n as i32); }
@@ -2042,6 +2053,7 @@ impl App {
             self.repintar();
             return;
         }
+        if self.en_lupa(x, y) { if let Some(q) = self.lupa.as_mut().filter(|q| q.v.es_imagen()) { q.v.girar(lineas, x, y); self.repintar(); } return; }
         if let Some(a) = &mut self.asoma { if dentro(a.zona, x, y) { a.v.girar(lineas, x, y); self.repintar(); return; } self.asoma = None; self.repintar(); }
         self.espera = None;
         let z = self.zona_en(x, y).map(|z| z.0);
@@ -2194,7 +2206,7 @@ impl App {
                     let (m, k) = match r.strip_suffix("++") { Some(m) => (m, "+"), None => r.rsplit_once('+').unwrap_or(("", r)) };
                     let p: Vec<&str> = m.split('+').filter(|x| !x.is_empty()).collect();
                     self.mods = p.iter().fold(ModifiersState::empty(), |m, x| m | match *x { "ctrl" => ModifiersState::CONTROL, "shift" => ModifiersState::SHIFT, _ => ModifiersState::ALT });
-                    let k: Key = match k { "enter" => Key::Named(NamedKey::Enter), "esc" => Key::Named(NamedKey::Escape), "der" => Key::Named(NamedKey::ArrowRight), "arriba" => Key::Named(NamedKey::ArrowUp), "abajo" => Key::Named(NamedKey::ArrowDown), "space" => Key::Named(NamedKey::Space), "fin" => Key::Named(NamedKey::End), "tab" => Key::Named(NamedKey::Tab), "borrar" => Key::Named(NamedKey::Backspace), k => Key::Character(k.into()) };
+                    let k: Key = match k { "enter" => Key::Named(NamedKey::Enter), "esc" => Key::Named(NamedKey::Escape), "der" => Key::Named(NamedKey::ArrowRight), "izq" => Key::Named(NamedKey::ArrowLeft), "arriba" => Key::Named(NamedKey::ArrowUp), "abajo" => Key::Named(NamedKey::ArrowDown), "space" => Key::Named(NamedKey::Space), "fin" => Key::Named(NamedKey::End), "tab" => Key::Named(NamedKey::Tab), "borrar" => Key::Named(NamedKey::Backspace), k => Key::Character(k.into()) };
                     let t = match &k { Key::Character(s) => Some(s.to_string()), _ => None };
                     self.tecla(&k, &k, t.as_deref(), el);
                     self.mods = ModifiersState::empty();
@@ -2376,7 +2388,8 @@ impl ApplicationHandler<Aviso> for App {
             Aviso::Listado(id, v) => { if let Some(c) = self.charla(id) { c.listado(v); } self.repintar(); }
             Aviso::Consumo(k, r) => self.llega_consumo(k, r),
             Aviso::Adjuntos(id, r, t) => self.adjuntos(id, r, t),
-            Aviso::FotoCharla(id, p, im) => { if let Some(c) = self.charla(id) { c.v.poner_foto(p, im); } self.repintar(); }
+            Aviso::FotoCharla(id, p, im) => { if let Some(c) = self.charla(id) { c.v.poner_foto(p.clone(), im); } self.repasar_lupa(&p); self.repintar(); }
+            Aviso::FotoLupa(p, im) => self.poner_lupa(&p, im),
             Aviso::Retira(id) => self.retirar_pedido(id),
             Aviso::Conecta(a, r) => self.llega_conexion(a, r),
             Aviso::Baul(n, r) => self.llega_baul(n, *r),

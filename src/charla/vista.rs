@@ -16,6 +16,13 @@ use std::path::{Path, PathBuf};
 
 /// Una foto ya achicada, y la última medida con que se dibujó.
 pub struct Foto { cuando: std::time::SystemTime, im: image::RgbaImage, lista: Option<(i32, i32, Vec<u8>)> }
+/// Achicada para el chat. Una página tarda: siempre fuera del hilo de la ventana.
+fn leer_foto(p: &Path) -> Option<image::RgbaImage> {
+    if pagina::es(p) { return pagina::foto(p); }
+    crate::sistema::derecha(p).map(|i| if i.width() > 900 || i.height() > 700 { i.thumbnail(900, 700) } else { i }.into_rgba8())
+}
+/// Un adjunto: las fotos se ven encima del chat; lo demás, en su pestaña.
+fn tocar(p: &Path) -> Boton { if es_foto(p) { Boton::Lupa(p.into()) } else { Boton::Ver(p.into()) } }
 /// Un mensaje, una respuesta o un grupo de pasos: de qué cosa a qué cosa va.
 struct Bloque { de: usize, a: usize, y: i32, h: i32, hoja: Hoja, fotos: Vec<(Rect, PathBuf)>, toques: Vec<(Rect, Boton)>, x: i32, w: i32 }
 #[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]
@@ -99,12 +106,21 @@ impl Vista {
         Some(Sitio(i, k, b.hoja.lineas[k].letra_en(px, s, &mut metro(f))))
     }
     pub fn poner_foto(&mut self, p: PathBuf, im: Option<image::RgbaImage>) { self.fotos.insert(p, im.map(|im| Foto { cuando: std::time::SystemTime::now(), im, lista: None })); self.sucio = 0; }
-    /// Al terminar una respuesta, las páginas que hayan cambiado desde que se dibujaron se dibujan otra vez.
-    pub fn repasar_paginas(&self, id: u32, px: &crate::terminal::Proxy) {
-        let v: Vec<_> = self.fotos.iter().filter(|(p, _)| pagina::es(p)).filter_map(|(p, f)| Some((p.clone(), f.as_ref()?.cuando))).collect();
+    /// La página tal como se dibujó, sin achicar.
+    pub fn entera(&self, p: &Path) -> Option<image::RgbaImage> { Some(self.fotos.get(p)?.as_ref()?.im.clone()) }
+    /// Las fotos y páginas entre las que se pasa desde esta: las de las respuestas, o las que adjuntó la persona. Repetida, vale la última.
+    pub fn hermanas(&self, p: &Path) -> Vec<PathBuf> {
+        let unicas = |v: Vec<&PathBuf>| { let mut ya = HashSet::new(); let mut v: Vec<PathBuf> = v.into_iter().rev().filter(|p| ya.insert(*p)).cloned().collect(); v.reverse(); v };
+        let suyas = unicas(self.bloques.iter().flat_map(|b| &b.hoja.adornos).filter_map(|a| if let Adorno::Foto(p) = &a.1 { Some(p) } else { None }).collect());
+        if suyas.iter().any(|q| q == p) { return suyas; }
+        unicas(self.bloques.iter().flat_map(|b| &b.fotos).map(|f| &f.1).filter(|p| es_foto(p)).collect())
+    }
+    /// Al terminar una respuesta, las fotos y páginas que hayan cambiado desde que se leyeron se leen otra vez.
+    pub fn repasar_fotos(&self, id: u32, px: &crate::terminal::Proxy) {
+        let v: Vec<_> = self.fotos.iter().filter_map(|(p, f)| Some((p.clone(), f.as_ref()?.cuando))).collect();
         if v.is_empty() { return; }
         let px = px.clone();
-        std::thread::spawn(move || for (p, t) in v { if pagina::fecha(&p).is_some_and(|f| f > t) { if let Some(im) = pagina::foto(&p) { let _ = px.send_event(Aviso::FotoCharla(id, p, Some(im))); } } });
+        std::thread::spawn(move || for (p, t) in v { if pagina::fecha(&p).is_some_and(|f| f > t) { if let Some(im) = leer_foto(&p) { let _ = px.send_event(Aviso::FotoCharla(id, p, Some(im))); } } });
     }
     /// Medidas con las que entra una foto; si aún no está, la pide.
     fn foto(&self, p: &Path, w: i32, h: i32, pide: &mut Vec<PathBuf>) -> Option<(i32, i32)> {
@@ -420,7 +436,7 @@ impl App {
             let w = if es_foto(p) { lado } else { (metro(&mut g.fuentes), p).ancho_ficha(s) as i32 + g.p(16.0) };
             if ax + w > x0 + col - pad { g.txt(l, &format!("+{}", c.adj.len() - i), ax as f32, (y + pad + lado / 2) as f32, 12.0, t.tenue); break; }
             let z = (ax, y + g.p(12.0), w, lado);
-            g.zona(z, Accion::Charla(id, Boton::Ver(p.clone())));
+            g.zona(z, Accion::Charla(id, tocar(p)));
             if es_foto(p) { c.v.foto(p, lado, lado, &mut pide); if !c.v.pintar_foto(l, p, z, 9.0 * s) { l.redondo(z.0, z.1, w, lado, 9.0 * s, t.sobre, 255); g.icono(l, Icono::Archivo, (ax + w / 2) as f32, (z.1 + lado / 2) as f32, 16.0, t.apagado); } } else { ficha(l, g, p, z); }
             // La × va en la esquina.
             let q = g.p(18.0);
@@ -699,7 +715,7 @@ impl App {
             let en = dentro((x0, y, col, b.h), g.raton.0, g.raton.1) && dentro(area, g.raton.0, g.raton.1);
             for (z, q) in &b.fotos {
                 let z = (x0 + z.0, y + z.1, z.2, z.3);
-                if let Some(k) = recorte(z, area) { g.zona(k, Accion::Charla(id, Boton::Ver(q.clone()))); }
+                if let Some(k) = recorte(z, area) { g.zona(k, Accion::Charla(id, tocar(q))); }
                 if !es_foto(q) { ficha(l, g, q, z); } else if !c.v.pintar_foto(l, q, z, 12.0 * s) { l.redondo(z.0, z.1, z.2, z.3, 12.0 * s, t.sobre, 255); g.icono(l, Icono::Archivo, (z.0 + z.2 / 2) as f32, (z.1 + z.3 / 2) as f32, 18.0, t.apagado); }
             }
             let cosa = &c.g.cosas[b.de];
@@ -721,7 +737,7 @@ impl App {
                     Adorno::Cita => l.redondo(z.0, z.1, z.2, z.3, 1.5 * s, t.activo, 255),
                     Adorno::Raya => l.rect(z.0, z.1, z.2, 1, t.linea),
                     Adorno::Celda => l.borde(z.0, z.1, z.2, z.3, 0.0, t.linea, 255),
-                    Adorno::Foto(p) => { c.v.pintar_foto(l, p, z, 9.0 * s); if let Some(k) = recorte(z, area) { g.zona(k, Accion::Charla(id, if pagina::es(p) { Boton::Navegar(p.clone()) } else { Boton::Ver(p.clone()) })); } }
+                    Adorno::Foto(p) => { c.v.pintar_foto(l, p, z, 9.0 * s); if let Some(k) = recorte(z, area) { g.zona(k, Accion::Charla(id, Boton::Lupa(p.clone()))); } }
                 }
             }
             for (z, q) in &b.toques {
@@ -824,7 +840,7 @@ impl App {
         if !pide.is_empty() {
             for p in &pide { c.v.fotos.insert(p.clone(), None); }
             let px = self.proxy.clone();
-            std::thread::spawn(move || for p in pide { if pagina::es(&p) { let im = pagina::foto(&p); let _ = px.send_event(Aviso::FotoCharla(id, p, im)); continue; } let im = crate::sistema::derecha(&p).map(|i| if i.width() > 900 || i.height() > 700 { i.thumbnail(900, 700) } else { i }.into_rgba8()); let _ = px.send_event(Aviso::FotoCharla(id, p, im)); });
+            std::thread::spawn(move || for p in pide { let im = leer_foto(&p); let _ = px.send_event(Aviso::FotoCharla(id, p, im)); });
         }
     }
     /// Arriba, siempre a la vista: en qué proyecto y en qué rama se está. Devuelve lo que queda para el chat.

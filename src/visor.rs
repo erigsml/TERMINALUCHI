@@ -463,6 +463,10 @@ impl Vista {
     }
     /// Una imagen entera a la vista: arrastrarla la saca de la ventana. Ampliada, se mueve.
     pub fn se_lleva(&self) -> bool { self.es_imagen() && self.zoom == 0.0 && self.commit.is_none() }
+    /// ¿Se ve entera, sin acercarla?
+    pub fn entera(&self) -> bool { self.zoom == 0.0 }
+    pub fn escala(&self) -> f32 { self.escala }
+    pub fn poner_imagen(&mut self, im: image::RgbaImage) { self.peso = std::fs::metadata(&self.ruta).map_or(0, |m| m.len()); self.cont = Contenido::Imagen(Imagen::Mapa(im)); self.cache = None; }
     pub fn olvidar_dibujado(&mut self) { self.cache = None; }
     /// ¿Se está viendo sobre fondo oscuro?
     pub fn oscuro(&self) -> bool { self.fondo == 2 }
@@ -713,7 +717,7 @@ impl App {
                     v.zona = z;
                     crate::dibujo::barra(l, g, id, (z.0, z.1 + z.3, z.2, h), d, crate::dibujo::escribiendo(&self.renombra, id), self.llevar.is_some());
                 }
-                dibujar_imagen(l, g, z, v)
+                dibujar_imagen(l, g, z, v);
             }
             Contenido::Texto(_) => dibujar_texto(l, g, id, z, v, self.enfocada && self.foco() == id),
             Contenido::Parche(..) => parche::dibujar(l, g, id, z, v),
@@ -838,9 +842,10 @@ fn dibujar_texto(l: &mut Lienzo, g: &mut Grafico, id: u32, z: Rect, v: &mut Vist
     }
 }
 
-fn dibujar_imagen(l: &mut Lienzo, g: &mut Grafico, z: Rect, v: &mut Vista) {
+/// Devuelve el trozo de la ventana que ocupa.
+pub fn dibujar_imagen(l: &mut Lienzo, g: &mut Grafico, z: Rect, v: &mut Vista) -> Rect {
     let t = g.t;
-    let Contenido::Imagen(im) = &v.cont else { return };
+    let Contenido::Imagen(im) = &v.cont else { return (0, 0, 0, 0) };
     let (iw, ih) = match im { Imagen::Mapa(m) => (m.width() as f32, m.height() as f32), Imagen::Svg(s) => (s.arbol.size().width(), s.arbol.size().height()) };
     let m = 28.0 * g.s;
     let cabe = ((z.2 as f32 - 2.0 * m) / iw).min((z.3 as f32 - 2.0 * m - 18.0 * g.s) / ih).max(0.01);
@@ -897,8 +902,9 @@ fn dibujar_imagen(l: &mut Lienzo, g: &mut Grafico, z: Rect, v: &mut Vista) {
         }
     }
     let s = format!("{} × {} · {} · {}", iw.round(), ih.round(), ext(&v.ruta).to_uppercase(), peso(v.peso));
-    let a = g.ancho(&s, 11.0);
-    let (px, py) = (z.0 as f32 + (z.2 as f32 - a) / 2.0, (z.1 + z.3) as f32 - 10.0 * g.s);
-    l.redondo((px - 9.0 * g.s) as i32, (py - 14.0 * g.s) as i32, (a + 18.0 * g.s) as i32, (19.0 * g.s) as i32, 6.0 * g.s, t.sobre, 235);
+    let w = g.ancho(&s, 11.0);
+    let (px, py) = (z.0 as f32 + (z.2 as f32 - w) / 2.0, (z.1 + z.3) as f32 - 10.0 * g.s);
+    l.redondo((px - 9.0 * g.s) as i32, (py - 14.0 * g.s) as i32, (w + 18.0 * g.s) as i32, (19.0 * g.s) as i32, 6.0 * g.s, t.sobre, 235);
     g.txt(l, &s, px, py, 11.0, t.tenue);
+    (a, b, vw, vh)
 }

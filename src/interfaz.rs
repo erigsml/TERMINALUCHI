@@ -362,7 +362,7 @@ impl App {
 
     /// Hay algo dibujado encima de las terminales: retocar solo una franja lo borraría.
     fn tapado(&self) -> bool {
-        self.bienvenida.is_some() || self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.editor.is_some() || self.baul.visible || self.baul.hay_pedidos() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista()
+        self.bienvenida.is_some() || self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.lupa.is_some() || self.editor.is_some() || self.baul.visible || self.baul.hay_pedidos() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista()
     }
     /// Franja de la ventana donde cambió el texto de alguna terminal; `None` si hay que redibujar todo.
     fn franja_nueva(&self, g: &mut Grafico) -> Option<Franja> {
@@ -460,7 +460,7 @@ impl App {
         let (w, h) = (l.w, l.h);
         // Lo que queda debajo de la ventanita no reacciona al ratón.
         let raton = g.raton;
-        if self.asoma.as_ref().is_some_and(|a| dentro(a.zona, raton.0, raton.1)) { g.raton = (-1.0, -1.0); }
+        if self.en_lupa(raton.0, raton.1) || self.asoma.as_ref().is_some_and(|a| dentro(a.zona, raton.0, raton.1)) { g.raton = (-1.0, -1.0); }
         l.base(0, 0, w, h, g.t.fondo);
         let alto = g.p(38.0);
         let bx = if self.con_barra() { g.p(self.cfg.ancho_barra).min(w - g.p(200.0)) } else { 0 };
@@ -517,6 +517,7 @@ impl App {
         self.pintar_completa(l, g);
         self.pintar_selector(l, g);
         self.pintar_enlace(l, g);
+        self.pintar_lupa(l, g);
         self.pintar_asoma(l, g, h - pie);
         self.pintar_notas(l, g, alto);
         self.pintar_puertos(l, g, h - pie);
@@ -531,7 +532,7 @@ impl App {
 
     /// Subraya el enlace bajo el ratón y recuerda cómo abrirlo.
     fn pintar_enlace(&mut self, l: &mut Lienzo, g: &mut Grafico) {
-        if self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.completa.is_some() || self.selector.is_some() { return; }
+        if self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.lupa.is_some() || self.completa.is_some() || self.selector.is_some() { return; }
         let Some(e) = &self.en_enlace else { return };
         if !self.pestanas.get(self.activa).is_some_and(|p| p.visibles().contains(&e.id)) { return; }
         let Some(p) = self.paneles.get(&e.id) else { return };

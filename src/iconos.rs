@@ -7,7 +7,7 @@ use zeno::{Cap, Join, Mask, Stroke, Transform};
 pub enum Icono {
     Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode,
     Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso,
-    Historial, Globo, Derecha, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
+    Historial, Globo, Derecha, Izquierda, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
     Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Escudo, EscudoMitad, Cerradura, Ojo, OjoTapado, Ramas, EscudoNo, EscudoSi, Rejilla, Grafo, Papelera,
 }
 use Icono::*;
@@ -36,6 +36,7 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         Pulso => ("M3 12H7L10 4L14 20L17 12H21", false),
         Historial => ("M12 4A8 8 0 1 1 4.6 9M4 4V9H9M12 8V12.5L15 14.5", false),
         Derecha => ("M9 6L15 12L9 18", false),
+        Izquierda => ("M15 6L9 12L15 18", false),
         Abajo => ("M6 9L12 15L18 9", false),
         Copiar => ("M9 9H20V20H9ZM5 15H4V4H15V5", false),
         Nuevo => ("M12 4H6A2 2 0 0 0 4 6V18A2 2 0 0 0 6 20H18A2 2 0 0 0 20 18V12M18.5 3.5L20.5 5.5L12 14H10V12Z", false),
