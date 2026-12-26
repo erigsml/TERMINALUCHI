@@ -55,10 +55,15 @@ pub enum Accion {
 pub enum Orden {
     Copiar, CopiarComando(u32), CopiarSalida(u32), CopiarTexto(String), Pegar, Buscar, Inicio(u32), Final(u32), Limpiar,
     Dividir(bool), CerrarPanel, RenombrarPestana(u32), CrearGrupo(usize), AGrupo(usize, u32), SacarDeGrupo(usize), PorCarpeta, CerrarPestana(usize), CerrarOtras(usize), CerrarDerecha(usize),
-    RenombrarGrupo(u32), NuevaEnGrupo(u32), Desagrupar(u32), CerrarGrupo(u32), Color(u32, u8), Espacio(usize), EditarEspacio(usize), EditarGrupo(u32), NuevoProyecto, Reabrir, NuevaTerminal, NuevoChat, AjustesChat, Charla(u32, crate::charla::Boton), NuevaCon(Shell), NuevaSesion(u8),
+    RenombrarGrupo(u32), NuevaEnGrupo(u32), Desagrupar(u32), CerrarGrupo(u32), Color(u32, u8), Espacio(usize), EspacioCon(usize, Con), EditarEspacio(usize), EditarGrupo(u32), NuevoProyecto, Reabrir, NuevaTerminal, NuevoChat, AjustesChat, Charla(u32, crate::charla::Boton), NuevaCon(Shell), NuevaSesion(u8),
     AbrirFuera(PathBuf), Editar(PathBuf), CopiarArchivo(Vec<PathBuf>), Insertar(Vec<PathBuf>), Duplicar(Vec<PathBuf>), Papelera(Vec<PathBuf>), PegarEn(PathBuf), Nuevo(PathBuf, bool), RenombrarArchivo(PathBuf), VerEnCarpeta(PathBuf), DeFondo(PathBuf), DuplicarPestana(usize), Pintar(u32, Option<u32>, Option<u32>), EscribirColor(u32, Option<u32>), Lado(u32, u32), Exportar(PathBuf, Option<u32>, crate::dibujo::Formato, bool), TerminalEn(PathBuf), Repetir(u32),
 }
-pub enum Item { Sep, /** Un proyecto: su índice en `espacios`. */ Proyecto(usize), Colores(u32), /** Colores para un SVG: en qué vista y cuál se cambia. */ Paleta(u32, Option<u32>), /** Debajo de la paleta. */ Rueda, /** Los modelos del chat: ocupa el menú entero. */ Modelos, /** Con explicación debajo, y si es la que está puesta. */ Detalle(crate::iconos::Icono, String, String, Orden, bool), Op(String, String, Orden, bool) }
+/// Con qué se abre un proyecto cuando no es con lo suyo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Con { Terminal, Chat, Agente(u8) }
+/// Lo que sale al lado de una fila del menú: las formas de abrir un proyecto o sus carpetas.
+pub struct Formas { /** La fila, en `items`. */ pub i: usize, pub zona: Rect, /** Cuándo cede el sitio si el ratón, camino a ellas, se quedó en otra fila. */ cede: Option<Instant> }
+pub enum Item { /** Una fila con más opciones al lado: el color de su carpeta, el nombre, una nota, si es la que está puesta y lo que hace al tocarla. */ Lado(u32, String, String, bool, Orden, Vec<(String, String, Orden, bool)>), Sep, /** Un proyecto: su índice en `espacios`. */ Proyecto(usize), Colores(u32), /** Colores para un SVG: en qué vista y cuál se cambia. */ Paleta(u32, Option<u32>), /** Debajo de la paleta. */ Rueda, /** Los modelos del chat: ocupa el menú entero. */ Modelos, /** Con explicación debajo, y si es la que está puesta. */ Detalle(crate::iconos::Icono, String, String, Orden, bool), Op(String, String, Orden, bool) }
 pub struct Menu { pub x: f32, /** Negativa: se abre hacia arriba desde ahí. */ pub y: f32, pub items: Vec<Item>, pub panel: u32 }
 
 #[derive(Debug)]
@@ -108,6 +113,15 @@ impl Nodo {
             if *id == div { *r = nuevo.clamp(0.1, 0.9) } else { a.mover(div, nuevo); b.mover(div, nuevo) }
         }
     }
+}
+
+/// ¿El ratón, yendo de `a` a `b`, apunta al lado más cercano de `z`?
+fn hacia(a: (f32, f32), b: (f32, f32), z: Rect) -> bool {
+    let borde = if a.0 < z.0 as f32 { z.0 } else { z.0 + z.2 } as f32;
+    let (dx, falta) = (b.0 - a.0, borde - b.0);
+    if z.2 == 0 || dx == 0.0 || dx * falta <= 0.0 { return false; }
+    let y = b.1 + (b.1 - a.1) / dx * falta;
+    y >= z.1 as f32 && y <= (z.1 + z.3) as f32
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -223,6 +237,7 @@ pub struct App {
     clics: (Instant, (f32, f32), u8),
     movio: bool,
     pub menu: Option<Menu>,
+    pub formas: Option<Formas>,
     pub barra: bool,
     pub modo_archivos: bool,
     pub historial: bool,
@@ -332,7 +347,7 @@ impl App {
         let mut a = App {
             proxy, gustos: crate::charla::Gustos::leer(), consumo: crate::charla::consumo::Consumo::leer(), win: None, g: None, pestanas: vec![], activa: 0, paneles: HashMap::new(), sig: 1, reserva: None, pedir_reserva: None,
             mods: ModifiersState::empty(), raton: (-1.0, -1.0), sobre: usize::MAX, arrastre: Arrastre::Nada, clics: (inicio, (0.0, 0.0), 0), movio: false,
-            menu: None, barra: true, modo_archivos: false, historial: false, buscador: String::new(), campo: Campo::Ninguno, paleta: None, grupos: vec![], espacios: vec![], renombra: None, toque: (inicio, 0), desliza: 0.0,
+            menu: None, formas: None, barra: true, modo_archivos: false, historial: false, buscador: String::new(), campo: Campo::Ninguno, paleta: None, grupos: vec![], espacios: vec![], renombra: None, toque: (inicio, 0), desliza: 0.0,
             arbol: Arbol::default(), indice: Indice::default(), indexando: false, externos: vec![], elige: Default::default(), bienvenida: None, mem: None, repite: false, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
@@ -595,8 +610,52 @@ impl App {
         self.activar(self.pestanas.len() - 1);
         self.guardar();
     }
+    /// Abre un proyecto con lo que se eligió a su lado en el menú.
+    fn abrir_espacio_con(&mut self, mut e: Espacio, con: Con) {
+        match con {
+            Con::Chat => {
+                // Si el proyecto está abierto, el chat va con sus pestañas.
+                let g = self.grupo_de(&e.nombre).map(|g| g.0);
+                self.nuevo_chat_en(e.principal.carpeta);
+                self.pestanas[self.activa].grupo = g;
+                if let Some(g) = self.grupos.iter_mut().find(|x| Some(x.id) == g) { g.plegado = false; }
+                self.ordenar();
+                self.guardar();
+                return;
+            }
+            Con::Terminal => e.principal.orden = None,
+            Con::Agente(a) => {
+                let bins = AGENTES[a as usize].bins;
+                // Si ya era el suyo, se respeta su comando.
+                if !e.principal.orden.as_deref().and_then(|o| o.split_whitespace().next()).is_some_and(|b| bins.contains(&b)) {
+                    let mas = if a == agentes::CLAUDE { espacios::add_dir(&e.carpetas(), &e.principal.carpeta, crate::shell::preferida()) } else { String::new() };
+                    e.principal.orden = Some(format!("{}{mas}", bins[0]));
+                }
+            }
+        }
+        self.abrir_espacio(e);
+    }
+    /// Sigue al ratón por el menú: qué fila enseña lo que tiene al lado.
+    fn mirar_formas(&mut self, antes: (f32, f32), z: Option<&Accion>) {
+        let Some(m) = &self.menu else { self.formas = None; return };
+        if let Some(f) = self.formas.as_mut().filter(|f| *z.unwrap_or(&Accion::Nada) == Accion::Nada || dentro(f.zona, self.raton.0, self.raton.1)) { f.cede = None; return; }
+        let Some(Accion::Menu(o)) = z else { return };
+        let va = m.items.iter().position(|q| match q { Item::Proyecto(i) => matches!(o, Orden::Espacio(j) | Orden::EditarEspacio(j) if i == j), Item::Lado(.., p, v) => p == o && !v.is_empty(), _ => false });
+        if self.formas.as_ref().map(|f| f.i) == va { if let Some(f) = &mut self.formas { f.cede = None; } return; }
+        // En diagonal hacia ellas se cruzan otras filas: esas no cuentan, salvo que se quede ahí.
+        if let Some(f) = self.formas.as_mut().filter(|f| hacia(antes, self.raton, f.zona)) { f.cede = Some(Instant::now() + Duration::from_millis(220)); return; }
+        self.formas = va.map(|i| Formas { i, zona: (0, 0, 0, 0), cede: None });
+        self.repintar();
+    }
+    fn ceder_formas(&mut self) {
+        self.formas = None;
+        let z = self.zona_en(self.raton.0, self.raton.1).map(|z| z.0);
+        self.mirar_formas(self.raton, z.as_ref());
+        self.repintar();
+    }
     fn menu_nueva(&mut self, x: f32, y: f32) {
         self.cargar_proyectos();
+        self.formas = None;
         let at = |a| self.cfg.atajos.bonito(a);
         let chat = self.cfg.empezar == "chat";
         let mut items = vec![Item::Op("Nueva terminal".into(), if chat { String::new() } else { at(Atajo::NuevaPestana) }, Orden::NuevaTerminal, true), Item::Op("Nuevo chat".into(), if chat { at(Atajo::NuevaPestana) } else { String::new() }, Orden::NuevoChat, true)];
@@ -1082,6 +1141,7 @@ impl App {
             Orden::EditarEspacio(i) => { let e = self.espacios.get(i).cloned(); self.editar_proyecto(e, None) }
             Orden::EditarGrupo(g) => { let n = self.grupos.iter().find(|x| x.id == g).filter(|x| !x.carpetas.is_empty()).map(|x| x.nombre.clone()); self.cargar_proyectos(); let e = self.espacios.iter().find(|e| Some(&e.nombre) == n.as_ref()).cloned(); self.editar_proyecto(e, Some(g)) }
             Orden::Espacio(i) => if let Some(e) = self.espacios.get(i).cloned() { self.abrir_espacio(e) },
+            Orden::EspacioCon(i, c) => if let Some(e) = self.espacios.get(i).cloned() { self.abrir_espacio_con(e, c) },
             Orden::PorCarpeta => self.por_carpeta(),
             Orden::CerrarPestana(i) => self.pedir_cierre(Cierre::Pestanas(vec![self.pestanas[i].foco]), el),
             Orden::CerrarOtras(i) => { let q = self.pestanas[i].foco; let v = self.pestanas.iter().map(|p| p.foco).filter(|f| *f != q).collect(); self.pedir_cierre(Cierre::Pestanas(v), el); }
@@ -1684,6 +1744,7 @@ impl App {
         let i = z.as_ref().map(|z| z.1).unwrap_or(usize::MAX);
         let r = z.as_ref().and_then(|z| Some((z.0.clone(), self.g.as_ref()?.zonas.get(z.1)?.0)));
         self.rondar(x, y, r);
+        self.mirar_formas(antes, z.as_ref().map(|z| &z.0));
         if let Some(w) = &self.win {
             let cur = match (self.borde(x, y), z.as_ref().map(|z| &z.0)) {
                 (Some(d), _) => d.into(),
@@ -2148,7 +2209,7 @@ impl App {
                     let b = if o == "fila" { MouseButton::Left } else { MouseButton::Right };
                     if let Some(z) = z { self.mover(z.0 as f32 + 60.0, z.1 as f32 + 8.0); self.boton(true, b, el); self.boton(false, b, el); eprintln!("[fila] {r} {} {}", z.0 + 60, z.1 + 8); } else { eprintln!("[fila] no está: {r}"); }
                 }
-                "menu" => { let q = self.menu.as_ref().and_then(|m| m.items.iter().find_map(|i| match i { Item::Op(t, _, o, true) | Item::Detalle(_, t, _, o, _) if t.starts_with(r) => Some(o.clone()), _ => None })); if let Some(q) = q { self.accion(Accion::Menu(q), el); } else { eprintln!("[menu] no está: {r}"); } }
+                "menu" => { let q = self.menu.as_ref().and_then(|m| m.items.iter().find_map(|i| match i { Item::Op(t, _, o, true) | Item::Detalle(_, t, _, o, _) | Item::Lado(_, t, _, _, o, _) if t.starts_with(r) => Some(o.clone()), _ => None })); if let Some(q) = q { self.accion(Accion::Menu(q), el); } else { eprintln!("[menu] no está: {r}"); } }
                 "ficha" => { let (p, w, h, _) = self.g.as_mut().unwrap().ficha("mi foto ñ.jpg", 3); image::RgbaImage::from_raw(w as u32, h as u32, p.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8]).collect()).unwrap().save(r).unwrap(); }
                 "rueda" => self.girar(r.parse().unwrap_or(0.0)),
                 "foto" => { self.foto = Some(r.into()); self.repintar(); self.guion.1 = Instant::now() + Duration::from_millis(150); }
@@ -2277,6 +2338,7 @@ impl ApplicationHandler<Aviso> for App {
         if self.notas.vence().is_some_and(|t| t <= ahora) { self.vencer_tarjetas(); }
         if self.puertos.proxima.is_some_and(|t| t <= ahora) { self.mirar_puertos(); }
         if self.espera.as_ref().is_some_and(|e| e.cuando <= ahora) { self.fin_espera(); }
+        if self.formas.as_ref().and_then(|f| f.cede).is_some_and(|t| t <= ahora) { self.ceder_formas(); }
         if self.baul.proxima().is_some_and(|t| t <= ahora) { self.vigilar_baul(); }
         if self.vence_charla().is_some_and(|t| t <= ahora) { self.apagar_ociosos(); }
         if self.vence_mapa().is_some_and(|t| t <= ahora) { self.animar_mapa(); }
@@ -2292,7 +2354,7 @@ impl ApplicationHandler<Aviso> for App {
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         #[allow(unused_mut)]
-        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.vence_charla(), self.vence_mapa(), self.espera.as_ref().map(|e| e.cuando)].into_iter().flatten().min();
+        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.vence_charla(), self.vence_mapa(), self.espera.as_ref().map(|e| e.cuando), self.formas.as_ref().and_then(|f| f.cede)].into_iter().flatten().min();
         #[cfg(feature = "pruebas")]
         if !self.guion.0.is_empty() { t = Some(t.map_or(self.guion.1, |x| x.min(self.guion.1))); }
         el.set_control_flow(match t { Some(t) => ControlFlow::WaitUntil(t), None => ControlFlow::Wait });

@@ -656,7 +656,10 @@ impl App {
     pub fn charla(&mut self, id: u32) -> Option<&mut Charla> { self.paneles.get_mut(&id)?.charla.as_deref_mut() }
     pub fn nuevo_chat(&mut self) {
         let c = self.carpeta_nueva();
-        let mut ch = Charla::nueva(c.clone(), &self.gustos, &self.cfg);
+        self.nuevo_chat_en(c);
+    }
+    pub fn nuevo_chat_en(&mut self, c: PathBuf) {
+        let mut ch = Charla::nueva(c, &self.gustos, &self.cfg);
         ch.recientes.retain(|r| !self.paneles.values().any(|p| p.charla.as_ref().is_some_and(|c| c.g.id == r.id)));
         self.pestana_charla(ch);
     }
@@ -983,13 +986,18 @@ impl App {
         for e in &self.espacios {
             let v = e.carpetas();
             if !v[0].is_dir() { continue; }
-            items.push(Item::Detalle(crate::iconos::Icono::Carpeta, e.nombre.clone(), v.iter().take(3).map(|d| crate::app::corta(d)).collect::<Vec<_>>().join(", ") + if v.len() > 3 { "…" } else { "" }, o(&v[0]), suyas == v));
+            // Al lado, en cuál de sus carpetas arranca el agente.
+            let mut sub = vec![];
+            if v.len() > 1 {
+                sub.push(("Dónde arranca".into(), String::new(), Orden::Charla(id, Boton::Campo), false));
+                sub.extend(v.iter().map(|d| (crate::app::corta(d), si(suyas == v && act.starts_with(d)), o(d), d.is_dir())));
+            }
+            let n = v.len();
+            items.push(Item::Lado(self.color_espacio(e), e.nombre.clone(), format!("{n} carpeta{}", if n == 1 { "" } else { "s" }), suyas == v, o(&v[0]), sub));
         }
-        // Dentro de un proyecto, en cuál de sus carpetas arranca el agente.
-        if suyas.len() > 1 { items.extend([Item::Sep, titulo(format!("Dónde arranca, en {}", self.proyecto_de(&act).map_or(String::new(), |p| p.0)))]); for d in &suyas { items.push(Item::Op(crate::app::corta(d), si(act.starts_with(d)), o(d), d.is_dir())); } }
-        let sueltas: Vec<PathBuf> = self.carpetas_chat(20).into_iter().filter(|d| self.proyecto_de(d).is_none()).take(5).collect();
-        if !sueltas.is_empty() { items.extend([Item::Sep, titulo("Carpetas sin agrupar".into())]); for d in &sueltas { items.push(Item::Op(crate::app::corta(d), si(*d == act), o(d), true)); } }
-        items.extend([Item::Sep, Item::Op("Otra carpeta…".into(), String::new(), Orden::Charla(id, Boton::OtraCarpeta), true), Item::Op("Proyecto nuevo…".into(), String::new(), Orden::NuevoProyecto, true), Item::Op("Sin proyecto".into(), si(act == config::home()), o(&config::home()), true)]);
+        let sueltas = self.carpetas_chat(20).into_iter().filter(|d| self.proyecto_de(d).is_none()).take(5).map(|d| (crate::app::corta(&d), si(d == act), o(&d), true)).collect();
+        items.extend([Item::Sep, Item::Lado(self.g.as_ref().map_or(0x8e8e98, |g| g.t.tenue), "Otra carpeta…".into(), String::new(), false, Orden::Charla(id, Boton::OtraCarpeta), sueltas), Item::Op("Proyecto nuevo…".into(), String::new(), Orden::NuevoProyecto, true), Item::Op("Sin proyecto".into(), si(act == config::home()), o(&config::home()), true)]);
+        self.formas = None;
         self.menu = Some(Menu { x, y: y + 12.0, items, panel: id });
         self.repintar();
     }

@@ -40,10 +40,12 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - Un SVG abierto trae su barra: cambia cada color (o todos) con la paleta, una rueda de colores o su código, cópialo como imagen o guárdalo en PNG, JPG o SVG, de 256 a 4096 px. El original no se toca. Cualquier foto también se puede guardar como PNG o JPG con clic derecho.
 - Clic derecho en una pestaña: duplicarla, reabrir la última cerrada, abrir su carpeta, copiar la ruta y «Cerrar las de la derecha».
 
+- En el menú del `+`, pasa el ratón por un proyecto y elige cómo abrirlo: terminal, chat o cualquiera de tus agentes. Con un clic se abre como siempre.
 ### Cambios
 
 - El Baúl, más sobrio: iconos sueltos, sin cuadros de colores, y filas con borde. Pasa el ratón por una fila para copiar su clave sin abrirla.
 
+- El menú de proyectos del chat ocupa menos de la mitad: una línea por proyecto. Al pasar el ratón salen al lado sus carpetas, y junto a «Otra carpeta…», las que usas sin agrupar.
 ### Arreglos
 
 - El explorador enseña todas las carpetas del proyecto también en un chat o una terminal sueltos, no solo en sus pestañas agrupadas.

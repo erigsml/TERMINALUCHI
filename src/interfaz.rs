@@ -1,7 +1,7 @@
 //! Todo lo que se ve. `cuadro` dibuja la ventana entera y va anotando qué zonas responden al clic;
 //! si solo cambió texto de una terminal o avanzó una animación, `pintar` retoca nada más esa parte.
 use crate::agentes::{AGENTES, Situacion};
-use crate::app::{Accion, App, COLORES, Campo, Grupo, Orden, Propia, Renombre, Item, Rect, corta, dentro};
+use crate::app::{Accion, App, COLORES, Campo, Con, Grupo, Orden, Propia, Renombre, Item, Rect, corta, dentro};
 use crate::config::{Config, home};
 use crate::fuentes::{Fuentes, MONO, UI, UI_B};
 use crate::iconos::{Icono, Iconos};
@@ -1390,18 +1390,18 @@ impl App {
         let (hi, hs, pad) = (g.p(25.0), g.p(9.0), g.p(5.0));
         let mut w: f32 = 0.0;
         let mut h = 2 * pad;
-        for i in &m.items { match i { Item::Sep => h += hs, Item::Proyecto(i) => { h += hi; w = w.max(self.espacios.get(*i).map(|e| g.ancho(&e.nombre, 12.5)).unwrap_or(0.0) + 110.0 * g.s); } Item::Colores(_) => { h += g.p(30.0); w = w.max(130.0 * g.s); } Item::Paleta(..) => { h += g.p(60.0); w = w.max(170.0 * g.s); } Item::Modelos => {} Item::Detalle(_, n, d, ..) => { h += g.p(44.0); w = w.max(g.ancho(n, 12.5).max(g.ancho(d, 11.0)) + 26.0 * g.s); } Item::Rueda => { h += g.p(140.0); w = w.max(182.0 * g.s); } Item::Op(n, a, ..) => { h += hi; let k = g.ancho(n, 12.5) + g.ancho(a, 11.0); w = w.max(k); } } }
+        for i in &m.items { match i { Item::Sep => h += hs, Item::Proyecto(i) => { h += hi; w = w.max(self.espacios.get(*i).map(|e| g.ancho(&e.nombre, 12.5)).unwrap_or(0.0) + 110.0 * g.s); } Item::Lado(_, n, d, ..) => { h += hi; w = w.max(g.ancho(n, 12.5) + g.ancho(d, 11.0) + 30.0 * g.s); } Item::Colores(_) => { h += g.p(30.0); w = w.max(130.0 * g.s); } Item::Paleta(..) => { h += g.p(60.0); w = w.max(170.0 * g.s); } Item::Modelos => {} Item::Detalle(_, n, d, ..) => { h += g.p(44.0); w = w.max(g.ancho(n, 12.5).max(g.ancho(d, 11.0)) + 26.0 * g.s); } Item::Rueda => { h += g.p(140.0); w = w.max(182.0 * g.s); } Item::Op(n, a, ..) => { h += hi; let k = g.ancho(n, 12.5) + g.ancho(a, 11.0); w = w.max(k); } } }
         // Si alguna opción lleva icono, todos los textos se alinean con las que lo tienen.
         let sangra = g.p(if m.items.iter().any(|i| matches!(i, Item::Detalle(..)) || matches!(i, Item::Op(_, _, o, _) if icono_menu(o, &t).is_some())) { 34.0 } else { 14.0 });
         let w = w as i32 + g.p(48.0) + sangra;
         let x = (m.x as i32).min(l.w - w - g.p(4.0)).max(0);
         let y = if m.y < 0.0 || m.y as i32 + h > l.h { (m.y.abs() as i32 - h).max(g.p(4.0)).min(l.h - h).max(0) } else { m.y as i32 };
-        for i in 1..=8 { l.redondo(x - i, y - i + g.p(4.0), w + 2 * i, h + 2 * i, 8.0 * g.s + i as f32, 0, 12); }
-        g.zona((x, y, w, h), Accion::Nada);
-        l.redondo(x, y, w, h, 8.0 * g.s, mezclar(t.fondo, t.texto, 20), 255);
-        l.borde(x, y, w, h, 8.0 * g.s, t.activo, 255);
+        marco(l, g, (x, y, w, h));
+        let mut formas = None;
         let mut yy = y + pad;
-        for i in &m.items {
+        for (fila, i) in m.items.iter().enumerate() {
+            let suyas = self.formas.as_ref().is_some_and(|f| f.i == fila);
+            if suyas { formas = Some((i, yy)); }
             match i {
                 Item::Rueda => { self.tonos.pintar(l, g, x, yy); yy += g.p(140.0); }
                 Item::Paleta(id, de) => {
@@ -1428,7 +1428,7 @@ impl App {
                 Item::Proyecto(i) => {
                     let Some(e) = self.espacios.get(*i) else { continue };
                     let en = g.zona((x, yy, w, hi), Accion::Menu(Orden::Espacio(*i)));
-                    if en { l.redondo(x + pad, yy, w - 2 * pad, hi, 5.0 * g.s, t.activo, 255); }
+                    if en || suyas { l.redondo(x + pad, yy, w - 2 * pad, hi, 5.0 * g.s, t.activo, 255); }
                     let cy = (yy + hi / 2) as f32;
                     g.icono(l, Icono::Carpeta, (x + g.p(20.0)) as f32, cy, 13.5, self.color_espacio(e));
                     g.txt(l, &e.nombre, (x + g.p(34.0)) as f32, cy + 4.2 * g.s, 12.5, t.texto);
@@ -1440,14 +1440,22 @@ impl App {
                     else { let n = e.carpetas().len(); g.der(l, &format!("{n} carpeta{}", if n == 1 { "" } else { "s" }), (x + w - g.p(14.0)) as f32, cy + 4.2 * g.s, 11.0, t.apagado); }
                     yy += hi;
                 }
+                Item::Lado(c, n, d, este, o, sub) => {
+                    let en = g.zona((x, yy, w, hi), Accion::Menu(o.clone()));
+                    if en || suyas { l.redondo(x + pad, yy, w - 2 * pad, hi, 5.0 * g.s, t.activo, 255); }
+                    let cy = (yy + hi / 2) as f32;
+                    g.icono(l, Icono::Carpeta, (x + g.p(20.0)) as f32, cy, 13.5, *c);
+                    g.txt(l, n, (x + sangra) as f32, cy + 4.2 * g.s, 12.5, t.texto);
+                    if !sub.is_empty() { g.icono(l, Icono::Derecha, (x + w - g.p(17.0)) as f32, cy, 10.0, t.tenue); }
+                    if *este { g.icono(l, Icono::Visto, (x + w - g.p(35.0)) as f32, cy, 12.0, t.acento); } else { g.der(l, d, (x + w - g.p(29.0)) as f32, cy + 4.2 * g.s, 11.0, t.apagado); }
+                    yy += hi;
+                }
                 Item::Modelos => {}
                 Item::Detalle(ic, n, d, o, este) => {
                     let ha = g.p(44.0);
                     let en = g.zona((x, yy, w, ha), Accion::Menu(o.clone()));
                     if en || *este { l.redondo(x + pad, yy, w - 2 * pad, ha - g.p(2.0), 6.0 * g.s, if en { t.activo } else { t.sobre }, 255); }
-                    // Un proyecto lleva su color.
-                    let tono = if let Orden::Charla(_, crate::charla::Boton::EnProyecto(d)) = o { self.proyecto_de(d).map(|p| p.1) } else { None };
-                    g.icono(l, *ic, (x + g.p(20.0)) as f32, (yy + g.p(21.0)) as f32, 15.0, tono.unwrap_or(if *este { t.acento } else { t.tenue }));
+                    g.icono(l, *ic, (x + g.p(20.0)) as f32, (yy + g.p(21.0)) as f32, 15.0, if *este { t.acento } else { t.tenue });
                     g.txt(l, n, (x + sangra) as f32, (yy + g.p(18.0)) as f32, 12.5, t.texto);
                     g.txt(l, d, (x + sangra) as f32, (yy + g.p(33.5)) as f32, 11.0, t.tenue);
                     if *este { g.icono(l, Icono::Visto, (x + w - g.p(19.0)) as f32, (yy + g.p(21.0)) as f32, 12.0, t.acento); }
@@ -1455,17 +1463,35 @@ impl App {
                 }
                 Item::Sep => { l.rect(x + g.p(12.0), yy + hs / 2, w - g.p(24.0), 1, t.activo); yy += hs; }
                 Item::Op(n, a, o, ok) => {
-                    let en = *ok && g.zona((x, yy, w, hi), Accion::Menu(o.clone()));
-                    if en { l.redondo(x + pad, yy, w - 2 * pad, hi, 5.0 * g.s, t.acento, 255); }
-                    let claro = contraste(t.acento);
-                    let b = (yy + hi / 2) as f32 + 4.2 * g.s;
-                    if let Some((i, c)) = icono_menu(o, &t) { g.icono(l, i, (x + g.p(20.0)) as f32, (yy + hi / 2) as f32, 13.5, if en { claro } else if *ok { c } else { t.apagado }); }
-                    g.txt(l, n, (x + sangra) as f32, b, 12.5, if en { claro } else if *ok { t.texto } else { t.apagado });
-                    g.der(l, a, (x + w - g.p(14.0)) as f32, b, 11.0, if en { claro } else { t.apagado });
+                    opcion(l, g, (x, yy, w, hi), sangra, n, a, o, *ok);
                     yy += hi;
                 }
             }
         }
+        // Al lado de la fila señalada, sus opciones.
+        let Some((q, fila)) = formas else { return };
+        let (v, corte) = match q {
+            Item::Proyecto(i) => {
+                let v = [("Nueva terminal", Con::Terminal), ("Nuevo chat", Con::Chat)].into_iter().chain(self.instalados.iter().map(|a| (AGENTES[*a as usize].nombre, Con::Agente(*a))));
+                (v.map(|(n, c)| (n.to_string(), String::new(), Orden::EspacioCon(*i, c), true)).collect::<Vec<_>>(), 2)
+            }
+            Item::Lado(.., v) => (v.clone(), usize::MAX),
+            _ => return,
+        };
+        let sangra = g.p(if v.iter().any(|q| icono_menu(&q.2, &t).is_some()) { 34.0 } else { 14.0 });
+        let sep = if v.len() > corte { hs } else { 0 };
+        let fw = v.iter().map(|q| g.ancho(&q.0, 12.5) + g.ancho(&q.1, 11.0)).fold(0.0, f32::max) as i32 + sangra + g.p(28.0);
+        let fh = 2 * pad + v.len() as i32 * hi + sep;
+        let fx = if x + w + fw <= l.w { x + w - g.p(3.0) } else { (x - fw + g.p(3.0)).max(0) };
+        let fy = (fila - pad).min(l.h - fh - g.p(4.0)).max(0);
+        marco(l, g, (fx, fy, fw, fh));
+        let mut yy = fy + pad;
+        for (n, (s, a, o, ok)) in v.iter().enumerate() {
+            if n == corte { l.rect(fx + g.p(12.0), yy + hs / 2, fw - g.p(24.0), 1, t.activo); yy += hs; }
+            opcion(l, g, (fx, yy, fw, hi), sangra, s, a, o, *ok);
+            yy += hi;
+        }
+        if let Some(f) = &mut self.formas { f.zona = (fx, fy, fw, fh); }
     }
 
     // ── Estadísticas ──────────────────────────────────────────────────────────
@@ -1749,17 +1775,36 @@ impl App {
     }
 }
 
+/// La sombra, el fondo y el borde de un menú.
+fn marco(l: &mut Lienzo, g: &mut Grafico, (x, y, w, h): Rect) {
+    let t = g.t;
+    for i in 1..=8 { l.redondo(x - i, y - i + g.p(4.0), w + 2 * i, h + 2 * i, 8.0 * g.s + i as f32, 0, 12); }
+    g.zona((x, y, w, h), Accion::Nada);
+    l.redondo(x, y, w, h, 8.0 * g.s, mezclar(t.fondo, t.texto, 20), 255);
+    l.borde(x, y, w, h, 8.0 * g.s, t.activo, 255);
+}
+/// Una opción de menú de una línea; `a` va a la derecha, apagado.
+fn opcion(l: &mut Lienzo, g: &mut Grafico, r: Rect, sangra: i32, n: &str, a: &str, o: &Orden, ok: bool) {
+    let (t, (x, y, w, h), pad) = (g.t, r, g.p(5.0));
+    let en = ok && g.zona(r, Accion::Menu(o.clone()));
+    if en { l.redondo(x + pad, y, w - 2 * pad, h, 5.0 * g.s, t.acento, 255); }
+    let claro = contraste(t.acento);
+    let b = (y + h / 2) as f32 + 4.2 * g.s;
+    if let Some((i, c)) = icono_menu(o, &t) { g.icono(l, i, (x + g.p(20.0)) as f32, (y + h / 2) as f32, 13.5, if en { claro } else if ok { c } else { t.apagado }); }
+    g.txt(l, n, (x + sangra) as f32, b, 12.5, if en { claro } else if ok { t.texto } else { t.apagado });
+    g.der(l, a, (x + w - g.p(14.0)) as f32, b, 11.0, if en { claro } else { t.apagado });
+}
 /// Icono de una opción de menú y su color.
 fn icono_menu(o: &Orden, t: &Tema) -> Option<(Icono, u32)> {
     Some(match o {
-        Orden::NuevaTerminal => (Icono::Terminal, t.texto),
-        Orden::NuevoChat => (Icono::Chat, t.acento),
+        Orden::NuevaTerminal | Orden::EspacioCon(_, Con::Terminal) => (Icono::Terminal, t.texto),
+        Orden::NuevoChat | Orden::EspacioCon(_, Con::Chat) => (Icono::Chat, t.acento),
         Orden::AjustesChat => (Icono::Ajustes, t.tenue),
         Orden::NuevaCon(Shell::PowerShell) => (Icono::PowerShell, t.acento),
         Orden::NuevaCon(Shell::GitBash) => (Icono::GitBash, 0xf05133),
         Orden::NuevaCon(Shell::Wsl) => (Icono::Linux, t.ambar),
         Orden::NuevaCon(Shell::Bash) => (Icono::Terminal, t.verde),
-        Orden::NuevaSesion(a) => { let a = AGENTES.get(*a as usize)?; (a.icono, a.color) }
+        Orden::NuevaSesion(a) | Orden::EspacioCon(_, Con::Agente(a)) => { let a = AGENTES.get(*a as usize)?; (a.icono, a.color) }
         Orden::NuevoProyecto => (Icono::Mas, t.tenue),
         Orden::Reabrir => (Icono::Restablecer, t.tenue),
         _ => return None,
