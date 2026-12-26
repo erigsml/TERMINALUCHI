@@ -150,13 +150,15 @@ pub struct Panel {
     pub charla: Option<Box<crate::charla::Charla>>,
 }
 impl Panel {
+    /// Una terminal o un chat: algo que trabaja en una carpeta.
+    fn es_sitio(&self) -> bool { self.vista.is_none() && self.propia.is_none() }
     /// El agente que hay en él, esté en la terminal o en el chat, y cómo va.
     pub fn quien(&self) -> Option<(u8, Situacion)> {
         if let Some(c) = &self.charla { return Some((c.agente(), c.situacion())); }
         self.agente.as_ref().map(|v| (v.agente, v.sit)).or(self.sesion.as_ref().filter(|_| self.viva.is_none()).map(|s| (s.0, Situacion::Listo)))
     }
 }
-pub struct Pestana { pub raiz: Nodo, pub foco: u32, pub grupo: Option<u32>, pub nombre: String, pub abajo: Option<Abajo> }
+pub struct Pestana { pub raiz: Nodo, pub foco: u32, pub grupo: Option<u32>, pub nombre: String, pub abajo: Option<Abajo>, /** El proyecto del que salió con un «cd», por si vuelve. */ pub salio: Option<Grupo> }
 /// Panel de terminales de abajo, como el de VS Code. Se esconde sin cerrar nada.
 pub struct Abajo { pub ids: Vec<u32>, pub act: usize, pub visible: bool, pub alto: f32 }
 impl Pestana {
@@ -181,6 +183,10 @@ const CERRADAS: usize = 20;
 /// Grupo de pestañas: siempre van juntas y se pueden plegar.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Grupo { pub id: u32, pub nombre: String, pub color: u8, pub plegado: bool, #[serde(default)] pub carpetas: Vec<PathBuf>, #[serde(default)] pub tono: Option<u32> }
+impl Grupo {
+    /// Cuánto coincide una carpeta con las del proyecto; nada si está fuera.
+    fn cubre(&self, d: &Path) -> Option<usize> { self.carpetas.iter().filter(|c| d.starts_with(c)).map(|c| c.as_os_str().len()).max() }
+}
 pub const COLORES: [u32; 8] = [0x4cb4ff, 0x5fd07a, 0xf0c052, 0xff9d5c, 0xf0616d, 0xf08fc0, 0xb58af9, 0x8e8e98];
 #[derive(Clone, PartialEq)]
 pub enum Renombre { Pestana(u32), Grupo(u32), /** Y su extensión, que no se toca salvo que se pida. */ Archivo(PathBuf, String), /** En qué carpeta y si es otra carpeta. */ Nuevo(PathBuf, bool), /** El color de un SVG: en qué vista y cuál se cambia. */ Color(u32, Option<u32>) }
@@ -367,7 +373,7 @@ impl App {
                 if g.ancho > 0.0 { a.cfg.ancho_barra = g.ancho; }
                 let mut marcas = g.marcas.into_iter();
                 let mut abajos = g.abajo.into_iter();
-                for n in g.pestanas { let raiz = a.revivir(n); let mut h = vec![]; raiz.hojas(&mut h); let (grupo, nombre) = marcas.next().unwrap_or_default(); let abajo = abajos.next().flatten().and_then(|b| a.revivir_abajo(b)); a.pestanas.push(Pestana { raiz, foco: h[0], grupo, nombre, abajo }); }
+                for n in g.pestanas { let raiz = a.revivir(n); let mut h = vec![]; raiz.hojas(&mut h); let (grupo, nombre) = marcas.next().unwrap_or_default(); let abajo = abajos.next().flatten().and_then(|b| a.revivir_abajo(b)); a.pestanas.push(Pestana { raiz, foco: h[0], grupo, nombre, abajo, salio: None }); }
                 a.grupos = g.grupos;
                 // Las sesiones de Claude de un espacio se retoman conociendo todas sus carpetas.
                 for i in 0..a.pestanas.len() { a.retomar_con_carpetas(i); }
@@ -419,16 +425,9 @@ impl App {
         let abajo = c.abajo.and_then(|b| self.revivir_abajo(b));
         let mut h = vec![];
         raiz.hojas(&mut h);
-        let grupo = c.grupo.map(|g| {
-            // Se busca por lo que es y no por su número, que pudo pasar a otro grupo.
-            if let Some(x) = self.grupos.iter_mut().find(|x| x.nombre == g.nombre && x.carpetas == g.carpetas) { x.plegado = false; return x.id; }
-            // Si era la última de su grupo, el grupo también vuelve.
-            let id = self.crear_grupo(g.nombre.clone());
-            if let Some(x) = self.grupos.last_mut() { *x = Grupo { id, plegado: false, ..g }; }
-            id
-        });
+        let grupo = c.grupo.map(|g| self.revivir_grupo(g));
         let i = c.lugar.min(self.pestanas.len());
-        self.pestanas.insert(i, Pestana { raiz, foco: h[0], grupo, nombre: c.nombre, abajo });
+        self.pestanas.insert(i, Pestana { raiz, foco: h[0], grupo, nombre: c.nombre, abajo, salio: None });
         self.retomar_con_carpetas(i);
         self.activa = i;
         self.ordenar();
@@ -500,17 +499,21 @@ impl App {
         let en = if self.pestanas.is_empty() { 0 } else if fin { self.pestanas.len() } else { self.activa + 1 };
         // Como en Warp: la pestaña nueva nace en el grupo de la que estabas usando.
         let grupo = self.pestanas.get(if fin { en.saturating_sub(1) } else { self.activa }).and_then(|p| p.grupo);
-        self.pestanas.insert(en, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo, nombre: String::new(), abajo: None });
-        self.activar(en);
+        let grupo = self.grupo_heredado(grupo, id);
+        self.pestanas.insert(en, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo, nombre: String::new(), abajo: None, salio: None });
+        self.activa = en;
+        self.ordenar();
+        self.activar(self.activa);
         self.guardar();
     }
     /// La abrió un agente: queda al lado de la suya, sin quitarte de donde estás.
     pub fn pestana_detras(&mut self, id: u32, de: u32) {
         let i = self.pestanas.iter().position(|p| p.todas().contains(&de)).unwrap_or(self.activa);
-        let grupo = self.pestanas.get(i).and_then(|p| p.grupo);
+        let grupo = self.grupo_heredado(self.pestanas.get(i).and_then(|p| p.grupo), id);
         let en = (i + 1).min(self.pestanas.len());
-        self.pestanas.insert(en, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo, nombre: String::new(), abajo: None });
+        self.pestanas.insert(en, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo, nombre: String::new(), abajo: None, salio: None });
         if self.activa >= en { self.activa += 1; }
+        self.ordenar();
         self.guardar();
         self.repintar();
     }
@@ -587,7 +590,7 @@ impl App {
         if let Some((g, i)) = self.grupo_de(&e.nombre) {
             if let Some(g) = self.grupos.iter_mut().find(|x| x.id == g) { g.plegado = false; }
             let id = self.nuevo_panel(e.principal.carpeta, e.principal.orden, None);
-            self.pestanas.insert(i + 1, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo: Some(g), nombre: String::new(), abajo: None });
+            self.pestanas.insert(i + 1, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo: Some(g), nombre: String::new(), abajo: None, salio: None });
             self.activar(i + 1);
             self.guardar();
             return;
@@ -607,7 +610,7 @@ impl App {
             id
         }).collect();
         let abajo = (!ids.is_empty()).then_some(Abajo { ids, act: 0, visible: true, alto: 0.3 });
-        self.pestanas.push(Pestana { raiz: Nodo::Hoja(foco), foco, grupo: Some(g), nombre: String::new(), abajo });
+        self.pestanas.push(Pestana { raiz: Nodo::Hoja(foco), foco, grupo: Some(g), nombre: String::new(), abajo, salio: None });
         self.activar(self.pestanas.len() - 1);
         self.guardar();
     }
@@ -788,6 +791,61 @@ impl App {
         }
         if let Some(i) = self.pestanas.iter().position(|p| p.foco == foco) { self.activa = i; }
         self.grupos.retain(|g| self.pestanas.iter().any(|p| p.grupo == Some(g.id)));
+    }
+    /// El grupo de una pestaña que vuelve.
+    fn revivir_grupo(&mut self, g: Grupo) -> u32 {
+        // Se busca por lo que es y no por su número, que pudo pasar a otro grupo.
+        if let Some(x) = self.grupos.iter_mut().find(|x| x.nombre == g.nombre && x.carpetas == g.carpetas) { x.plegado = false; return x.id; }
+        // Si era la última de su grupo, el grupo también vuelve.
+        let id = self.crear_grupo(g.nombre.clone());
+        if let Some(x) = self.grupos.last_mut() { *x = Grupo { id, plegado: false, ..g }; }
+        id
+    }
+    /// El grupo del proyecto abierto que tiene esta carpeta; si está en varios, la ruta más específica.
+    fn grupo_en(&self, d: &Path) -> Option<u32> { self.grupos.iter().filter_map(|g| Some((g.cubre(d)?, g.id))).max_by_key(|x| x.0).map(|x| x.1) }
+    /// El grupo que hereda una pestaña nueva: el de un proyecto, solo si su carpeta es de ese proyecto.
+    /// Los archivos abiertos, Ajustes y demás se quedan con la pestaña de la que salen.
+    fn grupo_heredado(&self, g: Option<u32>, id: u32) -> Option<u32> {
+        let x = self.grupos.iter().find(|x| Some(x.id) == g)?;
+        if x.carpetas.is_empty() || !self.paneles.get(&id).is_some_and(|p| p.es_sitio()) { return g; }
+        let d = self.sitio(id);
+        if x.cubre(&d).is_some() { g } else { self.grupo_en(&d) }
+    }
+    /// Dónde trabaja un panel. Un chat en una copia aparte sigue siendo de su proyecto.
+    fn sitio(&self, id: u32) -> PathBuf { self.paneles.get(&id).and_then(|p| p.charla.as_ref()).map(|c| c.g.casa()).unwrap_or_else(|| self.cwd(id)) }
+    /// Saca una pestaña de su grupo o la pasa a otro. Queda detrás del grupo al que va o, si se queda sin ninguno, del que deja.
+    fn cambiar_grupo(&mut self, i: usize, g: Option<u32>) {
+        let foco = self.foco();
+        let mut p = self.pestanas.remove(i);
+        let junto = g.or(p.grupo);
+        p.grupo = g;
+        let en = self.pestanas.iter().rposition(|q| q.grupo == junto).map_or(i, |j| j + 1);
+        self.pestanas.insert(en, p);
+        self.activa = self.pestanas.iter().position(|p| p.foco == foco).unwrap_or(0);
+        self.ordenar();
+        self.guardar();
+    }
+    /// La pestaña sigue a su carpeta: al salir del proyecto deja su grupo, y al entrar en uno abierto se une.
+    /// Solo cuenta cruzar el límite: así se respeta la que alguien metió o sacó a mano.
+    pub fn seguir_carpeta(&mut self, id: u32, antes: &Path) {
+        // Las terminales de abajo son de apoyo: no se llevan la pestaña.
+        let arriba = |p: &Pestana| { let mut v = vec![]; p.raiz.hojas(&mut v); v };
+        let Some(i) = self.pestanas.iter().position(|p| arriba(p).contains(&id)) else { return };
+        let d = self.sitio(id);
+        let p = &self.pestanas[i];
+        let deja = p.grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g)).cloned();
+        if let Some(g) = &deja {
+            // Un grupo hecho a mano no tiene carpetas. Y con la pantalla dividida, basta con que quede un panel en el proyecto.
+            if g.carpetas.is_empty() || arriba(p).into_iter().any(|x| g.cubre(&self.sitio(x)).is_some()) { return; }
+        }
+        let sale = deja.as_ref().is_some_and(|g| g.cubre(antes).is_some());
+        let vuelve = p.salio.clone().filter(|g| g.cubre(&d).is_some());
+        let va = self.grupo_en(&d).or_else(|| Some(self.revivir_grupo(vuelve?)));
+        let entra = va.is_some_and(|v| self.grupos.iter().any(|g| g.id == v && g.cubre(antes).is_none()));
+        if !sale && !entra { return; }
+        if deja.is_some() { self.pestanas[i].salio = deja; }
+        self.cambiar_grupo(i, va);
+        self.repintar();
     }
     fn crear_grupo(&mut self, nombre: String) -> u32 {
         let id = self.grupos.iter().map(|g| g.id).max().unwrap_or(0) + 1;
@@ -1120,17 +1178,7 @@ impl App {
                 self.renombra = Some((Renombre::Grupo(g), n));
             }
             Orden::AGrupo(i, g) => { self.pestanas[i].grupo = Some(g); self.ordenar(); self.guardar(); }
-            Orden::SacarDeGrupo(i) => {
-                // Queda justo después de su antiguo grupo.
-                let g = self.pestanas[i].grupo.take();
-                let foco = self.foco();
-                let p = self.pestanas.remove(i);
-                let en = self.pestanas.iter().rposition(|q| q.grupo == g).map(|j| j + 1).unwrap_or(i);
-                self.pestanas.insert(en, p);
-                self.activa = self.pestanas.iter().position(|p| p.foco == foco).unwrap_or(0);
-                self.ordenar();
-                self.guardar();
-            }
+            Orden::SacarDeGrupo(i) => self.cambiar_grupo(i, None),
             Orden::NuevaTerminal => { let c = self.carpeta_nueva(); self.nueva_pestana(c, None) }
             Orden::NuevoChat => self.nuevo_chat(),
             Orden::Charla(id, b) => self.boton_charla(id, b),
@@ -2421,6 +2469,10 @@ impl ApplicationHandler<Aviso> for App {
                 }
                 self.puertos_en(2500);
                 self.latir(250);
+            }
+            Aviso::Carpeta(id) => {
+                let d = self.cwd(id);
+                if let Some(p) = self.paneles.get_mut(&id) { let antes = std::mem::replace(&mut p.cwd, d); self.seguir_carpeta(id, &antes); }
             }
             Aviso::ComandoTerminado(id) => {
                 let u = self.paneles.get(&id).and_then(|p| p.viva.as_ref()).and_then(|t| { let e = t.comun.estado.lock(); let n = e.bloques.len(); let b = e.bloques.back()?; Some((b.cmd.clone(), b.cwd.clone(), b.salida, if n > 1 { e.bloques[n - 2].cmd.clone() } else { String::new() })) });

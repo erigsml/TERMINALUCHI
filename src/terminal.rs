@@ -62,6 +62,8 @@ pub enum Aviso {
     /** La imagen del visor, entera. */ FotoLupa(std::path::PathBuf, Option<image::RgbaImage>),
     ComandoIniciado(u32),
     ComandoTerminado(u32),
+    /// La shell de un panel cambió de carpeta.
+    Carpeta(u32),
     Indice(Box<crate::uso::Indice>),
     Resumen(Box<crate::uso::Resumen>),
     /// Clic en un aviso del escritorio: panel y permiso para traer la ventana al frente.
@@ -285,7 +287,7 @@ fn marca(t: &mut T, c: &Comun, osc: &[u8]) {
     let txt = String::from_utf8_lossy(osc);
     let mut e = c.estado.lock();
     if let Some(r) = txt.strip_prefix("7;") {
-        if let Some(p) = crate::shell::carpeta(r) { e.cwd = p; }
+        if let Some(p) = crate::shell::carpeta(r).filter(|p| *p != e.cwd) { e.cwd = p; let _ = c.proxy.send_event(Aviso::Carpeta(c.id.load(Relaxed))); }
     } else if let Some(r) = txt.strip_prefix("9;") {
         if !r.starts_with("4;") { let _ = c.proxy.send_event(Aviso::Mensaje(c.id.load(Relaxed), r.into())); }
     } else if let Some(r) = txt.strip_prefix("777;notify;") {

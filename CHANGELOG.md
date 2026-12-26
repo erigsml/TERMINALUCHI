@@ -2,6 +2,12 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Arreglos
+
+- Una pestaña que se va a una carpeta de fuera del proyecto sale sola de su grupo. Si entra en la de otro proyecto abierto, se une a él. Los grupos hechos a mano no cambian.
+
 ## [0.7.1] - 2026-12-25
 
 ### Novedades

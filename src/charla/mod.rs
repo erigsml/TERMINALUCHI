@@ -1015,7 +1015,7 @@ impl App {
         c.sumar(Cosa::Nota(format!("{AHORA_EN}{}", bonita(&d))));
         c.v.al_final();
         c.guardar();
-        if let Some(p) = self.paneles.get_mut(&id) { p.cwd = d; }
+        if let Some(p) = self.paneles.get_mut(&id) { let antes = std::mem::replace(&mut p.cwd, d); self.seguir_carpeta(id, &antes); }
         self.guardar();
         self.repintar();
     }
@@ -1102,7 +1102,8 @@ impl App {
         if c.se_puede_mudar() {
             c.mudar(d.clone());
             c.aparte = self.cfg.chat_aparte && c.rama.is_some();
-            p.cwd = d;
+            let antes = std::mem::replace(&mut p.cwd, d);
+            self.seguir_carpeta(id, &antes);
         } else { let ch = Charla::nueva(d, &self.gustos, &self.cfg); self.pestana_charla(ch); }
         self.guardar();
         self.repintar();
