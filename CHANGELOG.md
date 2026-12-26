@@ -2,6 +2,17 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [0.7.1] - 2026-12-25
+
+### Novedades
+
+- Las fotos y las páginas del chat se abren encima, sin otra pestaña: acerca con la rueda, muévela arrastrando y pasa a la siguiente con las flechas. Con clic derecho se abren en otra pestaña o en el navegador.
+
+### Arreglos
+
+- Si una imagen del chat cambiaba con el mismo nombre, se seguía viendo la anterior.
+- Los agentes que tienen su propia memoria saben que lo que les enseñas va también a la compartida.
+
 ## [0.7.0] - 2026-12-25
 
 ### Novedades

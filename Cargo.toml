@@ -1,6 +1,6 @@
 [package]
 name = "terminaluchi"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2024"
 authors = ["Soerig"]
 description = "Terminal ligera para trabajar con varios agentes de código a la vez"
