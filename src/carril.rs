@@ -24,7 +24,8 @@ pub struct Carril {
 /// Las líneas distintas del último commit. Un archivo que git aún no conoce no lleva marcas: serían todas.
 pub fn leer_marcas(p: &Path) -> Vec<Marca> {
     let (Some(d), Some(f)) = (p.parent(), p.file_name().and_then(|f| f.to_str())) else { return vec![] };
-    marcas(&git(d, &["--no-optional-locks", "diff", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--", f]).unwrap_or_default())
+    // El nombre va tal cual: con «*» o «[» podría abarcar otras rutas. Y en los submódulos no se entra: su configuración es ajena.
+    marcas(&git(d, &["--literal-pathspecs", "--no-optional-locks", "diff", "--ignore-submodules=dirty", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--", f]).unwrap_or_default())
 }
 fn marcas(t: &str) -> Vec<Marca> {
     let mut v = vec![];
@@ -160,6 +161,37 @@ mod pruebas {
         assert_eq!(marcas(t), [Nada, Cambiada, Nada, Nada, Nueva, Nueva, Nada, Nada, Nada, Borrada]);
         assert_eq!(marcas("@@ -1,2 +0,0 @@\n-a\n"), [Borrada]);
         assert!(marcas("new file mode 100644\n@@ -0,0 +1,3 @@\n+a\n").is_empty() && marcas("").is_empty());
+    }
+    #[test]
+    fn un_submodulo_no_ejecuta() {
+        let d = std::env::temp_dir().join(format!("tlu-carril-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        let g = |r: &Path, a: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(r).args(["-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"]).args(a).output().unwrap().status.success(), "{a:?}");
+        let (s, marca) = (d.join("sub"), d.join("ejecutado"));
+        g(&s, &["init", "-q"]);
+        std::fs::write(s.join("a.txt"), "uno\n").unwrap();
+        std::fs::write(s.join(".gitattributes"), "*.txt filter=x\n").unwrap();
+        g(&s, &["add", "."]);
+        g(&s, &["commit", "-qm", "a"]);
+        g(&d, &["init", "-q"]);
+        // En Windows un nombre no puede llevar «*».
+        let f = d.join(if cfg!(windows) { "su[b]" } else { "su*" });
+        std::fs::write(&f, "uno\n").unwrap();
+        g(&d, &["-c", "advice.addEmbeddedRepo=false", "add", "."]);
+        g(&d, &["commit", "-qm", "a"]);
+        g(&s, &["config", "filter.x.clean", &format!("touch '{}'; cat", marca.display())]);
+        std::fs::write(s.join("a.txt"), "dos\n").unwrap();
+        std::fs::write(&f, "dos\n").unwrap();
+        // Así, a secas, git sí entra en el submódulo y lo ejecuta…
+        let _ = std::process::Command::new("git").arg("-C").arg(&d).args(["diff", "HEAD", "--"]).arg(f.file_name().unwrap()).output();
+        assert!(marca.exists(), "la prueba no prueba nada");
+        std::fs::remove_file(&marca).unwrap();
+        // …y desde aquí no, pero la marca sale igual.
+        std::fs::write(s.join("a.txt"), "tres\n").unwrap();
+        assert_eq!(leer_marcas(&f), [Cambiada]);
+        assert!(!marca.exists());
+        std::fs::remove_dir_all(&d).unwrap();
     }
     #[test]
     fn marcas_al_escribir() {
