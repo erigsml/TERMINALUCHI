@@ -2,6 +2,13 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.7] - 2026-12-28
+
+### Novedades
+
+- Al elegir los colores de Claude Code se ve una muestra debajo. Basta pasar el ratón por cada uno para ver cómo queda antes de elegirlo.
+- Los colores cambian al momento en lo que ya está abierto, también en lo ya escrito, sin abrir otra terminal.
+
 ## [0.8.6] - 2026-12-28
 
 ### Novedades
