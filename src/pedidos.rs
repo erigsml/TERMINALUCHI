@@ -43,16 +43,16 @@ Están en el Baúl de Terminaluchi. No las pidas en el chat, no las busques en a
 - Si la persona dice que no, no insistas: pregúntale.
 ";
 
-pub enum Respuesta { Lista(String), Si { variable: String, llave: Secreto }, Cuenta { usuario: Secreto, clave: Secreto }, No(String) }
+pub enum Respuesta { /** Lo que se le contesta, tal cual. */ Lista(String), Si { variable: String, llave: Secreto }, Cuenta { usuario: Secreto, clave: Secreto }, No(String) }
 /// Lo que pide un proceso de tus terminales. No lleva secretos.
 #[derive(Debug)]
 pub struct Pedido { pub id: u64, pub pid: i32, pub que: Que, pub responde: Sender<Respuesta> }
 #[derive(Debug)]
-pub enum Que { Lista, /** Iniciar sesión en un sitio. */ Entrar { nombre: String, sitio: String, url: String, /** Configuración y huella del que escribirá la contraseña. */ navegador: String, /** Cómo se ejecuta. */ con: String }, Usar { nombre: String, /** Como se escribiría en la terminal. */ orden: String, /** El archivo que se ejecuta. */ programa: PathBuf, cwd: PathBuf } }
+pub enum Que { Lista, /** Guardar una nota en la memoria. */ Nota(Box<crate::memoria::agentes::Propuesta>), /** Iniciar sesión en un sitio. */ Entrar { nombre: String, sitio: String, url: String, /** Configuración y huella del que escribirá la contraseña. */ navegador: String, /** Cómo se ejecuta. */ con: String }, Usar { nombre: String, /** Como se escribiría en la terminal. */ orden: String, /** El archivo que se ejecuta. */ programa: PathBuf, cwd: PathBuf } }
 
 impl Que {
     /// Nombre de lo que pide y lo que hará con ello.
-    pub fn partes(&self) -> (&str, &str) { match self { Que::Lista => ("", ""), Que::Entrar { nombre, url, .. } => (nombre, url), Que::Usar { nombre, orden, .. } => (nombre, orden) } }
+    pub fn partes(&self) -> (&str, &str) { match self { Que::Lista => ("", ""), Que::Nota(n) => (&n.titulo, &n.texto), Que::Entrar { nombre, url, .. } => (nombre, url), Que::Usar { nombre, orden, .. } => (nombre, orden) } }
 }
 
 /// Un renglón del registro.
@@ -158,7 +158,7 @@ mod unix {
     pub(crate) const NO: u8 = 8;
 
     #[derive(Serialize, Deserialize)]
-    pub(crate) enum Pide { Lista, Usar { nombre: String, orden: Vec<String>, cwd: PathBuf }, Mcp { cwd: PathBuf } }
+    pub(crate) enum Pide { Lista, Usar { nombre: String, orden: Vec<String>, cwd: PathBuf }, Mcp { cwd: PathBuf, /** Lo abrió un agente del chat, que ya tiene la memoria por su lado. */ #[serde(default)] chat: bool } }
     pub(crate) struct Orden { args: Vec<String>, programa: PathBuf, huella: Huella, cwd: PathBuf, path: String }
     type Huella = (u64, u64, u64, i64, i64);
     /// Cambia si alguien reemplaza o modifica el archivo.
@@ -245,7 +245,7 @@ mod unix {
         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
         let Ok((PIDE, b)) = recibir(&mut s) else { return };
         let Ok(p) = serde_json::from_slice::<Pide>(&b) else { return };
-        if let Pide::Mcp { cwd } = p { return crate::navegador::servir(s, pid, cwd, proxy); }
+        if let Pide::Mcp { cwd, chat } = p { return crate::navegador::servir(s, pid, cwd, chat, proxy); }
         let (que, orden) = match preparar(p) { Ok(x) => x, Err(e) => { let _ = enviar(&mut s, NO, e.as_bytes()); return; } };
         let (responde, r) = mpsc::channel();
         let id = nuevo_id();

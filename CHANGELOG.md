@@ -6,6 +6,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 
 ### Novedades
 
+- **La memoria también en las terminales**: Claude Code, Antigravity y los demás agentes conectados al Baúl buscan y leen tus notas aunque no uses el chat. Para guardar una, te la enseñan en la ventana y tú la aceptas. Si ya los tenías conectados, solo hay que abrirlos de nuevo.
 - **Git en el árbol de carpetas**, como en VS Code: `U` es nuevo, `M` cambiado, `A` agregado y `!` en conflicto. Las carpetas llevan un punto si algo de dentro cambió, y cada repositorio dice cuántos cambios tiene y cuántos commits faltan por subir (`↑`) o bajar (`↓`).
 - Un archivo abierto con cambios sin guardar lleva un punto en el árbol.
 - Al abrir un archivo se ve qué líneas cambiaron desde el último commit: verde lo nuevo, ámbar lo cambiado y un triángulo rojo donde se borró algo. También mientras escribes.
@@ -13,6 +14,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - **Ir a la definición**: con `Ctrl` apretado, haz clic en una función, un tipo o una variable y se abre donde está escrita. Si hay varias, eliges. Busca por texto en el repositorio, sin instalar nada.
 - Un número en el botón de carpetas dice cuántos archivos tienes sin guardar.
 - Al pasar el ratón por una marca de git, dice qué significa.
+
 
 ### Arreglos
 

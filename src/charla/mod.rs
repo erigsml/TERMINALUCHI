@@ -10,6 +10,8 @@ pub mod pagina;
 pub mod tareas;
 pub mod texto;
 mod vista;
+#[cfg(unix)]
+pub use vista::destino;
 use crate::agentes::{self, AGENTES};
 use crate::app::{App, Item, Menu, Orden};
 use crate::avisos::Tipo;

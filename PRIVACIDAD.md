@@ -10,7 +10,7 @@
 - **Tus carpetas:** muestra los archivos y los cambios de git de las carpetas que abres.
 - **Tus agentes:** si usas Claude Code u otro agente, lee las sesiones que este ya guarda en tu equipo para mostrarte el historial y el uso, y conserva un índice para buscar más rápido.
 - **El chat:** si lo usas, tus conversaciones se guardan en tu equipo. Cada mensaje llega al agente que eliges, junto con lo hablado antes si cambias de uno a otro.
-- **La memoria:** tus notas son archivos en tu carpeta de documentos. Los agentes del chat reciben la lista y leen las que necesitan, así que lo que escribas ahí puede llegar a sus servicios. Se apaga en Ajustes, Chat.
+- **La memoria:** tus notas son archivos en tu carpeta de documentos. Los agentes del chat reciben la lista y leen las que necesitan; los de tus terminales conectados al Baúl también pueden buscarlas y leerlas. Así que lo que escribas ahí puede llegar a sus servicios. Se apaga en Ajustes, Chat.
 - **El Baúl:** si lo usas, las cuentas y API keys que guardes, cifradas con tu clave maestra. La clave no se guarda en ningún lado, así que nadie puede recuperarla. Si tus agentes piden usar algo, se anota la fecha, quién lo pidió, su nombre, la orden o la página y tu respuesta, nunca la clave.
 
 Todo se queda en tu equipo. Para borrarlo, elimina estas carpetas:

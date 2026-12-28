@@ -68,7 +68,7 @@ impl Propuesta {
     pub fn quieta(&self, ahora: std::time::Instant) -> bool { self.boton.is_some_and(|b| ahora.saturating_duration_since(b.1).as_millis() >= 400) }
 }
 /// Dónde va a quedar una nota propuesta y a quién le llega.
-fn destino(ruta: &str, q: &crate::memoria::Pedido) -> String {
+pub fn destino(ruta: &str, q: &crate::memoria::Pedido) -> String {
     match (ruta.split('/').next().unwrap_or(""), &q.proyecto) { ("Proyectos", Some(p)) => format!("Proyectos · solo en {}", p.nombre), (c, _) => format!("{c} · la recibirán los agentes en todos tus proyectos") }
 }
 fn metro(f: &mut Fuentes) -> impl FnMut(u8, f32, char) -> f32 + '_ { |cara, px, c| { let mut b = [0; 4]; f.ancho(cara, px, c.encode_utf8(&mut b)) } }

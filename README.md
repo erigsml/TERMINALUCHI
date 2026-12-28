@@ -35,7 +35,7 @@ Elige quién responde cada mensaje: **Claude Code, Grok o Antigravity**, con las
 
 Lo que le enseñas a un agente **lo saben todos**: cómo trabajas, qué te gusta y qué se decidió en cada proyecto. Antes de guardar algo, te muestra la nota y tú decides.
 
-Son archivos `.md` en tu carpeta de documentos. Puedes editarlos, ver cómo se conectan en el grafo o abrirlos con Obsidian. Por ahora, la memoria solo llega a los agentes del chat, no a los que abres en una terminal.
+Son archivos `.md` en tu carpeta de documentos. Puedes editarlos, ver cómo se conectan en el grafo o abrirlos con Obsidian. La usan los agentes del chat y, en Linux, los que abres en una terminal de Terminaluchi si están conectados al Baúl (`Ctrl+Mayús+A`, «Conectar agentes»).
 
 ## Tus claves no van en el chat
 

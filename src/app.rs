@@ -2105,6 +2105,7 @@ impl App {
         if self.eligiendo() { let s = self.g.as_ref().map_or(1.0, |g| g.s); self.girar_modelos(-lineas * 18.0 * s); return; }
         if self.baul.visible { self.girar_baul(lineas); return; }
         if self.editor.is_some() { self.girar_editor(lineas); return; }
+        if self.girar_pedido(lineas) { return; }
         let (x, y) = self.raton;
         let s = self.g.as_ref().map(|g| g.s).unwrap_or(1.0);
         if self.con_barra() && x < self.cfg.ancho_barra * s {

@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Mutex, OnceLock, mpsc};
 
-const VARIABLE: &str = "TERMINALUCHI_CHAT";
+pub const VARIABLE: &str = "TERMINALUCHI_CHAT";
 pub const NOMBRE: &str = "terminaluchi";
 /// Las que pueden trabajar a la vez para un mismo chat.
 const A_LA_VEZ: usize = 4;

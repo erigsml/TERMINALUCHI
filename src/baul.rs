@@ -41,6 +41,42 @@ pub enum Union { Falta, Lista, Hecha, Guia }
 /// Un pedido que espera tu respuesta. `quien`: el agente, o la shell si lo pidió otro programa.
 struct Espera { p: Pedido, panel: u32, agente: Option<u8>, quien: i32, titulo: String }
 impl Espera { fn nombre(&self) -> &'static str { self.agente.map_or("Un comando", |a| AGENTES[a as usize].nombre) } }
+/// Por dónde va la lectura de una nota larga, en renglones. No se acepta sin haber pasado por toda.
+#[derive(Default)]
+struct Lectura { id: u64, total: usize, caben: usize, desde: f32, visto: usize, zona: Rect }
+impl Lectura {
+    fn poner(&mut self, id: u64, total: usize, caben: usize, zona: Rect) -> usize {
+        // Con otro ancho los renglones son otros: se empieza de nuevo.
+        if (self.id, self.total) != (id, total) { *self = Self { id, total, ..Default::default() }; }
+        (self.caben, self.zona) = (caben, zona);
+        self.girar(0.0);
+        let d = self.desde as usize;
+        if d <= self.visto { self.visto = self.visto.max((d + caben).min(total)); }
+        d
+    }
+    fn girar(&mut self, n: f32) { self.desde = (self.desde - n).clamp(0.0, self.total.saturating_sub(self.caben) as f32); }
+    fn entera(&self, id: u64) -> bool { self.id == id && self.total > 0 && self.visto >= self.total }
+}
+/// Parte un texto en renglones de `caben` columnas; con `palabras`, sin cortarlas si se puede.
+fn renglones(s: &str, caben: usize, palabras: bool) -> Vec<String> {
+    let ancho = |c: char| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+    let mut v = vec![];
+    for l in s.split('\n') {
+        let (mut u, mut n) = (String::new(), 0);
+        for c in l.chars() {
+            if n + ancho(c) > caben {
+                let corte = u.rfind(' ').filter(|i| palabras && c != ' ' && !u[..*i].trim().is_empty()).map_or(u.len(), |i| i + 1);
+                let resto = u.split_off(corte);
+                v.push(std::mem::replace(&mut u, resto));
+                n = u.chars().map(ancho).sum();
+            }
+            u.push(c);
+            n += ancho(c);
+        }
+        v.push(u);
+    }
+    v
+}
 /// Usar una llave sin volver a preguntar, solo para quien la pidió.
 struct Permiso { quien: i32, nombre: String, hasta: Instant }
 
@@ -70,6 +106,7 @@ pub struct Baul {
     permisos: Vec<Permiso>,
     /// El pedido que está en pantalla y desde cuándo.
     mostrado: Option<(u64, Instant)>,
+    lectura: Lectura,
     /// Se abrió para responder un pedido: al terminar vuelve a él.
     por_pedido: bool,
     /// Qué se ve en la lista: todo, solo cuentas o solo API keys.
@@ -374,7 +411,7 @@ impl App {
         self.baul.esperan.push(Espera { p, panel, agente, quien, titulo: titulo.clone() });
         self.repasar_pedidos();
         if let Some(e) = self.baul.esperan.iter().find(|e| e.p.id == id) {
-            let s = match &e.p.que { Que::Usar { nombre, .. } => format!("Quiere usar «{nombre}» del Baúl"), Que::Entrar { sitio, .. } => format!("Quiere entrar a {sitio}"), Que::Lista => "Quiere ver qué hay en el Baúl".into() };
+            let s = match &e.p.que { Que::Usar { nombre, .. } => format!("Quiere usar «{nombre}» del Baúl"), Que::Entrar { sitio, .. } => format!("Quiere entrar a {sitio}"), Que::Lista => "Quiere ver qué hay en el Baúl".into(), Que::Nota(_) => "Quiere guardar una nota en tu memoria".into() };
             // En la ventana ya se ve la tarjeta del pedido.
             if !self.enfocada { let d = corta(&self.cwd(panel)); self.avisar(panel, agente, titulo, d, s, TipoAviso::Espera); }
         }
@@ -388,6 +425,8 @@ impl App {
         let (Some(b), permisos) = (&self.baul.boveda, &mut self.baul.permisos) else { return };
         permisos.retain(|p| p.hasta > ahora);
         self.baul.esperan.retain(|e| {
+            // Una nota no toca el Baúl: siempre la decides tú.
+            if matches!(e.p.que, Que::Nota(_)) { return true; }
             let (nombre, orden) = e.p.que.partes();
             if matches!(e.p.que, Que::Lista) {
                 let mut v: Vec<String> = b.fichas.iter().map(|f| format!("{}\t{}\t{}\n", f.nombre, if f.tipo == Tipo::Llave { "API key" } else { "cuenta" }, f.lugar)).collect();
@@ -415,6 +454,7 @@ impl App {
     fn responder_pedido(&mut self, id: u64, d: Dar) {
         if self.baul.mostrado.is_none_or(|(i, t)| i != id || t.elapsed() < CALMA) { return; }
         let Some(i) = self.baul.esperan.iter().position(|e| e.p.id == id) else { return };
+        if matches!(self.baul.esperan[i].p.que, Que::Nota(_)) { self.responder_nota(i, d == Dar::Una); return; }
         // Si se cerró solo mientras leías, primero hay que abrirlo otra vez.
         if d == Dar::Abrir || d != Dar::No && !self.baul.abierto() { self.ver_baul(); self.baul.por_pedido = true; return; }
         let e = self.baul.esperan.remove(i);
@@ -438,12 +478,37 @@ impl App {
         self.repasar_pedidos();
     }
 
+    fn responder_nota(&mut self, i: usize, si: bool) {
+        if si && !self.baul.lectura.entera(self.baul.esperan[i].p.id) { return; }
+        let e = self.baul.esperan.remove(i);
+        let de = e.agente.map_or("Una terminal", |a| AGENTES[a as usize].nombre);
+        let Que::Nota(p) = e.p.que else { return };
+        let r = if !si { Respuesta::No("La persona no quiso guardar esa nota. No la propongas otra vez: pregúntale".into()) } else {
+            let mut n = p.nota;
+            n.origen = de.into();
+            match crate::memoria::casa().and_then(|m| m.guardar(&n)) { Ok(c) => Respuesta::Lista(format!("La persona aceptó «{}»: ya está en la memoria", c.titulo)), Err(x) => Respuesta::No(x) }
+        };
+        let _ = e.p.responde.send(r);
+        self.mirar_memoria();
+        self.repintar();
+    }
+    /// La rueda sobre la tarjeta de una nota la recorre.
+    pub fn girar_pedido(&mut self, lineas: f32) -> bool {
+        let Some(e) = self.baul.esperan.first().filter(|e| matches!(e.p.que, Que::Nota(_))) else { return false };
+        let z = self.baul.lectura.zona;
+        if self.baul.lectura.id != e.p.id || !crate::app::dentro(z, self.raton.0, self.raton.1) { return false; }
+        self.baul.lectura.girar(lineas);
+        self.repintar();
+        true
+    }
+
     /// Tarjeta del pedido más antiguo. No toma el teclado: un Enter que era para la terminal no autoriza nada.
     pub fn pintar_pedido(&mut self, l: &mut Lienzo, g: &mut Grafico, alto: i32, pie: i32) {
         let casa = crate::config::home();
-        let abierto = self.baul.abierto();
         let b = &mut self.baul;
         let Some(e) = b.esperan.first() else { b.mostrado = None; return };
+        let nota = if let Que::Nota(n) = &e.p.que { Some(n) } else { None };
+        let abierto = b.boveda.is_some() || nota.is_some();
         let (nombre, orden) = e.p.que.partes();
         let nuevo = b.boveda.as_ref().is_some_and(|b| !conocido(b, &e.p.que));
         let orden = match &e.p.que { Que::Lista => "Solo verá los nombres y los sitios, no las claves".to_string(), Que::Entrar { con, .. } if nuevo => format!("{orden}\nCon el navegador {con}"), _ => orden.to_string() };
@@ -458,30 +523,29 @@ impl App {
         // La orden completa, partida en renglones.
         let (tam, hl) = (12.0 * g.s, g.p(17.0));
         let caben = (((iw - g.p(20.0)) as f32 / g.fuentes.ancho(MONO, tam, "0").max(1.0)) as usize).max(8);
-        let mut v: Vec<String> = vec![String::new()];
-        let mut n = 0;
-        for c in orden.chars() {
-            if c == '\n' { v.push(String::new()); n = 0; continue; }
-            let k = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
-            if n + k > caben { v.push(String::new()); n = 0; }
-            if let Some(u) = v.last_mut() { u.push(c); }
-            n += k;
-        }
+        let mut v = renglones(&orden, caben, nota.is_some());
         let fijo = g.p(162.0);
         let hay = ((pie - alto - g.p(20.0) - fijo) / hl).max(1) as usize;
         // Lo que no se puede leer entero no se puede autorizar.
-        let entera = v.len() <= hay;
+        let mut entera = v.len() <= hay;
+        let (total, hay) = (v.len(), if nota.is_some() { hay.min(16) } else { hay });
         v.truncate(hay);
         let h = fijo + v.len() as i32 * hl;
         let (x, y) = (l.w - w - g.p(12.0), pie - h - g.p(10.0));
+        if nota.is_some() {
+            let d = b.lectura.poner(id, total, hay, (x, y, w, h));
+            v = renglones(&orden, caben, true).into_iter().skip(d).take(hay).collect();
+            if b.visible { b.lectura.visto = 0; }
+            entera = b.lectura.entera(id);
+        }
         crate::avisos::caja(l, g, (x, y, w, h));
         g.zona((x, y, w, h), Accion::Nada);
         l.borde(x, y, w, h, 11.0 * g.s, t.ambar, 150);
         let ix = x + m;
-        match e.agente { Some(a) => { let a = &AGENTES[a as usize]; g.icono(l, a.icono, (ix + g.p(8.0)) as f32, (y + g.p(24.0)) as f32, 16.0, a.color); } None => g.icono(l, Icono::Llave, (ix + g.p(8.0)) as f32, (y + g.p(24.0)) as f32, 16.0, t.ambar) }
+        match e.agente { Some(a) => { let a = &AGENTES[a as usize]; g.icono(l, a.icono, (ix + g.p(8.0)) as f32, (y + g.p(24.0)) as f32, 16.0, a.color); } None => g.icono(l, if nota.is_some() { Icono::Grafo } else { Icono::Llave }, (ix + g.p(8.0)) as f32, (y + g.p(24.0)) as f32, 16.0, t.ambar) }
         let mas = b.esperan.len() - 1;
         let der = if mas > 0 { g.der(l, &format!("y {mas} más"), (x + w - m) as f32, (y + g.p(28.0)) as f32, 11.0, t.apagado) } else { 0.0 };
-        g.fuentes.texto_max(l, crate::fuentes::UI_B, 13.5 * g.s, &match &e.p.que { Que::Usar { .. } => format!("{} quiere usar «{nombre}»", e.nombre()), Que::Entrar { sitio, .. } => format!("{} quiere entrar a {sitio}", e.nombre()), Que::Lista => format!("{} quiere ver qué hay en tu Baúl", e.nombre()) }, (ix + g.p(24.0)) as f32, (y + g.p(28.5)) as f32, (iw - g.p(32.0)) as f32 - der, t.texto);
+        g.fuentes.texto_max(l, crate::fuentes::UI_B, 13.5 * g.s, &match &e.p.que { Que::Usar { .. } => format!("{} quiere usar «{nombre}»", e.nombre()), Que::Entrar { sitio, .. } => format!("{} quiere entrar a {sitio}", e.nombre()), Que::Lista => format!("{} quiere ver qué hay en tu Baúl", e.nombre()), Que::Nota(n) => format!("{} quiere {} en tu memoria", e.nombre(), if n.nueva { "guardar una nota" } else { "cambiar una nota" }) }, (ix + g.p(24.0)) as f32, (y + g.p(28.5)) as f32, (iw - g.p(32.0)) as f32 - der, t.texto);
         let ruta = |p: &std::path::Path| claro(&p.strip_prefix(&casa).map(|r| if r.as_os_str().is_empty() { "~".into() } else { format!("~/{}", r.display()) }).unwrap_or_else(|_| p.display().to_string()));
         g.txt_max(l, &if let Que::Usar { cwd, .. } = &e.p.que { format!("En «{}»  ·  {}", e.titulo, ruta(cwd)) } else { format!("En «{}»", e.titulo) }, ix as f32, (y + g.p(49.0)) as f32, 11.5, iw as f32, t.tenue);
         let hc = v.len() as i32 * hl + g.p(12.0);
@@ -489,13 +553,14 @@ impl App {
         l.redondo(ix, cy, iw, hc, 7.0 * g.s, t.fondo, 255);
         for (i, s) in v.iter().enumerate() { g.fuentes.texto(l, MONO, tam, s, (ix + g.p(10.0)) as f32, (cy + g.p(18.5)) as f32 + (i as i32 * hl) as f32, t.texto); }
         let ty = (cy + hc + g.p(17.0)) as f32;
-        g.txt_max(l, &match &e.p.que { Que::Usar { programa, .. } => format!("Ejecuta {}", ruta(programa)), Que::Entrar { .. } => format!("Con tu cuenta «{nombre}»"), Que::Lista => String::new() }, ix as f32, ty, 11.0, iw as f32, t.apagado);
-        let (s, c) = if !entera { ("La orden no cabe: agranda la ventana para poder revisarla", t.rojo) } else if nuevo { ("Navegador nuevo o actualizado: acepta solo si es el tuyo", t.ambar) } else if abierto { (if matches!(e.p.que, Que::Entrar { .. }) { "No verá tu contraseña, pero podrá hacer cosas con tu sesión" } else { "Ese programa recibe la llave. 15 min: cualquier orden suya" }, t.apagado) } else { ("El Baúl está cerrado", t.apagado) };
+        g.txt_max(l, &match &e.p.que { Que::Usar { programa, .. } => format!("Ejecuta {}", ruta(programa)), Que::Entrar { .. } => format!("Con tu cuenta «{nombre}»"), Que::Lista => String::new(), Que::Nota(n) => n.destino.clone() }, ix as f32, ty, 11.0, iw as f32, t.apagado);
+        let cita = nota.map(|n| format!("Dice que dijiste: «{}»", n.cita)).unwrap_or_default();
+        let (s, c) = if nota.is_some() { if entera { (cita.as_str(), t.apagado) } else { ("Baja con la rueda hasta el final para poder guardarla", t.ambar) } } else if !entera { ("La orden no cabe: agranda la ventana para poder revisarla", t.rojo) } else if nuevo { ("Navegador nuevo o actualizado: acepta solo si es el tuyo", t.ambar) } else if abierto { (if matches!(e.p.que, Que::Entrar { .. }) { "No verá tu contraseña, pero podrá hacer cosas con tu sesión" } else { "Ese programa recibe la llave. 15 min: cualquier orden suya" }, t.apagado) } else { ("El Baúl está cerrado", t.apagado) };
         g.txt_max(l, s, ix as f32, ty + 16.0 * g.s, 11.0, iw as f32, c);
         let hb = g.p(30.0);
         let by = y + h - hb - g.p(12.0);
         let mut bx = x + w - g.p(12.0);
-        let botones: &[(&str, Dar, bool)] = match (entera, abierto) { (false, _) => &[("No", Dar::No, false)], (_, false) => &[("Abrir el Baúl", Dar::Abrir, true), ("No", Dar::No, false)], _ => &[("Una vez", Dar::Una, true), ("15 minutos", Dar::Rato, false), ("No", Dar::No, false)] };
+        let botones: &[(&str, Dar, bool)] = if nota.is_some() { if entera { &[("Guardar", Dar::Una, true), ("No", Dar::No, false)] } else { &[("No", Dar::No, false)] } } else { match (entera, abierto) { (false, _) => &[("No", Dar::No, false)], (_, false) => &[("Abrir el Baúl", Dar::Abrir, true), ("No", Dar::No, false)], _ => &[("Una vez", Dar::Una, true), ("15 minutos", Dar::Rato, false), ("No", Dar::No, false)] } };
         for (s, d, si) in botones {
             let an = g.ancho(s, 12.5) as i32 + g.p(26.0);
             bx -= an;
@@ -505,5 +570,36 @@ impl App {
             g.txt(l, s, (bx + g.p(13.0)) as f32, (by + hb / 2) as f32 + 4.4 * g.s, 12.5, if *si { contraste(t.acento) } else { t.texto });
             bx -= g.p(8.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn parte_en_renglones() {
+        assert_eq!(renglones("uno dos tres", 8, true), ["uno dos ", "tres"]);
+        assert_eq!(renglones("uno dos tres", 8, false), ["uno dos ", "tres"]);
+        assert_eq!(renglones("hola mundo", 7, true), ["hola ", "mundo"]);
+        assert_eq!(renglones("hola mundo", 7, false), ["hola mu", "ndo"]);
+        // Una palabra enorme o con sangría no se pierde ni se queda dando vueltas.
+        assert_eq!(renglones("  abcdefghij\n\nk", 5, true), ["  abc", "defgh", "ij", "", "k"]);
+        for s in ["", "a", "日本語 日本語", "    ", "a  b   c    d"] { for n in 2..9 { assert_eq!(renglones(s, n, true).concat(), s); } }
+    }
+    #[test]
+    fn una_nota_se_lee_entera() {
+        let mut l = Lectura::default();
+        let z = (0, 0, 10, 10);
+        assert!(!l.entera(1) && l.poner(1, 5, 16, z) == 0 && l.entera(1) && !l.entera(2));
+        // Larga: bajar de golpe al final deja un hueco sin leer.
+        assert!(l.poner(2, 40, 16, z) == 0 && !l.entera(2));
+        l.girar(-100.0);
+        assert!(l.poner(2, 40, 16, z) == 24 && !l.entera(2));
+        l.girar(100.0);
+        for _ in 0..8 { l.girar(-3.0); l.poner(2, 40, 16, z); }
+        assert!(l.entera(2));
+        // Otra nota, o el mismo texto partido de otra manera, empieza de nuevo.
+        l.poner(2, 44, 16, z);
+        assert!(!l.entera(2));
     }
 }

@@ -1,4 +1,4 @@
-//! El Baúl y el navegador como herramientas MCP: `terminaluchi baul mcp`.
+//! El Baúl, la memoria y el navegador como herramientas MCP: `terminaluchi baul mcp`.
 //!
 //! El agente habla con esta ventana, y la ventana con el navegador (Obscura). Así la contraseña nunca pasa por
 //! los procesos del agente: se escribe en una página recién abierta, en un solo paso y sin que él pueda meterse
@@ -6,6 +6,7 @@
 use crate::agentes::AGENTES;
 use crate::baul::Union;
 use crate::boveda::{Secreto, servidor};
+use crate::memoria::{self, agentes as notas};
 use crate::pedidos::{self, Pide, Que, Respuesta, claro};
 use crate::terminal::{Aviso, Proxy};
 use parking_lot::Mutex;
@@ -42,6 +43,11 @@ fn herramientas(navega: bool) -> Vec<Value> {
             "url": {"type": "string", "description": "Dirección de la página de inicio de sesión. Tiene que ser del sitio guardado en esa cuenta"}}, "required": ["nombre", "url"]}}));
     }
     v
+}
+
+/// Las mismas del chat. `alwaysLoad`: Claude las tiene a mano sin buscarlas antes.
+fn de_memoria() -> impl Iterator<Item = Value> {
+    notas::herramientas(false).into_iter().map(|(n, d, p, pide, lee)| json!({"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": pide}, "annotations": {"readOnlyHint": lee}, "_meta": {"anthropic/alwaysLoad": true}}))
 }
 
 // ── Qué navegador ───────────────────────────────────────────────────────────────
@@ -124,7 +130,7 @@ pub fn conectar(a: u8) -> Result<(), String> {
 // ── Lado del agente: solo lleva y trae ──────────────────────────────────────────
 pub fn puente() -> i32 {
     let s = pedidos::conectar().and_then(|mut s| {
-        let p = serde_json::to_vec(&Pide::Mcp { cwd: std::env::current_dir().unwrap_or_else(|_| crate::config::home()) }).ok()?;
+        let p = serde_json::to_vec(&Pide::Mcp { cwd: std::env::current_dir().unwrap_or_else(|_| crate::config::home()), chat: std::env::var_os(crate::charla::orquesta::VARIABLE).is_some() }).ok()?;
         pedidos::enviar(&mut s, pedidos::PIDE, &p).ok()?;
         matches!(pedidos::recibir(&mut s), Ok((pedidos::LISTO, _))).then_some(s)
     });
@@ -204,10 +210,10 @@ impl Drop for Nav {
     }
 }
 
-struct Sesion { cli: UnixStream, vida: Arc<Vida>, proxy: Proxy, pid: i32, cwd: PathBuf, nav: Option<Nav>, saluda: Value, usadas: Vec<Secreto> }
+struct Sesion { cli: UnixStream, vida: Arc<Vida>, proxy: Proxy, pid: i32, cwd: PathBuf, chat: bool, nav: Option<Nav>, saluda: Value, usadas: Vec<Secreto> }
 
 /// Atiende a un agente hasta que se va.
-pub fn servir(mut s: UnixStream, pid: i32, cwd: PathBuf, proxy: Proxy) {
+pub fn servir(mut s: UnixStream, pid: i32, cwd: PathBuf, chat: bool, proxy: Proxy) {
     let _ = s.set_read_timeout(None);
     if pedidos::enviar(&mut s, pedidos::LISTO, &[]).is_err() { return; }
     let Ok(lee) = s.try_clone() else { return };
@@ -224,7 +230,7 @@ pub fn servir(mut s: UnixStream, pid: i32, cwd: PathBuf, proxy: Proxy) {
         }
         v.cerrado.store(true, SeqCst);
     });
-    let mut x = Sesion { cli: s, vida, proxy, pid, cwd, nav: None, saluda: Value::Null, usadas: vec![] };
+    let mut x = Sesion { cli: s, vida, proxy, pid, cwd, chat, nav: None, saluda: Value::Null, usadas: vec![] };
     for m in llega { if !x.atender(m) { break; } }
 }
 
@@ -239,12 +245,13 @@ impl Sesion {
                 let version = p["protocolVersion"].clone();
                 self.saluda = p;
                 self.abrir_nav(&id);
-                Ok(json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "terminaluchi-baul", "version": env!("CARGO_PKG_VERSION")}, "instructions": INSTRUCCIONES}))
+                Ok(json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "terminaluchi-baul", "version": env!("CARGO_PKG_VERSION")}, "instructions": if self.recuerda() { format!("{INSTRUCCIONES}\n\n{}", notas::GUIA_TERMINAL) } else { INSTRUCCIONES.into() }}))
             }
             "ping" => Ok(json!({})),
             "tools/list" => {
                 let mut v = self.reenviar("tools/list", json!({}), &id).and_then(|r| r["result"]["tools"].as_array().cloned()).unwrap_or_default();
                 let mut t = herramientas(!v.is_empty());
+                if self.recuerda() { t.extend(de_memoria()); }
                 t.append(&mut v);
                 Ok(json!({"tools": t}))
             }
@@ -255,6 +262,8 @@ impl Sesion {
                     "baul_lista" => Ok(dicho(self.permiso(Que::Lista, &id).map(|r| match r { Respuesta::Lista(s) => s, _ => String::new() }))),
                     "baul_usar" => { let c = a["carpeta"].as_str().map_or_else(|| self.cwd.clone(), |c| self.cwd.join(c)); Ok(dicho(self.usar(txt("nombre"), txt("comando"), c, &id))) }
                     "baul_entrar" => Ok(dicho(self.entrar(txt("nombre"), txt("url"), &id))),
+                    "memoria_buscar" | "memoria_leer" => Ok(dicho(notas::leer_desde(&self.cwd, &n, a))),
+                    "memoria_guardar" => Ok(dicho(notas::proponer(&self.cwd, a).and_then(|p| self.permiso(Que::Nota(Box::new(p)), &id)).map(|r| match r { Respuesta::Lista(s) => s, _ => String::new() }))),
                     _ => match self.reenviar("tools/call", p.clone(), &id) {
                         Some(r) if r["result"].is_object() => { let mut r = r["result"].clone(); tapar(&mut r, &self.usadas); Ok(r) }
                         Some(r) => { let mut e = r["error"].clone(); tapar(&mut e, &self.usadas); Err(e) }
@@ -269,6 +278,7 @@ impl Sesion {
         let r = match r { Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}), Err(e) => json!({"jsonrpc": "2.0", "id": id, "error": e}) };
         self.cli.write_all((r.to_string() + "\n").as_bytes()).is_ok()
     }
+    fn recuerda(&self) -> bool { !self.chat && memoria::encendida() }
     /// Abre el navegador si hace falta. Uno nuevo empieza sin sesiones ni pestañas.
     fn abrir_nav(&mut self, id: &Value) {
         if self.nav.is_some() { return; }
