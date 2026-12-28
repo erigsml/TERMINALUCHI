@@ -13,7 +13,7 @@ macro_rules! archivos {
 }
 #[rustfmt::skip]
 static MODS: [Mod; 3] = [
-    Mod { nombre: "lectura-clara", archivos: &archivos!("lectura-clara": ".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.tsx", "types/index.d.ts") },
+    Mod { nombre: "lectura-clara", archivos: &archivos!("lectura-clara": ".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/partes.ts", "hooks/register.tsx", "types/index.d.ts") },
     Mod { nombre: "image-preview", archivos: &archivos!("image-preview": ".claude-plugin/plugin.json", "LICENSE", "hooks/base64.d.ts", "hooks/chip.tsx", "hooks/hooks.json", "hooks/pixels.ts", "hooks/register.tsx", "hooks/window.ts", "types/index.d.ts") },
     Mod { nombre: "sub-meter", archivos: &archivos!("sub-meter": ".claude-plugin/plugin.json", "LICENSE", "hooks/hooks.json", "hooks/register.tsx", "types/index.d.ts") },
 ];

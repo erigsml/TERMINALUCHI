@@ -1,1 +1,1 @@
-{ "name": "lectura-clara", "version": "0.2.0", "description": "Una línea fina antes de la respuesta final, para saber dónde empezar a leer.", "types": "./types/index.d.ts" }
+{ "name": "lectura-clara", "version": "0.3.0", "description": "Una línea fina antes de la respuesta final, tonos suaves en el texto y el trabajo apagado.", "types": "./types/index.d.ts" }
