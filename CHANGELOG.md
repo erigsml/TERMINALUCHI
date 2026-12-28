@@ -2,6 +2,14 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.5] - 2026-12-28
+
+### Novedades
+
+- Claude Code tiene colores suaves en la terminal: títulos, negritas, viñetas y código se distinguen de un vistazo. Se apagan en Ajustes → Claude Code → Lectura clara.
+- Lo que Claude Code está corriendo sale en azul suave y su comando en gris, para que no compita con la respuesta.
+- En el chat, una foto pegada se ve como `35ef56.png` y no con toda su dirección. El agente la sigue recibiendo completa.
+
 ## [0.8.4] - 2026-12-28
 
 ### Novedades

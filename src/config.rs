@@ -184,7 +184,7 @@ pub static OPCIONES: &[Opcion] = &[
     op(4, "Memoria", "memoria", "Memoria compartida", "Lo que le enseñas a un agente lo saben todos. Se ve y se edita en la página Memoria", Tipo::Si),
     op(4, "Memoria", "memoria_carpeta", "Carpeta", "Notas .md que también se abren en Obsidian. Si ya tiene cosas, se usa una carpeta propia dentro", Tipo::Carpeta),
     op(4, "Memoria", "memoria_indice", "Lo que recibe cada agente", "Letras del índice al empezar. Las notas enteras las lee solo cuando las necesita", num(1000.0, 20_000.0, 1000.0, "")),
-    op(5, "Mods", "mod_lectura", "Lectura clara", "Una línea fina antes de la respuesta final, para saber dónde empezar a leer", Tipo::Si),
+    op(5, "Mods", "mod_lectura", "Lectura clara", "Colores suaves, y una línea fina que marca dónde empieza la respuesta final", Tipo::Si),
     op(5, "Mods", "mod_fotos", "Ver las fotos pegadas", "Pasa el ratón por [Image #1] y se abre. Pide la pantalla completa de Claude Code. De midudev", Tipo::Si),
     op(5, "Mods", "mod_uso", "Uso de tu suscripción", "Abajo a la derecha: lo gastado en 5 horas y en la semana. De midudev", Tipo::Si),
 ];
