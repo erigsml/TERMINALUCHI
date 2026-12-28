@@ -147,13 +147,13 @@ impl App {
     pub fn color_espacio(&self, e: &Espacio) -> u32 { e.tono.or_else(|| self.marcas.get(&e.nombre).copied()).unwrap_or(COLORES[e.color.unwrap_or(0) as usize % COLORES.len()]) }
     /// A qué proyecto pertenece una carpeta. Si está en varios, gana la ruta más específica.
     pub fn proyecto_de(&self, d: &Path) -> Option<(String, u32)> {
-        let g = self.grupos.iter().flat_map(|g| g.carpetas.iter().map(move |c| (c, g))).filter(|(c, _)| d.starts_with(c)).max_by_key(|(c, _)| c.as_os_str().len()).map(|(_, g)| (g.nombre.clone(), color_grupo(g)));
-        g.or_else(|| self.espacios.iter().flat_map(|e| e.carpetas().into_iter().map(move |c| (c, e))).filter(|(c, _)| d.starts_with(c)).max_by_key(|(c, _)| c.as_os_str().len()).map(|(_, e)| (e.nombre.clone(), self.color_espacio(e))))
+        let g = self.grupos.iter().flat_map(|g| g.carpetas.iter().map(move |c| (c, g))).filter(|(c, _)| crate::shell::contiene(c, d)).max_by_key(|(c, _)| c.as_os_str().len()).map(|(_, g)| (g.nombre.clone(), color_grupo(g)));
+        g.or_else(|| self.espacios.iter().flat_map(|e| e.carpetas().into_iter().map(move |c| (c, e))).filter(|(c, _)| crate::shell::contiene(c, d)).max_by_key(|(c, _)| c.as_os_str().len()).map(|(_, e)| (e.nombre.clone(), self.color_espacio(e))))
     }
 
     /// Todas las carpetas del proyecto de esta, empezando por la principal. Vacío si no es de ninguno.
     pub fn carpetas_de(&self, d: &Path) -> Vec<PathBuf> {
-        let de = |v: &[PathBuf]| v.iter().filter(|c| d.starts_with(c)).map(|c| c.as_os_str().len()).max();
+        let de = |v: &[PathBuf]| v.iter().filter(|c| crate::shell::contiene(c, d)).map(|c| c.as_os_str().len()).max();
         self.grupos.iter().map(|g| g.carpetas.clone()).filter_map(|v| Some((de(&v)?, v))).max_by_key(|q| q.0).or_else(|| self.espacios.iter().map(|e| e.carpetas()).filter_map(|v| Some((de(&v)?, v))).max_by_key(|q| q.0)).map(|q| q.1).unwrap_or_default()
     }
     pub fn editar_proyecto(&mut self, original: Option<Espacio>, grupo: Option<u32>) {

@@ -104,6 +104,13 @@ fn a_windows(s: &str) -> Option<String> {
     }
     unidad(s.strip_prefix('/').unwrap_or(s)).or_else(|| montada(s.strip_prefix('/')?))
 }
+/// ¿Está `d` en la carpeta `c`, o es ella misma? Windows no distingue mayúsculas; dentro de WSL sí cuentan.
+pub fn contiene(c: &Path, d: &Path) -> bool {
+    if d.starts_with(c) { return true; }
+    if !cfg!(windows) || c.as_os_str().is_empty() || c.to_string_lossy().starts_with(r"\\") { return false; }
+    let bajo = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    bajo(d).starts_with(bajo(c))
+}
 /// Carpeta que anunció la shell con OSC 7.
 pub fn carpeta(r: &str) -> Option<PathBuf> {
     // Se acepta tanto una ruta simple como file://equipo/ruta
@@ -127,6 +134,14 @@ mod pruebas {
         for s in ["//malo/x", r"\\malo\x", "/", "wsl:///x", r"wsl://a\b/x", "wsl://../x", "relativa"] { assert_eq!(w(s), None, "{s}"); }
         assert_eq!(a_wsl(r"C:\Mis cosas"), "/mnt/c/Mis cosas");
         assert_eq!(a_wsl(r"\\wsl.localhost\Ubuntu\home\ana"), "/home/ana");
+    }
+    #[test]
+    fn dentro_de_una_carpeta() {
+        let c = |a: &str, b: &str| contiene(Path::new(a), Path::new(b));
+        assert!(c("/r/App", "/r/App/src") && c("/r/App", "/r/App") && !c("/r/App", "/r/App2") && !c("/r/App/src", "/r/App"));
+        assert_eq!(c("/r/App", "/r/app/src"), cfg!(windows));
+        #[cfg(windows)]
+        assert!(c(r"C:\Mis Ñandúes", r"c:\mis ñandúes\src") && !c(r"\\wsl.localhost\U\App", r"\\wsl.localhost\U\app"));
     }
     #[test]
     fn comillas() {

@@ -80,6 +80,19 @@ impl Vista {
     pub fn cambio(&mut self, i: usize) { self.sucio = self.sucio.min(i); }
     pub fn al_final(&mut self) { self.suelto = false; }
     pub fn pagina(&self) -> f32 { self.area.3 as f32 * 0.85 }
+    /// El asa de la barra: dónde empieza y cuánto mide. Nada si todo cabe.
+    pub fn asa(&self) -> Option<(f32, f32)> {
+        let alto = self.area.3 as f32;
+        if self.tope <= 0.0 || alto <= 0.0 { return None; }
+        let al = (alto * alto / (alto + self.tope)).max(24.0 * self.s).min(alto);
+        Some((self.area.1 as f32 + (alto - al) * self.desliza / self.tope, al))
+    }
+    /// Se mueve hasta que el asa empiece en `en`.
+    pub fn rodar(&mut self, en: f32) {
+        let Some((_, al)) = self.asa() else { return };
+        let libre = (self.area.3 as f32 - al).max(1.0);
+        self.girar((en - self.area.1 as f32) / libre * self.tope - self.desliza);
+    }
     pub fn girar(&mut self, dy: f32) { self.desliza = (self.desliza + dy).clamp(0.0, self.tope); self.suelto = self.desliza < self.tope - 1.0; }
     pub fn plegar(&mut self, i: usize) { if !self.abiertos.remove(&i) { self.abiertos.insert(i); } self.cambio(i % 1_000_000); self.sel = None; }
     pub fn codigo(&self, i: usize, n: usize) -> Option<String> { self.bloques.iter().find(|b| b.de == i)?.hoja.codigos.get(n).cloned() }
@@ -396,6 +409,7 @@ impl App {
         let activo = foco && self.enfocada && self.menu.is_none() && self.renombra.is_none() && self.paleta.is_none() && self.campo == crate::app::Campo::Ninguno;
         let suelta = self.gustos.modelos.clone();
         let normal = g.s;
+        let rodando = self.rodando(id);
         let vacio = self.paneles.get(&id).and_then(|p| p.charla.as_ref()).map(|c| (c.g.cosas.is_empty(), c.g.casa()));
         let Some((vacia, casa)) = vacio else { return };
         let marca = self.proyecto_de(&casa);
@@ -806,10 +820,10 @@ impl App {
             if let Some(d) = k.map(|t| t.desde) { let w = g.ancho("59m", 11.5); g.reloj(l, d, x + w + 10.0 * s, cy + 4.2 * s, 11.5, t.apagado); }
         }
         // Cuánto hay y por dónde se va.
-        if c.v.tope > 0.0 {
-            let ht = ((area.3 as f32 / alto as f32) * area.3 as f32).max(24.0 * s);
-            let yt = area.1 as f32 + (area.3 as f32 - ht) * c.v.desliza / c.v.tope;
-            l.redondo(r.0 + r.2 - g.p(6.0), yt as i32, g.p(3.0), ht as i32, 1.5 * s, t.activo, 255);
+        if let Some((ya, al)) = c.v.asa() {
+            let en = g.zona(g.carril(area), Accion::Rodar(id)) || rodando;
+            let an = g.p(if en { 7.0 } else { 4.0 });
+            l.redondo(area.0 + area.2 - g.p(5.0) - an, ya as i32, an, al as i32, an as f32 / 2.0, t.tenue, if en { 200 } else { 130 });
         }
         l.clip = v;
         if c.v.suelto && c.v.tope - c.v.desliza > 80.0 * s {
@@ -1017,6 +1031,23 @@ mod pruebas {
         let (_, b, yb) = marcado(&v, &mut g, x0, 1, 2, 2, 7).unwrap();
         let (a, b) = (v.sitio(a, ya, 1.0, &mut g.fuentes).unwrap(), v.sitio(b, yb, 1.0, &mut g.fuentes).unwrap());
         for par in [(a, b), (b, a)] { v.sel = Some(par); assert_eq!(v.seleccion().as_deref(), Some("negrita con código y ✅ emoji\n\n• lista")); }
+    }
+    #[test]
+    fn la_barra_se_arrastra() {
+        let mut v = Vista { area: (0, 100, 800, 500), s: 1.0, ..Default::default() };
+        assert!(v.asa().is_none());
+        (v.tope, v.desliza) = (1500.0, 1500.0);
+        assert_eq!(v.asa(), Some((475.0, 125.0)));
+        // Arriba del todo, a la mitad y al final, donde vuelve a seguir lo que llega.
+        v.rodar(100.0);
+        assert!(v.desliza == 0.0 && v.suelto);
+        v.rodar(287.5);
+        assert_eq!((v.desliza, v.asa().unwrap().0), (750.0, 287.5));
+        v.rodar(9999.0);
+        assert!(v.desliza == 1500.0 && !v.suelto);
+        // En una conversación larguísima el asa no se hace invisible.
+        v.tope = 1e6;
+        assert_eq!(v.asa().unwrap().1, 24.0);
     }
     #[test]
     fn una_nota_se_acepta_vista_y_quieta() {

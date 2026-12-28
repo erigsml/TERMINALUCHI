@@ -45,7 +45,7 @@ pub enum Accion {
     Nada, Bienvenida(crate::bienvenida::Toca), Mover, Minimizar, Maximizar, Salir,
     Pestana(usize), CerrarPestana(usize), NuevaPestana,
     AlternarBarra, Modo(bool), AnchoBarra,
-    NuevaSesion(u8), Buscador, IrPanel(u32), /** La barra de una terminal. */ Rodar(u32), Subs(u32), MasSubs(u32), VerSub(u32, String), Seccion(u8), Retomar(String), Historial,
+    NuevaSesion(u8), Buscador, IrPanel(u32), /** La barra de una terminal o de un chat. */ Rodar(u32), Subs(u32), MasSubs(u32), VerSub(u32, String), Seccion(u8), Retomar(String), Historial,
     Uso, Limites, MirarConsumo, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
     /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, Lupa(crate::lupa::Toca), GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
@@ -186,7 +186,7 @@ const CERRADAS: usize = 20;
 pub struct Grupo { pub id: u32, pub nombre: String, pub color: u8, pub plegado: bool, #[serde(default)] pub carpetas: Vec<PathBuf>, #[serde(default)] pub tono: Option<u32> }
 impl Grupo {
     /// Cuánto coincide una carpeta con las del proyecto; nada si está fuera.
-    fn cubre(&self, d: &Path) -> Option<usize> { self.carpetas.iter().filter(|c| d.starts_with(c)).map(|c| c.as_os_str().len()).max() }
+    fn cubre(&self, d: &Path) -> Option<usize> { self.carpetas.iter().filter(|c| crate::shell::contiene(c, d)).map(|c| c.as_os_str().len()).max() }
 }
 pub const COLORES: [u32; 8] = [0x4cb4ff, 0x5fd07a, 0xf0c052, 0xff9d5c, 0xf0616d, 0xf08fc0, 0xb58af9, 0x8e8e98];
 #[derive(Clone, PartialEq)]
@@ -550,7 +550,7 @@ impl App {
         // El proyecto de la carpeta, tenga o no su grupo de pestañas. Si salió de él con un «cd», el del grupo.
         let g = self.grupo_actual();
         let suyo = || { let v = self.carpetas_de(&c); Some((self.proyecto_de(&c)?.0, v)) };
-        let p = match g { Some(g) if g.carpetas.iter().any(|d| c.starts_with(d)) => Some((g.nombre.clone(), g.carpetas.clone())), _ => suyo().or_else(|| g.map(|g| (g.nombre.clone(), g.carpetas.clone()))) };
+        let p = match g { Some(g) if g.cubre(&c).is_some() => Some((g.nombre.clone(), g.carpetas.clone())), _ => suyo().or_else(|| g.map(|g| (g.nombre.clone(), g.carpetas.clone()))) };
         match p.filter(|p| p.1.len() > 1) { Some((n, v)) => self.arbol.ir_varias(&n, &v, &c), None => self.arbol.ir(&c) }
         if recargar { self.arbol.recargar(); }
     }
@@ -895,7 +895,7 @@ impl App {
         let no = String::new;
         let mut items = vec![op("Renombrar pestaña", no(), Orden::RenombrarPestana(p.foco), true), op("Duplicar pestaña", no(), Orden::DuplicarPestana(i), self.duplicable(i)), op("Reabrir la última cerrada", at(Atajo::Reabrir), Orden::Reabrir, !self.cerradas.is_empty()), Item::Sep, op("Abrir su carpeta en el explorador", no(), Orden::AbrirFuera(self.cwd(p.foco)), true), op("Copiar la ruta de su carpeta", no(), Orden::CopiarTexto(self.cwd(p.foco).to_string_lossy().into()), true), Item::Sep, op("Crear grupo", at(Atajo::Agrupar), Orden::CrearGrupo(i), true)];
         for g in self.grupos.iter().filter(|g| Some(g.id) != p.grupo) { items.push(op(&format!("Mover a «{}»", if g.nombre.is_empty() { "sin nombre" } else { &g.nombre }), no(), Orden::AGrupo(i, g.id), true)); }
-        if p.grupo.is_some() { items.push(op("Quitar del grupo", no(), Orden::SacarDeGrupo(i), true)); }
+        if !self.grupos.is_empty() { items.push(op("Quitar del grupo", no(), Orden::SacarDeGrupo(i), p.grupo.is_some())); }
         items.extend([op("Agrupar todas por proyecto", at(Atajo::PorCarpeta), Orden::PorCarpeta, true), Item::Sep, op("Cerrar pestaña", no(), Orden::CerrarPestana(i), true), op("Cerrar las demás", no(), Orden::CerrarOtras(i), self.pestanas.len() > 1), op("Cerrar las de la derecha", no(), Orden::CerrarDerecha(i), i + 1 < self.pestanas.len())]);
         self.menu = Some(Menu { x, y, items, panel: p.foco });
         self.repintar();
@@ -1825,14 +1825,16 @@ impl App {
         else if matches!(z, Some((Accion::Panel(_), _))) && self.g.as_ref().is_some_and(|g| g.fila_bloque(y) != g.fila_bloque(antes.1)) { self.repintar(); }
     }
     pub fn rodando(&self, id: u32) -> bool { matches!(self.arrastre, Arrastre::Rodar(i, _) if i == id) }
-    /// El asa de la barra de una terminal: dónde empieza y cuánto mide.
+    /// El asa de la barra de una terminal o de un chat: dónde empieza y cuánto mide.
     fn asa(&self, id: u32) -> Option<(f32, f32)> {
         let p = self.paneles.get(&id)?;
+        if let Some(c) = &p.charla { return c.v.asa(); }
         let t = p.viva.as_ref()?.term.lock();
         if t.history_size() == 0 { return None; }
         Some(terminal::asa(p.zona.1, p.zona.3, t.screen_lines(), t.history_size(), t.grid().display_offset(), self.g.as_ref()?.s))
     }
     fn rodar(&mut self, id: u32, en: f32) {
+        if let Some(c) = self.charla(id) { c.v.rodar(en); self.repintar(); return; }
         let Some((_, al)) = self.asa(id) else { return };
         let p = &self.paneles[&id];
         if let Some(v) = &p.viva {
@@ -2159,7 +2161,7 @@ impl App {
         }
         if let Some(Accion::Panel(id)) = z && self.paneles.get(&id).is_some_and(|p| p.propia == Some(Propia::Limites)) { self.consumo.des -= lineas * 18.0 * s; self.repintar(); return; }
         if self.girar_ajustes(lineas) || self.girar_memoria(lineas) { return; }
-        if let Some(Accion::Panel(id) | Accion::Charla(id, _)) = z { if self.charla(id).is_some() { self.girar_charla(id, -lineas * 18.0 * s); self.repintar(); return; } }
+        if let Some(Accion::Panel(id) | Accion::Rodar(id) | Accion::Charla(id, _)) = z { if self.charla(id).is_some() { self.girar_charla(id, -lineas * 18.0 * s); self.repintar(); return; } }
         if let Some(Accion::Panel(id) | Accion::Vista(id, _)) = z {
             if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.girar(lineas, x, y); self.repintar(); return; }
         }

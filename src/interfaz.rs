@@ -796,11 +796,15 @@ impl App {
             let n = s.pestanas.iter().filter(|p| p.grupo == Some(gr.id)).count();
             if gr.plegado { format!("{} {n}", gr.nombre).trim().to_string() } else { gr.nombre.clone() }
         };
+        // Lo que separa a un grupo de la pestaña suelta que lo sigue.
+        const AIRE: f32 = 14.0;
         let mut fichas = 0;
-        for gr in &self.grupos { fichas += g.ancho(&nombre_g(self, gr), 11.5) as i32 + g.p(30.0); }
+        for gr in &self.grupos { fichas += g.ancho(&nombre_g(self, gr), 11.5) as i32 + g.p(30.0 + AIRE); }
         let an = ((fin - x - fichas) / ver.len().max(1) as i32).clamp(g.p(40.0), g.p(210.0));
         // La pestaña activa resalta por su fondo, su título en negrita y su raya. Se deriva del tema, así vale para todos.
         let fondo_act = mezclar(t.fondo, t.texto, 46);
+        // Con grupos a la vista, una suelta no lleva color: el azul del tema es también el de un grupo.
+        let suelta = if self.grupos.is_empty() { t.acento } else { t.tenue };
         let mut previo = None;
         for i in 0..self.pestanas.len() {
             if x + g.p(30.0) > fin { break; }
@@ -818,6 +822,7 @@ impl App {
                     x += w + g.p(14.0);
                 }
             }
+            if gr.is_none() && previo.is_some() { x += g.p(AIRE); }
             previo = gr.as_ref().map(|q| q.id);
             if !ver.contains(&i) { continue; }
             if x + an > fin { break; }
@@ -826,7 +831,7 @@ impl App {
             let act = i == self.activa;
             if act { l.rect(x, 0, an, alto, fondo_act); } else if en { l.rect(x, 0, an, alto, t.sobre); }
             l.rect(x + an - 1, if act { 0 } else { g.p(10.0) }, 1, if act { alto } else { alto - g.p(20.0) }, t.linea);
-            if act { l.rect(x, 0, an - 1, g.p(3.0).max(2), color.unwrap_or(t.acento)); }
+            if act { l.rect(x, 0, an - 1, g.p(3.0).max(2), color.unwrap_or(suelta)); }
             else if let Some(c) = color { l.rect(x, 1, an - 1, g.p(1.0).max(1), mezclar(t.barra, c, 90)); }
             let foco = self.pestanas[i].foco;
             let p = self.paneles.get(&self.pestanas[i].principal());

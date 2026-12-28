@@ -337,7 +337,7 @@ static PROYECTOS: Mutex<Vec<(String, Vec<PathBuf>)>> = Mutex::new(vec![]);
 /// Los que conoce la app, para que varias carpetas del mismo proyecto compartan memoria.
 pub fn conocer(v: Vec<(String, Vec<PathBuf>)>) { *PROYECTOS.lock().unwrap() = v; }
 pub fn proyecto(d: &Path) -> Option<Proyecto> {
-    let de = PROYECTOS.lock().unwrap().iter().flat_map(|(n, v)| v.iter().filter(|c| d.starts_with(c)).map(move |c| (c.as_os_str().len(), n.clone()))).max_by_key(|x| x.0);
+    let de = PROYECTOS.lock().unwrap().iter().flat_map(|(n, v)| v.iter().filter(|c| crate::shell::contiene(c, d)).map(move |c| (c.as_os_str().len(), n.clone()))).max_by_key(|x| x.0);
     if let Some((_, n)) = de { return Some(Proyecto { clave: format!("proyecto:{n}"), nombre: n }); }
     let r = repo(d)?;
     if r == config::home() { return None; }
