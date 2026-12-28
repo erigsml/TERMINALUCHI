@@ -239,6 +239,17 @@ impl Terminal {
     pub fn al_frente(&self) -> i32 { self.pty.al_frente() }
 }
 
+/// Dónde va el asa de la barra en un panel que empieza en `y` y mide `alto`: su comienzo y su largo.
+pub fn asa(y: i32, alto: i32, filas: usize, historial: usize, sube: usize, s: f32) -> (f32, f32) {
+    let al = (alto as f32 * filas as f32 / (historial + filas).max(1) as f32).max(24.0 * s).min(alto as f32);
+    (y as f32 + (alto as f32 - al) * (1.0 - sube as f32 / historial.max(1) as f32), al)
+}
+/// Al revés: cuántas líneas hay que subir para que el asa empiece en `en`.
+pub fn sube_hasta(en: f32, y: i32, alto: i32, al: f32, historial: usize) -> usize {
+    let libre = (alto as f32 - al).max(1.0);
+    ((1.0 - (en - y as f32) / libre).clamp(0.0, 1.0) * historial as f32).round() as usize
+}
+
 /// Busca secuencias OSC de nuestro interés sin importar cómo vengan cortadas.
 #[derive(Default)]
 struct Lector { modo: u8, buf: Vec<u8> }
@@ -590,6 +601,23 @@ mod pruebas {
             espera(&format!("{n}: bloque tras cambiar de tamaño"), &t, |_, e| e.fase == Fase::Prompt && e.bloques.back().is_some_and(|b| b.cmd == "echo otra" && b.salida == 0));
             // Los bloques de antes también se conservan.
             espera(&format!("{n}: bloques de antes"), &t, |g, e| e.bloques.iter().find(|b| b.cmd == "no-existe-abc").is_some_and(|b| limites(g, b.id).is_some()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_barra {
+    use super::{asa, sube_hasta};
+    #[test]
+    fn llega_a_los_dos_extremos() {
+        for (historial, filas) in [(1, 40), (300, 40), (50_000, 40)] {
+            for sube in [0, historial / 2, historial] {
+                let (a, al) = asa(38, 700, filas, historial, sube, 1.0);
+                assert!(a >= 38.0 && a + al <= 738.5 && al >= 24.0);
+                assert!(sube_hasta(a, 38, 700, al, historial).abs_diff(sube) <= 1, "agarrarla no mueve nada");
+            }
+            let al = asa(38, 700, filas, historial, 0, 1.0).1;
+            assert_eq!((sube_hasta(-900.0, 38, 700, al, historial), sube_hasta(9000.0, 38, 700, al, historial)), (historial, 0));
         }
     }
 }

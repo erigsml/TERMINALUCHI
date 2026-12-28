@@ -70,6 +70,8 @@ impl Grafico {
     }
     pub fn fila_bloque(&self, y: f32) -> usize { self.tramos.iter().position(|t| y >= t.0 as f32 && y < t.1 as f32).unwrap_or(usize::MAX) }
     pub fn p(&self, v: f32) -> i32 { (v * self.s).round() as i32 }
+    /// Donde se agarra la barra de una terminal.
+    pub fn carril(&self, r: Rect) -> Rect { let an = self.p(14.0); (r.0 + r.2 - an, r.1, an, r.3) }
     /// Registra una zona y dice si el ratón está encima.
     pub fn zona(&mut self, r: Rect, a: Accion) -> bool { self.zonas.push((r, a)); dentro(r, self.raton.0, self.raton.1) }
     /// Cursor de escritura propio, con la misma animación que el de la terminal.
@@ -249,6 +251,8 @@ const PIE: f32 = 32.0;
 
 impl App {
     pub fn pintar(&mut self) {
+        // Al volver se redibuja todo. Con esas medidas, las terminales se quedarían en unas pocas columnas.
+        if self.minimizada() { self.respiro = None; return; }
         self.aplicar_rueda();
         let (Some(mut g), Some(mut w)) = (self.g.take(), self.win.take()) else { return };
         let tam = w.v.inner_size();
@@ -392,6 +396,8 @@ impl App {
     fn franja_nueva(&self, g: &mut Grafico) -> Option<Franja> {
         let (ch, pad) = (g.celda.1, g.pad.1);
         let mut fr = NADA;
+        // La barra, si se ve, cambia con cada línea nueva.
+        if g.terms.iter().any(|(id, r, _)| self.rodando(*id) || dentro(g.carril(*r), self.raton.0, self.raton.1)) { return None; }
         for (id, r, marcas) in &mut g.terms {
             let Some(v) = self.paneles.get(id).and_then(|p| p.viva.as_ref()) else { return None };
             // Primero se baja la bandera: lo que llegue después pedirá su propio cuadro.
@@ -739,8 +745,7 @@ impl App {
         let fondo = mezclar(t.fondo, t.ambar, if g.zona(r, Accion::IrPanel(ir)) { 70 } else { 40 });
         l.redondo(r.0, r.1, r.2, r.3, h as f32 / 2.0, fondo, 255);
         g.txt(l, &s, (r.0 + g.p(23.0)) as f32, alto as f32 / 2.0 + 4.0 * g.s, 11.5, t.ambar);
-        // La flechita junto al «+» se sale un poco de lo que reservan las pestañas.
-        let libre = r.0 - g.p(22.0);
+        let libre = r.0 - g.p(8.0);
         let (x, y) = ((r.0 + g.p(12.0)) as f32, alto as f32 / 2.0);
         let k = 6.0 * g.s + 1.5;
         let z = ((x - k) as i32, (y - k) as i32, (2.0 * k) as i32 + 1, (2.0 * k) as i32 + 1);
@@ -775,7 +780,8 @@ impl App {
         g.boton(l, Icono::Pulso, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Uso)), Accion::Uso);
         x -= lado + g.p(2.0);
         g.boton(l, Icono::Grafo, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Memoria)), Accion::VerMemoria);
-        let fin = self.pintar_espera(l, g, x - g.p(8.0), alto);
+        // Las pestañas llegan hasta donde quepan después el «+» y su flecha, con aire antes de los botones.
+        let fin = self.pintar_espera(l, g, x - g.p(8.0), alto) - lado - g.p(38.0);
         let mut x = bx;
         g.boton(l, Icono::Barra, (x + g.p(8.0), ty, lado, lado), 16.0, false, Accion::AlternarBarra);
         x += lado + g.p(16.0);
@@ -789,7 +795,7 @@ impl App {
         };
         let mut fichas = 0;
         for gr in &self.grupos { fichas += g.ancho(&nombre_g(self, gr), 11.5) as i32 + g.p(30.0); }
-        let an = ((fin - x - lado - g.p(8.0) - fichas) / ver.len().max(1) as i32).clamp(g.p(40.0), g.p(210.0));
+        let an = ((fin - x - fichas) / ver.len().max(1) as i32).clamp(g.p(40.0), g.p(210.0));
         // La pestaña activa resalta por su fondo, su título en negrita y su raya. Se deriva del tema, así vale para todos.
         let fondo_act = mezclar(t.fondo, t.texto, 46);
         let mut previo = None;
@@ -811,7 +817,7 @@ impl App {
             }
             previo = gr.as_ref().map(|q| q.id);
             if !ver.contains(&i) { continue; }
-            if x + g.p(30.0) > fin { break; }
+            if x + an > fin { break; }
             let r = (x, 0, an, alto);
             let en = g.zona(r, Accion::Pestana(i));
             let act = i == self.activa;
@@ -1377,12 +1383,14 @@ impl App {
             g.txt(l, s, (q.0 + g.p(13.0)) as f32, (q.1 + al / 2) as f32 + 4.2 * g.s, 12.0, t.texto);
             g.icono(l, Icono::Abajo, (q.0 + w - g.p(15.0)) as f32, (q.1 + al / 2) as f32, 11.0, t.tenue);
         }
-        // Barra de desplazamiento
-        if off > 0 {
-            let tot = term.history_size() + filas;
-            let al = (r.3 as f32 * filas as f32 / tot as f32).max(20.0 * g.s);
-            let y = r.1 as f32 + (r.3 as f32 - al) * (1.0 - off as f32 / term.history_size() as f32);
-            l.redondo(dx - g.p(6.0), y as i32, g.p(4.0), al as i32, 2.0 * g.s, t.tenue, 130);
+        // Barra de desplazamiento. Al final del todo solo sale con el ratón encima. Los píxeles del borde son para agrandar la ventana.
+        if !alterna {
+            let en = g.zona(g.carril(r), Accion::Rodar(id)) || self.rodando(id);
+            if term.history_size() > 0 && (off > 0 || en) {
+                let (y, al) = terminal::asa(r.1, r.3, filas, term.history_size(), off as usize, g.s);
+                let an = g.p(if en { 7.0 } else { 4.0 });
+                l.redondo(dx - g.p(5.0) - an, y as i32, an, al as i32, an as f32 / 2.0, t.tenue, if en { 200 } else { 130 });
+            }
         }
     }
 

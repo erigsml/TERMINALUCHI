@@ -21,7 +21,10 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - opencode ya no avisa que terminó cuando solo le pasaste el ratón por encima, por ejemplo al ir a Estadísticas.
 - opencode aparece junto a los demás agentes aunque su carpeta no esté en el PATH con que se abrió la ventana.
 - El Baúl también responde a los agentes del chat: antes los rechazaba aunque estuviera abierto.
+- La barra de la derecha de una terminal ya se puede arrastrar. Si estás al final, sale al acercar el ratón.
 - «Conectar agentes» ya conecta Grok, y lo muestra como conectado si usa la configuración de Claude Code.
+- En Windows, minimizar la ventana dejaba lo que escribía un agente en una columna muy angosta.
+- Con muchas pestañas, la flecha del «+» ya no se monta sobre los botones de la derecha.
 - La barra de la derecha de un archivo ya se puede arrastrar; también en los cambios de un commit.
 - Una pestaña que se va a una carpeta de fuera del proyecto sale sola de su grupo. Si entra en la de otro proyecto abierto, se une a él. Los grupos hechos a mano no cambian.
 

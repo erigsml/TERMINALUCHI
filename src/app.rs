@@ -44,7 +44,7 @@ pub enum Accion {
     Nada, Bienvenida(crate::bienvenida::Toca), Mover, Minimizar, Maximizar, Salir,
     Pestana(usize), CerrarPestana(usize), NuevaPestana,
     AlternarBarra, Modo(bool), AnchoBarra,
-    NuevaSesion(u8), Buscador, IrPanel(u32), Subs(u32), MasSubs(u32), VerSub(u32, String), Seccion(u8), Retomar(String), Historial,
+    NuevaSesion(u8), Buscador, IrPanel(u32), /** La barra de una terminal. */ Rodar(u32), Subs(u32), MasSubs(u32), VerSub(u32, String), Seccion(u8), Retomar(String), Historial,
     Uso, MirarConsumo, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
     /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, Lupa(crate::lupa::Toca), GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
@@ -203,7 +203,7 @@ pub enum Destino { Atajo(Atajo), Panel(u32), Sesion(String), Tema(usize), Comand
 /// Una fila de la paleta de comandos.
 pub struct Entrada { pub icono: Icono, pub color: Option<u32>, pub texto: String, pub detalle: String, pub destino: Destino }
 #[derive(PartialEq, Clone, Debug)]
-enum Arrastre { Nada, /** Seleccionando en el chat; `true`: en el campo de escribir. */ Charla(u32, bool), Seleccion(u32), Raton(u32, u8), Divisor(u32), Barra, Abajo, Vista(u32), /** La barra o la miniatura de un archivo. */ Carril(u32), Pestana(usize), Riel(&'static str, i32, i32), Rueda(Rect, bool), /** Un archivo y si al soltarlo sin mover se abre (`true`: es una carpeta). */ Archivo(PathBuf, Option<bool>), /** El grafo de la memoria. */ Memoria }
+enum Arrastre { Nada, /** Seleccionando en el chat; `true`: en el campo de escribir. */ Charla(u32, bool), Seleccion(u32), Raton(u32, u8), Divisor(u32), Barra, Abajo, Vista(u32), /** La barra o la miniatura de un archivo. */ Carril(u32), /** La barra de una terminal, y a qué altura del asa se tomó. */ Rodar(u32, f32), Pestana(usize), Riel(&'static str, i32, i32), Rueda(Rect, bool), /** Un archivo y si al soltarlo sin mover se abre (`true`: es una carpeta). */ Archivo(PathBuf, Option<bool>), /** El grafo de la memoria. */ Memoria }
 pub struct Busqueda { pub texto: String, regex: Option<RegexSearch>, pub hay: bool, nuevo: bool }
 
 pub struct Ventana {
@@ -465,10 +465,12 @@ impl App {
             },
         })
     }
+    /// Sin marco del sistema, Windows dice que una ventana minimizada mide lo que su viejo ícono: 160 píxeles de ancho.
+    pub fn minimizada(&self) -> bool { cfg!(windows) && self.win.as_ref().is_some_and(|w| w.v.is_minimized() == Some(true)) }
     pub fn guardar(&self) {
         self.contar_proyectos();
         if self.dueno.is_none() { return; }
-        let (tam, maximizada) = self.win.as_ref().map(|w| { let s = w.v.inner_size(); ((s.width, s.height), w.v.is_maximized()) }).unwrap_or(self.geo);
+        let (tam, maximizada) = self.win.as_ref().filter(|_| !self.minimizada()).map(|w| { let s = w.v.inner_size(); ((s.width, s.height), w.v.is_maximized()) }).unwrap_or(self.geo);
         let (mut pestanas, mut marcas, mut abajo) = (vec![], vec![], vec![]);
         let mut activa = self.activa;
         for (i, p) in self.pestanas.iter().enumerate() {
@@ -1412,7 +1414,7 @@ impl App {
             Accion::BuscaAjustes => self.campo = Campo::Ajustes,
             Accion::Tema(i) => self.elegir_tema(i),
             Accion::Opcion(k, i) => self.mover_opcion(k, i),
-            Accion::Riel(..) => {}
+            Accion::Riel(..) | Accion::Rodar(_) => {}
             Accion::Fondo(v) => { self.mural.error = None; self.poner_opcion("fondo", &v); }
             Accion::ElegirFoto => self.elegir_foto(),
             Accion::AbrirOpcion(k) => self.desplegar(k),
@@ -1765,6 +1767,7 @@ impl App {
                 return;
             }
             Arrastre::Carril(id) => { if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.tirar(y); } self.repintar(); return; }
+            Arrastre::Rodar(id, de) => { self.rodar(id, y - de); return; }
             Arrastre::Vista(id) => {
                 if id == crate::lupa::LUPA { if let Some(q) = &mut self.lupa { q.v.arrastrar(x, y, x - antes.0, y - antes.1); } }
                 else if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.arrastrar(x, y, x - antes.0, y - antes.1); }
@@ -1811,13 +1814,31 @@ impl App {
                 (_, Some(Accion::AnchoBarra)) => CursorIcon::EwResize,
                 (_, Some(Accion::Divisor(d))) => if self.g.as_ref().is_some_and(|g| g.divs.iter().any(|q| q.0 == *d && q.1)) { CursorIcon::EwResize } else { CursorIcon::NsResize },
                 (_, Some(Accion::Lupa(crate::lupa::Toca::Foto))) => CursorIcon::Grab,
-                (_, None | Some(Accion::Vista(_, Boton::Carril) | Accion::Mover | Accion::Nada | Accion::Lupa(crate::lupa::Toca::Fondo | crate::lupa::Toca::Barra) | Accion::Memoria(crate::memoria::vista::Toque::Mapa(None)))) => CursorIcon::Default,
+                (_, None | Some(Accion::Rodar(_) | Accion::Vista(_, Boton::Carril) | Accion::Mover | Accion::Nada | Accion::Lupa(crate::lupa::Toca::Fondo | crate::lupa::Toca::Barra) | Accion::Memoria(crate::memoria::vista::Toque::Mapa(None)))) => CursorIcon::Default,
                 _ => CursorIcon::Pointer,
             };
             w.v.set_cursor(cur);
         }
         if i != self.sobre { self.sobre = i; self.repintar(); }
         else if matches!(z, Some((Accion::Panel(_), _))) && self.g.as_ref().is_some_and(|g| g.fila_bloque(y) != g.fila_bloque(antes.1)) { self.repintar(); }
+    }
+    pub fn rodando(&self, id: u32) -> bool { matches!(self.arrastre, Arrastre::Rodar(i, _) if i == id) }
+    /// El asa de la barra de una terminal: dónde empieza y cuánto mide.
+    fn asa(&self, id: u32) -> Option<(f32, f32)> {
+        let p = self.paneles.get(&id)?;
+        let t = p.viva.as_ref()?.term.lock();
+        if t.history_size() == 0 { return None; }
+        Some(terminal::asa(p.zona.1, p.zona.3, t.screen_lines(), t.history_size(), t.grid().display_offset(), self.g.as_ref()?.s))
+    }
+    fn rodar(&mut self, id: u32, en: f32) {
+        let Some((_, al)) = self.asa(id) else { return };
+        let p = &self.paneles[&id];
+        if let Some(v) = &p.viva {
+            let mut t = v.term.lock();
+            let d = terminal::sube_hasta(en, p.zona.1, p.zona.3, al, t.history_size()) as i32 - t.grid().display_offset() as i32;
+            t.scroll_display(Scroll::Delta(d));
+        }
+        self.repintar();
     }
     fn modo(&self, id: u32) -> TermMode { self.paneles.get(&id).and_then(|p| p.viva.as_ref()).map(|t| *t.term.lock().mode()).unwrap_or(TermMode::NONE) }
     pub fn zona_en(&self, x: f32, y: f32) -> Option<(Accion, usize)> {
@@ -1915,6 +1936,16 @@ impl App {
                 self.repintar();
             }
             (Some(Accion::Memoria(crate::memoria::vista::Toque::Mapa(p))), 0) => { self.arrastre = Arrastre::Memoria; self.tomar_mapa(p, k == 2); }
+            (Some(Accion::Rodar(id)), n) => {
+                if self.foco() != id { self.pestanas[self.activa].foco = id; }
+                if n == 0 && let Some((a, al)) = self.asa(id) {
+                    // Fuera del asa, salta hasta ahí y se sigue desde su mitad.
+                    let de = if y >= a && y < a + al { y - a } else { al / 2.0 };
+                    self.arrastre = Arrastre::Rodar(id, de);
+                    if y < a || y >= a + al { self.rodar(id, y - de); }
+                }
+                self.repintar();
+            }
             (Some(Accion::Vista(id, Boton::Carril)), n) => {
                 if self.foco() != id { self.pestanas[self.activa].foco = id; }
                 if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()).filter(|_| n == 0) { v.agarrar(x, y); self.arrastre = Arrastre::Carril(id); }
@@ -2142,7 +2173,7 @@ impl App {
             self.repintar();
             return;
         }
-        let Some(Accion::Panel(id)) = z else { return };
+        let Some(Accion::Panel(id) | Accion::Rodar(id)) = z else { return };
         let m = self.modo(id);
         // A los programas les llegan los pasos tal cual; la velocidad es para el historial de la terminal.
         let propio = m.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() || m.contains(TermMode::ALT_SCREEN);
@@ -2533,7 +2564,9 @@ impl ApplicationHandler<Aviso> for App {
                 if !self.pintado { self.pintado = true; if std::env::var_os("TLU_TIEMPO").is_some() { eprintln!("primer cuadro: {:?}", self.inicio.elapsed()); } }
             }
             WindowEvent::CloseRequested => self.pedir_cierre(Cierre::Todo, el),
+            WindowEvent::Resized(_) if self.minimizada() => {}
             WindowEvent::Resized(t) => {
+                if let Some(w) = &self.win { self.geo = ((t.width, t.height), w.v.is_maximized()); }
                 if let Some(w) = &mut self.win { w.entera = true; }
                 if let Some(w) = self.win.as_ref().filter(|w| !w.v.is_maximized() && w.v.fullscreen().is_none()) { let t = t.to_logical::<u32>(w.v.scale_factor()); self.normal = Some((t.width, t.height)); }
                 self.repintar();
