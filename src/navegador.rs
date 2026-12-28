@@ -263,6 +263,7 @@ impl Sesion {
                 let (n, a) = (p["name"].as_str().unwrap_or_default().to_string(), &p["arguments"]);
                 let txt = |k: &str| a[k].as_str().unwrap_or_default().to_string();
                 match n.as_str() {
+                    "memoria_buscar" | "memoria_leer" | "memoria_guardar" if !self.recuerda() => Ok(dicho(Err("Aquí no están las herramientas de la memoria".into()))),
                     "baul_lista" => Ok(dicho(self.permiso(Que::Lista, &id).map(|r| match r { Respuesta::Lista(s) => s, _ => String::new() }))),
                     "baul_usar" => { let c = a["carpeta"].as_str().map_or_else(|| self.cwd.clone(), |c| self.cwd.join(c)); Ok(dicho(self.usar(txt("nombre"), txt("comando"), c, &id))) }
                     "baul_entrar" => Ok(dicho(self.entrar(txt("nombre"), txt("url"), &id))),

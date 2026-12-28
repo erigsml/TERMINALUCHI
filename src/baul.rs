@@ -406,6 +406,8 @@ impl App {
         self.vigilar_baul();
         let no = |p: &Pedido, s: &str| { let _ = p.responde.send(Respuesta::No(s.into())); };
         let Some((panel, quien, agente)) = self.de_quien(p.pid) else { no(&p, "Solo se puede pedir desde una terminal o un chat de esta ventana"); return };
+        // El chat tiene su propia herramienta, que exige la cita de la persona y no deja guardar a las delegadas.
+        if matches!(p.que, Que::Nota(_)) && self.charla(panel).is_some() { no(&p, "En un chat, las notas se guardan con la herramienta de memoria del chat"); return; }
         if self.baul.esperan.iter().filter(|e| e.panel == panel).count() >= 4 { no(&p, "Ya hay varios pedidos esperando respuesta"); return; }
         let id = p.id;
         let titulo = claro(&self.titulo(panel));
