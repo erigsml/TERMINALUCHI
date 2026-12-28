@@ -2,10 +2,11 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
-## Sin publicar
+## [0.8.0] - 2026-12-28
 
 ### Novedades
 
+- **Fotos en su sitio**: al pegar o adjuntar una foto en el chat, su dirección sale en azul donde estás escribiendo y su miniatura arriba, en el mismo orden. Si borras una, se va la otra.
 - **La memoria también en las terminales**: Claude Code, Antigravity y los demás agentes conectados al Baúl buscan y leen tus notas aunque no uses el chat. Para guardar una, te la enseñan en la ventana y tú la aceptas. Si ya los tenías conectados, solo hay que abrirlos de nuevo.
 - **Git en el árbol de carpetas**, como en VS Code: `U` es nuevo, `M` cambiado, `A` agregado y `!` en conflicto. Las carpetas llevan un punto si algo de dentro cambió, y cada repositorio dice cuántos cambios tiene y cuántos commits faltan por subir (`↑`) o bajar (`↓`).
 - Un archivo abierto con cambios sin guardar lleva un punto en el árbol.
@@ -22,6 +23,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 
 ### Arreglos
 
+- En Windows, `Ctrl+V` en el chat ya pega capturas e imágenes copiadas. También «Pegar aquí» en el árbol de carpetas.
 - opencode ya no avisa que terminó cuando solo le pasaste el ratón por encima, por ejemplo al ir a Estadísticas.
 - opencode aparece junto a los demás agentes aunque su carpeta no esté en el PATH con que se abrió la ventana.
 - El Baúl también responde a los agentes del chat: antes los rechazaba aunque estuviera abierto.
