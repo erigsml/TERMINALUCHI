@@ -258,7 +258,8 @@ impl Pagina {
         let e = g.s * LEER;
         if self.leida.as_ref().is_none_or(|q| q.ancho != an || q.s != e || q.version != n.version) {
             let f = &mut g.fuentes;
-            let hoja = componer(&enlazar(&visible(&n.cuerpo)), an as f32, e, &mut |_| None, &mut |cara, px, c| f.ancho(cara, px, c.encode_utf8(&mut [0; 4])));
+            let mut hoja = componer(&enlazar(&visible(&n.cuerpo)), an as f32, e, &mut |_| None, &mut |cara, px, c| f.ancho(cara, px, c.encode_utf8(&mut [0; 4])));
+            hoja.rutas(&mut |_| None);
             self.leida = Some(Lectura { ancho: an, s: e, version: n.version.clone(), hoja });
         }
         self.zonas.1 = r;

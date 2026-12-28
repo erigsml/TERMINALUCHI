@@ -44,6 +44,19 @@ pub enum Adorno { /** Caja de código, y su texto en `Hoja::codigos`. */ Codigo(
 #[derive(Default, Debug)]
 pub struct Hoja { pub lineas: Vec<Linea>, pub adornos: Vec<((i32, i32, i32, i32), Adorno)>, pub enlaces: Vec<String>, pub codigos: Vec<String>, pub h: i32 }
 
+impl Hoja {
+    /// De lo escrito como código, solo se puede tocar lo que `existe`, que da su ruta completa.
+    pub fn rutas(&mut self, existe: &mut dyn FnMut(&str) -> Option<String>) {
+        let mut vistos: std::collections::HashMap<u16, bool> = Default::default();
+        for t in self.lineas.iter_mut().flat_map(|l| &mut l.trozos).filter(|t| t.e.codigo) {
+            let Some(n) = t.e.enlace else { continue };
+            let u = &mut self.enlaces[n as usize];
+            if *vistos.entry(n).or_insert_with(|| existe(u).map(|r| *u = r).is_some()) { t.e.tono = Tono::Acento; } else { t.e.enlace = None; }
+        }
+    }
+}
+fn parece_ruta(t: &str) -> bool { t.len() < 400 && (t.contains('/') || cfg!(windows) && t.contains('\\')) && !t.contains("://") && t.contains(char::is_alphanumeric) }
+
 type Tramo = (String, Estilo);
 /// Reparte en renglones por los espacios. `x`: dónde empiezan; `alto`: el de cada uno.
 fn fluir(h: &mut Hoja, p: &[Tramo], x: f32, ancho: f32, alto: i32, s: f32, fin: &'static str, m: Medir) {
@@ -87,7 +100,7 @@ fn dentro(h: &mut Hoja, t: &str, e: Estilo) -> Vec<Tramo> {
             '\\' if resto.starts_with(|c: char| c.is_ascii_punctuation()) => { suelto.push(resto.as_bytes()[0] as char); r = &resto[1..]; antes = 'x'; continue; }
             '`' => {
                 let n = r.len() - r.trim_start_matches('`').len();
-                if let Some(q) = r[n..].find(&r[..n]) { sale(&mut v, neg); let k = r[n..n + q].trim(); v.push((if k.is_empty() { r[n..n + q].into() } else { k.into() }, Estilo { cara: MONO, tam: e.tam - 1.0, codigo: true, ..e })); r = &r[2 * n + q..]; antes = 'x'; continue; }
+                if let Some(q) = r[n..].find(&r[..n]) { sale(&mut v, neg); let k = r[n..n + q].trim(); let ruta = parece_ruta(k).then(|| { h.enlaces.push(k.into()); h.enlaces.len() as u16 - 1 }); v.push((if k.is_empty() { r[n..n + q].into() } else { k.into() }, Estilo { cara: MONO, tam: e.tam - 1.0, codigo: true, enlace: ruta, ..e })); r = &r[2 * n + q..]; antes = 'x'; continue; }
             }
             '*' if resto.starts_with('*') && (neg || resto[1..].contains("**")) => { sale(&mut v, neg); neg = !neg; r = &resto[1..]; continue; }
             // Las cursivas se quedan en letra normal, sin los asteriscos.
@@ -283,6 +296,14 @@ mod pruebas {
         // Marcas sin pareja y cosas a medio escribir se quedan como están.
         for t in ["a ` b", "**a", "[x](", "[]()", "\\", "| a |", "```", "ñ*ñ", "![", "*"] { ver(t, 200.0); }
         assert_eq!(todo(&ver("a ` b ** c", 900.0)), "a ` b ** c");
+    }
+    #[test]
+    fn rutas_en_codigo() {
+        let mut h = ver("Está en `~/a b/c`, no en `x/y`, `ls` ni `/`", 100.0);
+        h.rutas(&mut |r| (r == "~/a b/c").then(|| "/casa/a b/c".into()));
+        let v: Vec<_> = h.lineas.iter().flat_map(|l| &l.trozos).filter(|t| t.e.codigo).map(|t| (t.t.as_str(), t.e.enlace.map(|n| h.enlaces[n as usize].as_str()))).collect();
+        // Partida en dos renglones, los dos trozos llevan al mismo sitio.
+        assert_eq!(v, [("~/a b/c", Some("/casa/a b/c")), ("x/y", None), ("ls", None), ("/", None)]);
     }
     #[test]
     fn tablas_que_caben() {

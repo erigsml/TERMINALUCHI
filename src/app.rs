@@ -12,6 +12,7 @@ use crate::shell::Shell;
 use crate::atajos::{self, Atajo, TODOS};
 use crate::config::{self, Config, home};
 use crate::interfaz::Grafico;
+use crate::charla::Boton as Chat;
 use crate::terminal::{self, Arranque, Aviso, Fase, Medida, Proxy, Terminal, ahora_ms};
 use crate::uso::{Indice, Resumen, Sesion};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -1871,6 +1872,7 @@ impl App {
                 Arrastre::Riel(k, ..) => config::guardar_clave(k, &self.cfg.escrito(k)),
                 Arrastre::Barra | Arrastre::Abajo | Arrastre::Divisor(_) => self.guardar(),
                 Arrastre::Archivo(p, Some(dir)) if matches!(self.zona_en(x, y), Some((Accion::Arbol(q, _), _)) if q == p) => { self.arbol.soltar_eleccion(&p); self.accion(Accion::Arbol(p, dir), el) }
+                Arrastre::Archivo(p, None) if self.clics.2 == 1 => if let Some((a, _)) = self.zona_en(x, y) && self.archivo_de(&a) == Some(p) { self.accion(a, el); },
                 Arrastre::Pestana(_) if self.movio => { self.ordenar(); self.guardar(); self.repintar(); }
                 _ => {}
             }
@@ -1958,7 +1960,9 @@ impl App {
                 if let Some(q) = &self.lupa { self.arrastre = if q.v.se_lleva() && self.llevar.is_some() { Arrastre::Archivo(q.v.ruta.clone(), None) } else { Arrastre::Vista(crate::lupa::LUPA) }; }
             }
             (Some(Accion::Lupa(crate::lupa::Toca::Foto)), 2) => self.menu_lupa(x, y),
-            (Some(Accion::Charla(id, crate::charla::Boton::Lupa(p))), 2) => self.menu_foto(id, p, x, y),
+            (Some(Accion::Charla(id, b @ (Chat::Lupa(_) | Chat::Ver(_) | Chat::Enlace(_)))), 2) => self.menu_enlace(id, b, x, y),
+            // Se abre al soltar: si antes se mueve, el archivo se va con el ratón.
+            (Some(a), 0) if let Some(p) = self.archivo_de(&a) => self.arrastre = Arrastre::Archivo(p, None),
             (Some(a), 0) => self.accion(a, el),
             _ => {}
         }

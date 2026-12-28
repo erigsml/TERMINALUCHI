@@ -151,7 +151,7 @@ impl Vista {
         true
     }
     /// Arma lo que haya cambiado y pone cada bloque en su sitio. Devuelve el alto de todo.
-    fn armar(&mut self, cosas: &[Cosa], trabaja: bool, ancho: i32, s: f32, f: &mut Fuentes, pide: &mut Vec<PathBuf>) -> i32 {
+    fn armar(&mut self, cosas: &[Cosa], trabaja: bool, ancho: i32, s: f32, f: &mut Fuentes, cwd: &Path, pide: &mut Vec<PathBuf>) -> i32 {
         let p = |v: f32| (v * s).round() as i32;
         let m = (ancho, s.to_bits(), trabaja);
         if self.medida.0 != m.0 || self.medida.1 != m.1 { self.sucio = 0; self.sel = None; }
@@ -197,7 +197,8 @@ impl Vista {
                     // Lo que imprime un comando no abre páginas: solo lo que escribe un agente.
                     let paginas = de != super::ejecutar::DE;
                     let esto = &*self;
-                    let h = componer(texto, ancho as f32, s, &mut |r| { let r = PathBuf::from(crate::config::expandir(r.strip_prefix("file://").unwrap_or(r))); let web = paginas && pagina::es(&r); (r.is_absolute() && (web || es_foto(&r)) && !(cfg!(windows) && crate::visor::de_red(&r.to_string_lossy()))).then(|| if web { esto.foto(&r, ancho, p(560.0), pide) } else { esto.foto(&r, p(440.0).min(ancho), p(320.0), pide) }).flatten().map(|m| (r, m.0, m.1)) }, &mut metro(f));
+                    let mut h = componer(texto, ancho as f32, s, &mut |r| { let r = PathBuf::from(crate::config::expandir(r.strip_prefix("file://").unwrap_or(r))); let web = paginas && pagina::es(&r); (r.is_absolute() && (web || es_foto(&r)) && !(cfg!(windows) && crate::visor::de_red(&r.to_string_lossy()))).then(|| if web { esto.foto(&r, ancho, p(560.0), pide) } else { esto.foto(&r, p(440.0).min(ancho), p(320.0), pide) }).flatten().map(|m| (r, m.0, m.1)) }, &mut metro(f));
+                    h.rutas(&mut |r| super::ruta_de(cwd, r).map(|p| p.to_string_lossy().into()));
                     b.h = h.h + p(12.0);
                     b.hoja = h;
                 }
@@ -696,7 +697,7 @@ impl App {
         c.v.area = area;
         c.v.x0 = x0;
         let trabaja = c.fase != Fase::Libre;
-        let alto = c.v.armar(&c.g.cosas, trabaja, col, s, &mut g.fuentes, &mut pide) + if trabaja && !espera { g.p(34.0) } else { g.p(6.0) };
+        let alto = c.v.armar(&c.g.cosas, trabaja, col, s, &mut g.fuentes, &c.g.cwd, &mut pide) + if trabaja && !espera { g.p(34.0) } else { g.p(6.0) };
         c.v.tope = (alto - area.3).max(0) as f32;
         if !c.v.suelto || c.v.desliza > c.v.tope { c.v.desliza = c.v.tope; }
         let base = area.1 - c.v.desliza as i32;
@@ -972,7 +973,7 @@ mod pruebas {
             Cosa::Nota("Una nota".into()),
         ];
         let mut v = Vista { area: r, x0, s, ..Default::default() };
-        v.armar(&cosas, false, col, s, &mut g.fuentes, &mut vec![]);
+        v.armar(&cosas, false, col, s, &mut g.fuentes, Path::new("/"), &mut vec![]);
         (v, g, x0)
     }
     /// De qué x a qué x queda pintado lo marcado en ese renglón, leído de los píxeles.

@@ -15,6 +15,8 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - Un número en el botón de carpetas dice cuántos archivos tienes sin guardar.
 - Al pasar el ratón por una marca de git, dice qué significa.
 
+- En el chat, clic derecho en un archivo o una carpeta para abrirlo, verlo en el explorador, copiarlo o copiar su ruta. También se puede arrastrar a otra aplicación.
+- Las rutas que un agente escribe como código se pueden tocar si existen: una carpeta se abre en el explorador.
 
 ### Arreglos
 

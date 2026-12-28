@@ -13,7 +13,7 @@ mod vista;
 #[cfg(unix)]
 pub use vista::destino;
 use crate::agentes::{self, AGENTES};
-use crate::app::{App, Item, Menu, Orden};
+use crate::app::{Accion, App, Item, Menu, Orden};
 use crate::avisos::Tipo;
 use crate::config;
 use crate::terminal::{Aviso, Proxy, ahora_ms};
@@ -848,15 +848,34 @@ impl App {
         self.repintar();
     }
     fn enlace_charla(&mut self, id: u32, u: &str) {
-        if ["http://", "https://", "mailto:"].iter().any(|e| u.starts_with(e)) { crate::app::abrir_fuera(u); return; }
-        // Un archivo del equipo, quizá con su línea: «src/app.rs:20».
-        let r = u.strip_prefix("file://").unwrap_or(u);
-        let r = r.split('#').next().unwrap_or(r);
-        let cwd = self.cwd(id);
-        let sin = r.rsplit_once(':').filter(|(_, n)| n.bytes().all(|b| b.is_ascii_digit())).map_or(r, |q| q.0);
-        // En Windows, una ruta de red abriría una conexión a ese equipo.
-        if cfg!(windows) && crate::visor::de_red(r) { return; }
-        for r in [r, sin] { let p = cwd.join(config::expandir(r)); if p.is_file() { self.ver_archivo(p, None, false); return; } }
+        if es_web(u) { crate::app::abrir_fuera(u); return; }
+        if let Some(p) = ruta_de(&self.cwd(id), u) { self.boton_charla(id, Boton::Ver(p)); }
+    }
+    /// El archivo o la carpeta que hay detrás de algo del chat, para llevárselo o copiarlo.
+    pub fn archivo_de(&self, a: &Accion) -> Option<PathBuf> {
+        match a { Accion::Charla(id, Boton::Enlace(u)) => ruta_de(&self.cwd(*id), u), Accion::Charla(_, Boton::Ver(p) | Boton::Lupa(p)) => Some(p.clone()), _ => None }
+    }
+    /// Clic derecho en un enlace, una ruta o un adjunto.
+    pub fn menu_enlace(&mut self, id: u32, b: Boton, x: f32, y: f32) {
+        let op = |t: &str, o: Orden, ok: bool| Item::Op(t.into(), String::new(), o, ok);
+        let Some(p) = self.archivo_de(&Accion::Charla(id, b.clone())) else {
+            let Boton::Enlace(u) = b else { return };
+            let items = vec![op("Abrir enlace", Orden::Charla(id, Boton::Enlace(u.clone())), es_web(&u)), op("Copiar enlace", Orden::CopiarTexto(u), true)];
+            self.menu = Some(Menu { x, y, items, panel: id });
+            self.repintar();
+            return;
+        };
+        if es_foto(&p) || pagina::es(&p) { return self.menu_foto(id, p, x, y); }
+        let (dir, hay) = (p.is_dir(), p.exists());
+        let mut items = if dir { vec![op("Abrir en el explorador", Orden::AbrirFuera(p.clone()), true), op("Abrir terminal aquí", Orden::TerminalEn(p.clone()), true)] } else {
+            let mut v = vec![op("Abrir", Orden::Charla(id, Boton::Ver(p.clone())), hay)];
+            if !crate::visor::es_externo(&p) { v.push(op("Abrir con su aplicación", Orden::AbrirFuera(p.clone()), hay)); }
+            v.push(op("Ver en el explorador", Orden::VerEnCarpeta(p.clone()), hay));
+            v
+        };
+        items.extend([Item::Sep, op(if dir { "Copiar carpeta" } else { "Copiar archivo" }, Orden::CopiarArchivo(vec![p.clone()]), hay && self.llevar.is_some()), op("Copiar ruta", Orden::CopiarTexto(p.to_string_lossy().into()), true)]);
+        self.menu = Some(Menu { x, y, items, panel: id });
+        self.repintar();
     }
     /// Lo que se pega en el chat: archivos y fotos se adjuntan; lo demás se escribe.
     pub fn pegar_charla(&mut self, id: u32) {
@@ -1116,6 +1135,16 @@ impl App {
 impl Charla { fn se_puede_mudar(&self) -> bool { self.g.cosas.is_empty() && self.fase == Fase::Libre && self.ocupada.is_none() && self.g.tarea.is_none() } }
 /// Con lo que empieza la nota de un cambio de carpeta.
 pub const AHORA_EN: &str = "Ahora en ";
+fn es_web(u: &str) -> bool { ["http://", "https://", "mailto:"].iter().any(|e| u.starts_with(e)) }
+/// Lo que hay en el equipo detrás de lo que escribió un agente, quizá con su línea: «src/app.rs:20».
+fn ruta_de(cwd: &Path, u: &str) -> Option<PathBuf> {
+    let r = u.strip_prefix("file://").unwrap_or(u);
+    // En Windows, una ruta de red abriría una conexión a ese equipo.
+    if es_web(u) || r.is_empty() || cfg!(windows) && crate::visor::de_red(r) { return None; }
+    let sin = r.split('#').next().unwrap_or(r);
+    let sin = sin.rsplit_once(':').filter(|(_, n)| n.bytes().all(|b| b.is_ascii_digit())).map_or(sin, |q| q.0);
+    [r.to_string(), sin.to_string(), sin.replace("%20", " ")].into_iter().filter(|r| !r.is_empty() && !r.contains(char::is_control)).map(|r| cwd.join(config::expandir(&r))).find(|p| p.is_file() || p.is_dir())
+}
 /// A dónde lleva `cd q` desde una carpeta.
 fn llegar(desde: &Path, q: &str) -> PathBuf {
     let q = q.trim().trim_matches(['"', '\'']);
@@ -1198,6 +1227,17 @@ fn guardar_foto(b: &[u8], ext: &str) -> std::io::Result<PathBuf> {
 mod pruebas {
     use super::*;
     fn yo(t: &str) -> Cosa { Cosa::Yo { texto: t.into(), adj: vec![], de: "claude".into() } }
+    #[test]
+    fn rutas_del_equipo() {
+        let d = std::env::temp_dir().join(format!("tlu-rutas-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        std::fs::write(d.join("sub/a b.pdf"), "").unwrap();
+        let f = Some(d.join("sub/a b.pdf"));
+        for u in ["sub/a b.pdf", "sub/a%20b.pdf", "sub/a b.pdf:20", "sub/a b.pdf#L3"] { assert_eq!(ruta_de(&d, u), f, "{u}"); }
+        assert_eq!(ruta_de(&d, "sub"), Some(d.join("sub")));
+        for u in ["", "#titulo", "https://e.com/sub", "sub/no", "sub\n"] { assert_eq!(ruta_de(&d, u), None, "{u}"); }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
     #[test]
     fn que_se_puede_forzar() {
         let mut c = Charla::con(Guardada::default());
