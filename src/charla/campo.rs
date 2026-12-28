@@ -41,15 +41,17 @@ impl Campo {
     }
     pub fn poner_cursor(&mut self, i: usize, sel: bool) { let mut i = i.min(self.t.len()); while !self.t.is_char_boundary(i) { i -= 1; } self.cur = i; if !sel { self.ancla = i; } self.seguido = false; }
     pub fn elegir_palabra(&mut self) { let c = self.cur; self.ancla = self.t[..c].rfind(char::is_whitespace).map_or(0, |i| i + self.t[i..].chars().next().unwrap().len_utf8()); self.cur = self.t[c..].find(char::is_whitespace).map_or(self.t.len(), |i| c + i); }
-    /// Reparte en renglones para ese ancho.
-    pub fn medir(&mut self, ancho: f32, px: f32, m: Medir) {
+    /// Reparte en renglones para ese ancho. `piezas`: lo que se ve como una sola cosa, de dónde a dónde y cuánto ocupa.
+    pub fn medir(&mut self, ancho: f32, px: f32, piezas: &[(usize, usize, f32)], m: Medir) {
         self.filas.clear();
         let mut f = vec![];
         let (mut x, mut esp) = (0.0, None);
         for (i, c) in self.t.char_indices() {
+            let pieza = piezas.iter().find(|q| q.0 <= i && i < q.1);
+            if pieza.is_some_and(|q| q.0 < i) { continue; }
             f.push((i, x));
             if c == '\n' { self.filas.push(std::mem::take(&mut f)); (x, esp) = (0.0, None); continue; }
-            let a = if c == '\t' { 4.0 * m(UI, px, ' ') } else { m(UI, px, c) };
+            let a = if let Some(q) = pieza { q.2 } else if c == '\t' { 4.0 * m(UI, px, ' ') } else { m(UI, px, c) };
             if x + a > ancho && f.len() > 1 && c != ' ' {
                 let k = esp.unwrap_or(f.len() - 1);
                 let mut r = f.split_off(k);
@@ -137,7 +139,7 @@ mod pruebas {
         assert_eq!(c.t, "ña dos\n");
         c.tecla(&Key::Character("z".into()), None, true, false, false);
         assert_eq!(c.t, "ña dos\ntres");
-        c.medir(40.0, 1.0, &mut |_, _, _| 10.0);
+        c.medir(40.0, 1.0, &[], &mut |_, _, _| 10.0);
         // Se parte después del espacio y ninguna letra se pierde.
         assert_eq!(c.filas.iter().map(|f| f[0].0).collect::<Vec<_>>(), [0, 4, 8]);
         n(&mut c, NamedKey::ArrowUp, false, false);
@@ -147,7 +149,7 @@ mod pruebas {
         n(&mut c, NamedKey::Delete, false, false);
         assert_eq!((c.t.as_str(), c.cur), ("\ntres", 0));
         c.tecla(&Key::Character("z".into()), None, true, false, false);
-        c.medir(1.0, 1.0, &mut |_, _, _| 10.0);
+        c.medir(1.0, 1.0, &[], &mut |_, _, _| 10.0);
         assert_eq!(c.en(99, 0.0), c.filas.last().unwrap()[0].0);
     }
 }

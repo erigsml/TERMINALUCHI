@@ -261,14 +261,14 @@ pub fn plano(t: &str, ancho: f32, e: Estilo, alto: i32, s: f32, m: Medir) -> Hoj
     con_azul(t, &[], ancho, e, alto, s, m)
 }
 /// Lo mismo, con esos trozos en azul: desde y hasta dónde.
-pub fn con_azul(t: &str, azul: &[(usize, usize)], ancho: f32, e: Estilo, alto: i32, s: f32, m: Medir) -> Hoja {
+pub fn con_azul(t: &str, azul: &[(usize, usize, String)], ancho: f32, e: Estilo, alto: i32, s: f32, m: Medir) -> Hoja {
     let (mut h, mut ini) = (Hoja::default(), 0);
     for l in t.split_inclusive('\n') {
         let (mut i, fin) = (ini, ini + l.lines().next().unwrap_or_default().len());
         let mut v: Vec<Tramo> = vec![];
-        for &(a, b) in azul.iter().filter(|q| q.0 >= ini && q.1 <= fin) {
+        for &(a, b, ref ve) in azul.iter().filter(|q| q.0 >= ini && q.1 <= fin) {
             v.push((t[i..a].replace('\t', "    "), e));
-            v.push((t[a..b].into(), Estilo { tono: Tono::Azul, ..e }));
+            v.push((ve.clone(), Estilo { tono: Tono::Azul, ..e }));
             i = b;
         }
         v.push((t[i..fin].replace('\t', "    "), e));
@@ -297,7 +297,7 @@ mod pruebas {
     #[test]
     fn direcciones_en_azul() {
         let t = "ve\r\nmira /f/a.png ya";
-        let h = con_azul(t, &[(9, 17)], 999.0, Estilo::normal(), 20, 1.0, &mut |_, _, _| 10.0);
+        let h = con_azul(t, &[(9, 17, t[9..17].into())], 999.0, Estilo::normal(), 20, 1.0, &mut |_, _, _| 10.0);
         assert_eq!(h.lineas[1].trozos.iter().map(|q| (q.t.as_str(), q.e.tono == Tono::Azul)).collect::<Vec<_>>(), [("mira ", false), ("/f/a.png", true), (" ya", false)]);
         assert_eq!(todo(&h), "ve\nmira /f/a.png ya");
     }

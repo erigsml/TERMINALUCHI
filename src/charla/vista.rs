@@ -208,7 +208,7 @@ impl Vista {
                     if let Some(h) = b.fotos.iter().map(|q| q.0.1 + q.0.3).max() { alto = h + p(6.0); }
                     if !texto.is_empty() {
                         let max = ancho as f32 * 0.82 - p(28.0) as f32;
-                        let azul: Vec<_> = super::fotos::tramos(texto, adj).iter().map(|q| (q.0, q.1)).collect();
+                        let azul = super::fotos::vistos(texto, adj);
                         let mut h = super::texto::con_azul(texto, &azul, max, Estilo::normal(), p(21.0), s, &mut metro(f));
                         let w = h.lineas.iter().filter_map(|l| l.trozos.last()).map(|t| t.x + t.w).fold(0.0, f32::max).ceil() as i32 + 1;
                         b.x = ancho - w - p(14.0);
@@ -450,7 +450,8 @@ impl App {
 
         // ── Campo de escribir ──
         let (pad, hl) = (g.p(14.0), g.p(20.0));
-        c.campo.medir((col - 2 * pad) as f32, LETRA * s, &mut metro(&mut g.fuentes));
+        let piezas: Vec<_> = super::fotos::vistos(&c.campo.t, &c.adj).into_iter().map(|(a, b, q)| (a, b, g.ancho(&q, LETRA))).collect();
+        c.campo.medir((col - 2 * pad) as f32, LETRA * s, &piezas, &mut metro(&mut g.fuentes));
         let max = (r.3 / 3 / hl).clamp(1, 9) as usize;
         let n = c.campo.filas.len();
         let (hf, ha, hb) = (n.min(max) as i32 * hl, if c.adj.is_empty() { 0 } else { g.p(66.0) }, g.p(40.0));
@@ -490,7 +491,7 @@ impl App {
             g.txt(l, &de, z.0 as f32 + 3.0 * s, z.1 as f32 + 14.5 * s, LETRA, t.apagado);
         }
         let (sa, sb) = c.campo.rango();
-        let azul = super::fotos::tramos(&c.campo.t, &c.adj);
+        let azul = super::fotos::vistos(&c.campo.t, &c.adj);
         for (k, f) in c.campo.filas.iter().enumerate().skip(ve).take(max) {
             let fy = z.1 + (k - ve) as i32 * hl;
             let (ini, fin) = (f[0].0, c.campo.filas.get(k + 1).map_or(c.campo.t.len(), |f| f[0].0));
@@ -499,15 +500,15 @@ impl App {
                 let (a, b) = (xs(sa.max(ini)), if sb >= fin && k + 1 < n { f[f.len() - 1].1 + 5.0 * s } else { xs(sb) });
                 l.rect_a(z.0 + a as i32, fy, (b - a) as i32, hl, t.acento, 80);
             }
-            // Las direcciones de las fotos, en azul; una larga puede seguir en el renglón siguiente.
+            // Las fotos, con su nombre corto y en azul.
             let mut i = ini;
-            let mut pinta = |i: usize, j: usize, color: u32| {
-                let txt = c.campo.t[i..j].trim_end_matches('\n').replace('\t', "    ");
+            let mut pinta = |i: usize, txt: &str, color: u32| {
+                let txt = txt.trim_end_matches('\n').replace('\t', "    ");
                 let x = f.iter().find(|q| q.0 >= i).map_or(0.0, |q| q.1);
                 g.txt(l, &txt, z.0 as f32 + x, fy as f32 + 14.5 * s, LETRA, color);
             };
-            for (a, b) in azul.iter().map(|q| (q.0.max(ini), q.1.min(fin))).filter(|q| q.0 < q.1) { pinta(i, a, t.texto); pinta(a, b, t.base[4]); i = b; }
-            pinta(i, fin, t.texto);
+            for (a, b, ve) in azul.iter().filter(|q| q.0 >= ini && q.1 <= fin) { pinta(i, &c.campo.t[i..*a], t.texto); pinta(*a, ve, t.base[4]); i = *b; }
+            pinta(i, &c.campo.t[i..fin], t.texto);
         }
         l.clip = v;
         if activo { g.fijar_caret(l, id, z.0 + xc as i32, z.1 + (fc - ve) as i32 * hl + (hl - g.celda.1) / 2); }

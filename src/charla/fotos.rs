@@ -5,6 +5,8 @@ use winit::keyboard::{Key, NamedKey};
 
 /// Cuántos archivos caben en un mensaje.
 const TOPE: usize = 20;
+/// Letras del nombre de una foto que se enseñan.
+const LARGO: usize = 24;
 
 /// Dónde está escrita cada foto: desde, hasta y cuál es.
 pub fn tramos(t: &str, adj: &[PathBuf]) -> Vec<(usize, usize, usize)> {
@@ -18,6 +20,16 @@ pub fn tramos(t: &str, adj: &[PathBuf]) -> Vec<(usize, usize, usize)> {
     v.retain(|q| { let vale = q.0 >= fin; if vale { fin = q.1; } vale });
     v
 }
+/// Cómo se ve la dirección de una foto: su nombre. Las pegadas se llaman con un código larguísimo, y basta el comienzo.
+pub fn corto(p: &Path) -> String {
+    let nombre = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
+    let (raiz, ext) = nombre.rsplit_once('.').map_or((&*nombre, String::new()), |(r, e)| (r, format!(".{e}")));
+    if raiz.len() >= 16 && raiz.chars().all(|c| c.is_ascii_hexdigit()) { return format!("{}{ext}", &raiz[..6]); }
+    if raiz.chars().count() <= LARGO { return nombre.into_owned(); }
+    format!("{}…{ext}", raiz.chars().take(LARGO - 1).collect::<String>())
+}
+/// Los tramos con lo que se enseña en su lugar.
+pub fn vistos(t: &str, adj: &[PathBuf]) -> Vec<(usize, usize, String)> { tramos(t, adj).into_iter().map(|(a, b, k)| (a, b, corto(&adj[k]))).collect() }
 /// Lo escrito sin las direcciones: de ahí sale el título de la conversación.
 pub fn sin_fotos(t: &str, adj: &[PathBuf]) -> String {
     let (mut s, mut i) = (String::new(), 0);
@@ -30,6 +42,7 @@ impl Charla {
     /// Un cambio en lo escrito. La foto cuya dirección se borra deja de ir en el mensaje, y vuelve si se deshace.
     pub fn con_campo<R>(&mut self, f: impl FnOnce(&mut Campo) -> R) -> R {
         let antes = self.escritas();
+        let cur = self.campo.cur;
         let r = f(&mut self.campo);
         let ahora = self.escritas();
         let fuera: Vec<PathBuf> = antes.into_iter().filter(|p| !ahora.contains(p)).collect();
@@ -40,7 +53,17 @@ impl Charla {
         let adj = &self.adj;
         self.sueltas.retain(|p| !adj.contains(p));
         self.ordenar();
+        self.fuera_de_fotos(cur);
         r
+    }
+    /// En pantalla cada dirección es una sola pieza: el cursor pasa de un lado al otro, nunca queda dentro.
+    pub fn fuera_de_fotos(&mut self, antes: usize) {
+        let v = tramos(&self.campo.t, &self.adj);
+        let en = |i: usize| v.iter().find(|q| q.0 < i && i < q.1);
+        let solo = self.campo.cur == self.campo.ancla;
+        if let Some(q) = en(self.campo.cur) { self.campo.cur = if self.campo.cur < antes { q.0 } else { q.1 }; }
+        if solo { self.campo.ancla = self.campo.cur; }
+        else if let Some(q) = en(self.campo.ancla) { self.campo.ancla = if self.campo.ancla < self.campo.cur { q.0 } else { q.1 }; }
     }
     fn escritas(&self) -> Vec<PathBuf> { tramos(&self.campo.t, &self.adj).into_iter().map(|q| self.adj[q.2].clone()).collect() }
     /// Las fotos van en el orden en que se leen; lo que no está escrito, detrás.
@@ -137,6 +160,29 @@ mod pruebas {
         // Ctrl + Retroceso, con el espacio de detrás.
         c.tecla_campo(&Key::Named(NamedKey::Backspace), None, true, false, false);
         assert!(c.campo.t == "a " && c.adj.is_empty());
+    }
+    #[test]
+    fn se_ven_cortas_y_de_una_pieza() {
+        assert_eq!(corto(Path::new("/x/35ef56b90e539a64ea3132c6eea83edd.png")), "35ef56.png");
+        assert_eq!(corto(Path::new("/x/mi foto.jpg")), "mi foto.jpg");
+        assert_eq!(corto(Path::new("/x/Captura de pantalla 2026-12-28 140312.png")), "Captura de pantalla 202….png");
+        let mut c = nueva();
+        c.campo.insertar("a ");
+        c.adjuntar(vec![p("/f/mi foto.png")]);
+        let v: Vec<_> = vistos(&c.campo.t, &c.adj).into_iter().map(|(a, b, q)| (a, b, q.chars().count() as f32 * 10.0)).collect();
+        assert_eq!(v, [(2, 16, 110.0)]);
+        c.campo.medir(500.0, 1.0, &v, &mut |_, _, _| 10.0);
+        // Dentro no hay sitio para el cursor, ni con las flechas ni con el ratón.
+        assert_eq!(c.campo.filas, [vec![(0, 0.0), (1, 10.0), (2, 20.0), (16, 130.0), (17, 140.0)]]);
+        pulsa(&mut c, NamedKey::ArrowLeft);
+        assert_eq!(c.campo.cur, 16);
+        pulsa(&mut c, NamedKey::ArrowLeft);
+        assert_eq!((c.campo.cur, c.campo.ancla), (2, 2));
+        c.tecla_campo(&Key::Named(NamedKey::ArrowRight), None, false, true, false);
+        assert_eq!(c.campo.seleccion(), Some("/f/mi foto.png"));
+        // Si no cabe, baja entera.
+        c.campo.medir(120.0, 1.0, &v, &mut |_, _, _| 10.0);
+        assert_eq!(c.campo.filas[1][0], (2, 0.0));
     }
     #[test]
     fn lo_que_no_esta_escrito_se_queda() {
