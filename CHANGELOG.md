@@ -2,6 +2,16 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.6] - 2026-12-28
+
+### Novedades
+
+- Los colores de Claude Code se eligen en Ajustes → Claude Code → Colores: Dracula, VS Code, One Dark, Monokai, Tokyo Night o Suave. De fábrica viene Dracula, con más contraste que los de antes.
+
+### Arreglos
+
+- Una frase entera en negrita ya no sale con el color de un título.
+
 ## [0.8.5] - 2026-12-28
 
 ### Novedades
