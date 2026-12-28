@@ -21,7 +21,8 @@ pub const MOTORES: [(&str, &[&str]); 4] = [("claude", &[]), ("grok", &["agent", 
 fn reglas_opencode(cwd: &Path) -> String {
     let raiz = cwd.ancestors().position(|d| d.join(".git").exists()).unwrap_or(0);
     let guias: Vec<PathBuf> = cwd.ancestors().take(raiz + 1).filter_map(|d| ["AGENTS.md", "CLAUDE.md"].iter().map(|n| d.join(n)).find(|p| p.is_file())).collect();
-    let p = json!({"*": "ask", "read": {"*": "allow", "*.env": "ask", "*.env.*": "ask", "*.env.example": "allow"}, "glob": "allow", "grep": "allow", "list": "allow", "skill": "allow", "question": "deny", format!("{}_memoria_*", orquesta::NOMBRE): "allow"});
+    // «grep» se pregunta: enseñaría lo que dice un .env, y opencode compara sus reglas con lo buscado, no con los archivos.
+    let p = json!({"*": "ask", "read": {"*": "allow", "*.env": "ask", "*.env.*": "ask", "*.env.example": "allow"}, "glob": "allow", "list": "allow", "skill": "allow", "question": "deny", format!("{}_memoria_*", orquesta::NOMBRE): "allow"});
     json!({"default_agent": "build", "instructions": guias, "permission": p, "agent": {"build": {"permission": p}}}).to_string()
 }
 pub fn agente(clave: &str) -> u8 { AGENTES.iter().position(|a| a.bins[0] == clave).unwrap_or(0) as u8 }
@@ -471,8 +472,8 @@ mod pruebas {
         for f in ["AGENTS.md", "repo/AGENTS.md", "repo/CLAUDE.md", "repo/web/CLAUDE.md"] { std::fs::write(d.join(f), "x").unwrap(); }
         let v: Value = serde_json::from_str(&reglas_opencode(&d.join("repo/web"))).unwrap();
         let _ = std::fs::remove_dir_all(&d);
-        assert_eq!(v["instructions"], json!([d.join("repo/web/CLAUDE.md"), d.join("repo/AGENTS.md")]));
-        assert!(v["permission"]["*"] == "ask" && v["agent"]["build"]["permission"]["*"] == "ask");
+        assert_eq!(v["instructions"], json!([d.join("repo/web").join("CLAUDE.md"), d.join("repo").join("AGENTS.md")]));
+        assert!(v["permission"]["*"] == "ask" && v["agent"]["build"]["permission"]["*"] == "ask" && v["permission"]["grep"].is_null());
     }
     #[test]
     fn modelos_como_ajuste() {
