@@ -2,7 +2,11 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
-## [0.8.1] - 2026-12-28
+## [0.8.2] - 2026-12-28
+
+### Novedades
+
+- En Windows, las páginas HTML que enseña un agente ya se ven dentro del chat, como en Linux. Hace falta Chrome, Edge o Brave. Se dibujan sin internet y sin poder leer archivos de otros equipos.
 
 ### Arreglos
 
