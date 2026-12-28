@@ -485,7 +485,7 @@ impl App {
         let fin = x0 + col - g.p(8.0) - q;
         // Quién contesta: su icono y el modelo, todo en un botón.
         let (ic, cc, nom) = ag(&c.g.motor);
-        let modelo = c.modelo().and_then(|m| suelta.get(&c.g.motor)?.iter().find(|q| q.0 == m).map(|q| if q.1.starts_with("Default") { nom.to_string() } else { q.1.clone() })).unwrap_or_else(|| nom.into());
+        let modelo = c.modelo().and_then(|m| suelta.get(&c.g.motor)?.iter().find(|q| q.0 == m).map(|q| if q.1.starts_with("Default") { nom.to_string() } else { super::modelos::bonito(&q.1) })).unwrap_or_else(|| nom.into());
         let w = (g.ancho(&modelo, 12.0) as i32 + g.p(51.0)).min(fin - bx - g.p(8.0));
         if w >= g.p(44.0) {
             let en = g.zona((bx, by, w, q), Accion::Charla(id, Boton::Modelo));

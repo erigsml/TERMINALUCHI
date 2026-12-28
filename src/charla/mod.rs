@@ -43,7 +43,7 @@ impl Modo {
     /// El de Ajustes, con el que empiezan los chats.
     fn normal() -> Modo { Modo::TODOS[MODO.load(Relaxed) as usize] }
     pub fn nombre(self) -> &'static str { match self { Modo::Pregunta => "Pregunta todo", Modo::Cambios => "Acepta cambios", Modo::Auto => "Automático", Modo::Todo => "Acceso total" } }
-    pub fn detalle(self) -> &'static str { match self { Modo::Pregunta => "Pide permiso para comandos y cambios de archivos", Modo::Cambios => "Cambia archivos de su carpeta; lo demás lo pregunta", Modo::Auto => "Claude decide lo rutinario; Grok y Antigravity preguntan los comandos", Modo::Todo => "Comandos y cambios sin preguntar nada" } }
+    pub fn detalle(self) -> &'static str { match self { Modo::Pregunta => "Pide permiso para comandos y cambios de archivos", Modo::Cambios => "Cambia archivos de su carpeta; lo demás lo pregunta", Modo::Auto => "Claude decide lo rutinario; los demás preguntan los comandos", Modo::Todo => "Comandos y cambios sin preguntar nada" } }
     pub fn icono(self) -> crate::iconos::Icono { use crate::iconos::Icono::*; match self { Modo::Pregunta => Candado, Modo::Cambios => Lapiz, Modo::Auto => EscudoSi, Modo::Todo => EscudoNo } }
 }
 /// De la salida de cada herramienta se guarda el comienzo.
@@ -285,7 +285,7 @@ impl Charla {
         let mut s = if t.barra { String::new() } else { contexto(&self.g.cosas[visto..i]) };
         // Claude las recibe al arrancar; a los demás se les cuenta.
         if visto == 0 && !t.barra && t.motor != "claude" && self.g.tarea.is_none() && !self.hermanas.is_empty() { s.insert_str(0, &format!("[Este proyecto tiene más carpetas: {}]\n\n", self.hermanas.iter().map(|d| d.to_string_lossy()).collect::<Vec<_>>().join(", "))); }
-        // La memoria, si no la conoce o cambió. Va en el mensaje: así llega a los tres, y también a las delegadas.
+        // La memoria, si no la conoce o cambió. Va en el mensaje: así llega a todos, y también a las delegadas.
         let sabe = self.g.memos.get(&t.motor).filter(|_| visto > 0).map_or("", |m| &m.memoria);
         let (mut huella, mut mal) = (None, None);
         if !t.barra { match crate::memoria::agentes::indice(&self.g.casa(), &t.motor, self.g.madre.is_some()) { Ok(Some((i, h))) => { if h != sabe { s.insert_str(0, &i); } huella = Some(h); } Ok(None) => {} Err(e) => mal = Some(e) } }
@@ -617,8 +617,8 @@ impl Charla {
 
 /// Los que se pueden usar ahora mismo.
 /// Lo mismo, sin mirar el disco: con lo que la app ya sabe que está instalado.
-fn disponibles_vistos(v: &[u8]) -> Vec<&'static str> { motor::CLAVES.into_iter().filter(|c| v.contains(&motor::agente(c))).collect() }
-pub fn disponibles() -> Vec<&'static str> { motor::CLAVES.into_iter().filter(|c| agentes::ruta(c).is_some()).collect() }
+fn disponibles_vistos(v: &[u8]) -> Vec<&'static str> { motor::MOTORES.into_iter().map(|m| m.0).filter(|c| v.contains(&motor::agente(c))).collect() }
+pub fn disponibles() -> Vec<&'static str> { motor::MOTORES.into_iter().map(|m| m.0).filter(|c| agentes::ruta(c).is_some()).collect() }
 
 fn con_adjuntos(t: &str, adj: &[PathBuf]) -> String {
     if adj.is_empty() { return t.into(); }

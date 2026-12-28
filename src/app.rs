@@ -2484,6 +2484,7 @@ impl ApplicationHandler<Aviso> for App {
             Aviso::Orquesta(id, n, a, tx) => { let _ = tx.send(self.orquestar(id, &n, &a)); }
             Aviso::Listado(id, v) => { if let Some(c) = self.charla(id) { c.listado(v); } self.repintar(); }
             Aviso::Consumo(k, r) => self.llega_consumo(k, r),
+            Aviso::Modelos(k, v) => self.llegan_modelos(k, v),
             Aviso::Adjuntos(id, r, t) => self.adjuntos(id, r, t),
             Aviso::FotoCharla(id, p, im) => { if let Some(c) = self.charla(id) { c.v.poner_foto(p.clone(), im); } self.repasar_lupa(&p); self.repintar(); }
             Aviso::FotoLupa(p, im) => self.poner_lupa(&p, im),

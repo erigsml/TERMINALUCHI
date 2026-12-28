@@ -1,5 +1,5 @@
 //! Un agente manejado desde el chat, con la suscripción que ya tiene iniciada en el equipo.
-//! Claude Code habla su propio formato por la entrada y la salida; Grok y Antigravity, el protocolo ACP.
+//! Claude Code habla su propio formato por la entrada y la salida; los demás, el protocolo ACP.
 use super::consumo::{Cuenta, de_evento};
 use super::orquesta::{self, Llave};
 use crate::agentes::{self, AGENTES};
@@ -12,8 +12,18 @@ use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
-/// Los que se pueden usar en el chat, por su ejecutable.
-pub const CLAVES: [&str; 3] = ["claude", "grok", "agy"];
+/// Los que se pueden usar en el chat, por su ejecutable, y cómo se abre su ACP. Para sumar otro que lo hable basta una
+/// línea: sus modelos, permisos y comandos los dice él. Antes hay que comprobar que pregunte antes de ejecutar algo.
+pub const MOTORES: [(&str, &[&str]); 4] = [("claude", &[]), ("grok", &["agent", "stdio"]), ("agy", &["acp"]), ("opencode", &["acp"])];
+/// opencode lo permite todo si nadie le dice otra cosa. Aquí pregunta, y lo que se contesta lo decide el modo del chat.
+/// La configuración del proyecto no se carga: sus servidores MCP y sus plugins se ejecutarían al abrirlo, sin preguntar.
+/// Sus instrucciones, que son solo texto, sí se le pasan.
+fn reglas_opencode(cwd: &Path) -> String {
+    let raiz = cwd.ancestors().position(|d| d.join(".git").exists()).unwrap_or(0);
+    let guias: Vec<PathBuf> = cwd.ancestors().take(raiz + 1).filter_map(|d| ["AGENTS.md", "CLAUDE.md"].iter().map(|n| d.join(n)).find(|p| p.is_file())).collect();
+    let p = json!({"*": "ask", "read": {"*": "allow", "*.env": "ask", "*.env.*": "ask", "*.env.example": "allow"}, "glob": "allow", "grep": "allow", "list": "allow", "skill": "allow", "question": "deny", format!("{}_memoria_*", orquesta::NOMBRE): "allow"});
+    json!({"default_agent": "build", "instructions": guias, "permission": p, "agent": {"build": {"permission": p}}}).to_string()
+}
 pub fn agente(clave: &str) -> u8 { AGENTES.iter().position(|a| a.bins[0] == clave).unwrap_or(0) as u8 }
 
 #[derive(Debug)]
@@ -60,7 +70,7 @@ fn manda(e: &Entrada, v: &Value) -> bool {
     e.lock().unwrap().as_ref().is_some_and(|s| s.send(b).is_ok())
 }
 
-pub struct Motor { pub clave: String, /** Para distinguir sus eventos de los de uno anterior. */ pub turno: u64, proc: Option<Child>, entrada: Entrada, sesion: Arc<Mutex<String>>, claude: bool, paradas: Arc<AtomicU64>, /** Ya terminó su programa. */ pub fuera: Arc<AtomicBool>, _llave: Option<Llave> }
+pub struct Motor { pub clave: String, /** Para distinguir sus eventos de los de uno anterior. */ pub turno: u64, proc: Option<Child>, entrada: Entrada, sesion: Arc<Mutex<String>>, claude: bool, /** Su modelo se cambia como un ajuste más. */ ajuste: Arc<AtomicBool>, paradas: Arc<AtomicU64>, /** Ya terminó su programa. */ pub fuera: Arc<AtomicBool>, _llave: Option<Llave> }
 static TURNO: AtomicU64 = AtomicU64::new(1);
 // Los números de lo que pregunta la app; los primeros son del arranque.
 const INICIA: u64 = 1;
@@ -86,10 +96,11 @@ impl Motor {
             for d in mas { c.arg("--add-dir").arg(d); }
             // Si Terminaluchi se abrió desde un Claude Code, este no es parte de aquel.
             for v in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] { c.env_remove(v); }
-        } else if clave == "grok" { c.args(["agent", "stdio"]); } else {
-            c.arg("acp");
+        } else {
+            c.args(MOTORES.iter().find(|m| m.0 == clave).map_or(&[][..], |m| m.1));
             // No está probado que Antigravity acepte servidores por ACP: usa la orden `memoria`, que necesita la llave.
-            if let Some(k) = &llave { let (n, v) = k.variable(); c.env(n, v); }
+            if let Some(k) = llave.as_ref().filter(|_| clave == "agy") { let (n, v) = k.variable(); c.env(n, v); }
+            if clave == "opencode" { c.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1").env("OPENCODE_CONFIG_CONTENT", reglas_opencode(cwd)); }
         }
         // Con su propio grupo, al cerrarlo se cierra también lo que haya abierto.
         #[cfg(unix)]
@@ -100,11 +111,12 @@ impl Motor {
         let ses = Arc::new(Mutex::new(sesion.unwrap_or_default().to_string()));
         let (sal, err) = (p.stdout.take().unwrap(), p.stderr.take().unwrap());
         let queja = Arc::new(Mutex::new(String::new()));
+        let ajuste = Arc::new(AtomicBool::new(false));
         let q = queja.clone();
         let oye = std::thread::Builder::new().name("queja".into()).spawn(move || {
             for l in BufReader::new(err).split(b'\n').map_while(Result::ok) { let l = String::from_utf8_lossy(&l).trim().to_string(); if !l.is_empty() { *q.lock().unwrap() = l.chars().take(400).collect(); } }
         });
-        let mut o = Oyente { claude, cwd: cwd.to_string_lossy().into(), retoma: sesion.map(String::from), modelo: modelo.map(String::from), entrada: entrada.clone(), mcp: llave.as_ref().filter(|_| clave != "agy").map_or(json!([]), Llave::acp), sesion: ses.clone(), dichos: HashSet::new(), mensaje: String::new(), caben: vec![] };
+        let mut o = Oyente { claude, cwd: cwd.to_string_lossy().into(), retoma: sesion.map(String::from), modelo: modelo.map(String::from), entrada: entrada.clone(), mcp: llave.as_ref().filter(|_| clave != "agy").map_or(json!([]), Llave::acp), sesion: ses.clone(), dichos: HashSet::new(), mensaje: String::new(), caben: vec![], ajuste: ajuste.clone() };
         if claude { manda(&entrada, &json!({"type": "control_request", "request_id": "inicio", "request": {"subtype": "initialize"}})); }
         else { manda(&entrada, &json!({"jsonrpc": "2.0", "id": INICIA, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false}, "clientInfo": {"name": "terminaluchi", "version": env!("CARGO_PKG_VERSION")}}})); }
         std::thread::Builder::new().name("motor".into()).spawn(move || {
@@ -117,7 +129,7 @@ impl Motor {
             if let Ok(h) = oye { let _ = h.join(); }
             let _ = px.send_event(Aviso::Charla(panel, turno, Box::new(Evento::Cerro(queja.lock().unwrap().clone()))));
         }).map_err(|e| e.to_string())?;
-        Ok(Motor { clave: clave.into(), turno, proc: Some(p), entrada, sesion: ses, claude, paradas: Default::default(), fuera: Default::default(), _llave: llave })
+        Ok(Motor { clave: clave.into(), turno, proc: Some(p), entrada, sesion: ses, claude, ajuste, paradas: Default::default(), fuera: Default::default(), _llave: llave })
     }
     pub fn pid(&self) -> Option<i32> { self.proc.as_ref().map(|p| p.id() as i32) }
     /// Las fotos se preparan en otro hilo; si mientras tanto se detiene, ya no se manda.
@@ -139,7 +151,7 @@ impl Motor {
     }
     pub fn poner_modelo(&self, m: &str) {
         if self.claude { manda(&self.entrada, &json!({"type": "control_request", "request_id": format!("modelo-{}", PEDIDO.fetch_add(1, Relaxed)), "request": {"subtype": "set_model", "model": m}})); }
-        else { manda(&self.entrada, &poner_modelo(&self.sesion.lock().unwrap(), m)); }
+        else { manda(&self.entrada, &poner_modelo(&self.sesion.lock().unwrap(), m, self.ajuste.load(Relaxed))); }
     }
     /// Que Claude decida solo lo rutinario. Los otros no tienen algo así: lo que pregunten lo contesta la app.
     pub fn poner_auto(&self, si: bool) { if self.claude { manda(&self.entrada, &json!({"type": "control_request", "request_id": format!("modo-{}", PEDIDO.fetch_add(1, Relaxed)), "request": {"subtype": "set_permission_mode", "mode": if si { "auto" } else { "default" }}})); } }
@@ -159,7 +171,11 @@ impl Motor {
         else { manda(&self.entrada, &json!({"jsonrpc": "2.0", "id": clave, "result": r})); }
     }
 }
-fn poner_modelo(sesion: &str, m: &str) -> Value { json!({"jsonrpc": "2.0", "id": MODELO, "method": "session/set_model", "params": {"sessionId": sesion, "modelId": m}}) }
+/// ACP tiene dos formas: la de antes, con su propia orden, y la de ahora, donde el modelo es uno de los ajustes de la sesión.
+fn poner_modelo(sesion: &str, m: &str, ajuste: bool) -> Value {
+    if ajuste { return json!({"jsonrpc": "2.0", "id": MODELO, "method": "session/set_config_option", "params": {"sessionId": sesion, "configId": "model", "value": m}}); }
+    json!({"jsonrpc": "2.0", "id": MODELO, "method": "session/set_model", "params": {"sessionId": sesion, "modelId": m}})
+}
 /// Cierra un programa que no quiso irse. En Windows, `kill` dejaría vivo lo que él abrió.
 pub fn tirar(p: &mut Child) {
     #[cfg(windows)]
@@ -169,7 +185,7 @@ pub fn tirar(p: &mut Child) {
 }
 impl Drop for Motor {
     fn drop(&mut self) {
-        // Sin entrada, los tres se cierran solos; si no, se insiste.
+        // Sin entrada, todos se cierran solos; si no, se insiste.
         self.entrada.lock().unwrap().take();
         let Some(mut p) = self.proc.take() else { return };
         #[cfg(unix)]
@@ -200,7 +216,7 @@ fn preparar_foto(p: &Path) -> Option<(&'static str, String)> {
 }
 
 /// Traduce lo que dice cada uno a lo mismo para todos.
-struct Oyente { claude: bool, cwd: String, retoma: Option<String>, modelo: Option<String>, entrada: Entrada, /** Lo que la app le ofrece por MCP. */ mcp: Value, sesion: Arc<Mutex<String>>, /** Mensajes de Claude que ya llegaron por partes. */ dichos: HashSet<String>, mensaje: String, /** Lo que le cabe a cada modelo de Grok, y el que se usa. */ caben: Vec<(String, u64)> }
+struct Oyente { claude: bool, cwd: String, retoma: Option<String>, modelo: Option<String>, entrada: Entrada, /** Lo que la app le ofrece por MCP. */ mcp: Value, sesion: Arc<Mutex<String>>, /** Mensajes de Claude que ya llegaron por partes. */ dichos: HashSet<String>, mensaje: String, /** Lo que le cabe a cada modelo de Grok, y el que se usa. */ caben: Vec<(String, u64)>, ajuste: Arc<AtomicBool> }
 impl Oyente {
     fn de_claude(&mut self, d: &Value, v: &mut Vec<Evento>) {
         if let Some(s) = d["session_id"].as_str().filter(|s| !s.is_empty()) {
@@ -274,11 +290,13 @@ impl Oyente {
             Some(ABRE) if falla.is_none() => {
                 let r = &d["result"];
                 if let Some(s) = r["sessionId"].as_str() { *self.sesion.lock().unwrap() = s.into(); v.push(Evento::Sesion(s.into())); }
-                let modelos: Vec<(String, String)> = r["models"]["availableModels"].as_array().into_iter().flatten().filter_map(|m| Some((m["modelId"].as_str()?.into(), m["name"].as_str()?.into()))).collect();
+                let mut modelos: Vec<(String, String)> = r["models"]["availableModels"].as_array().into_iter().flatten().filter_map(|m| Some((m["modelId"].as_str()?.into(), m["name"].as_str()?.into()))).collect();
+                let q = r["configOptions"].as_array().into_iter().flatten().find(|q| q["id"] == "model").filter(|_| modelos.is_empty());
+                if let Some(q) = q { self.ajuste.store(true, Relaxed); modelos = q["options"].as_array().into_iter().flatten().filter_map(|m| Some((m["value"].as_str()?.into(), m["name"].as_str()?.into()))).collect(); }
                 self.caben = r["models"]["availableModels"].as_array().into_iter().flatten().filter_map(|m| Some((m["modelId"].as_str()?.into(), m["_meta"]["totalContextTokens"].as_u64()?))).collect();
                 if let Some(p) = r["_meta"]["antigravity"]["tier"]["name"].as_str() { v.push(Evento::Plan(p.into())); }
-                let mut modelo = r["models"]["currentModelId"].as_str().map(String::from);
-                if let Some(m) = self.modelo.take().filter(|m| modelo.as_ref() != Some(m) && modelos.iter().any(|x| x.0 == *m)) { manda(&self.entrada, &poner_modelo(&self.sesion.lock().unwrap(), &m)); modelo = Some(m); }
+                let mut modelo = r["models"]["currentModelId"].as_str().or_else(|| q?["currentValue"].as_str()).map(String::from);
+                if let Some(m) = self.modelo.take().filter(|m| modelo.as_ref() != Some(m) && modelos.iter().any(|x| x.0 == *m)) { manda(&self.entrada, &poner_modelo(&self.sesion.lock().unwrap(), &m, self.ajuste.load(Relaxed))); modelo = Some(m); }
                 v.push(Evento::Listo { nueva: self.retoma.is_none(), modelos, modelo });
             }
             Some(INICIA | ABRE) => v.push(Evento::Fin(falla)),
@@ -295,7 +313,11 @@ impl Oyente {
         match u["sessionUpdate"].as_str().unwrap_or_default() {
             "agent_message_chunk" => if let Some(t) = u["content"]["text"].as_str() { v.push(Evento::Texto(t.into())); },
             "tool_call" => { v.push(Evento::Paso { id: cadena(&u["toolCallId"]), nombre: nombre_acp(u), dato: dato_acp(u) }); self.termino(u, v); }
-            "tool_call_update" => self.termino(u, v),
+            "tool_call_update" => {
+                // Algunos anuncian el paso antes de saber qué van a hacer.
+                if matches!(u["status"].as_str(), Some("pending" | "in_progress")) && u["kind"].is_string() && !dato(&u["rawInput"]).is_empty() { v.push(Evento::Paso { id: cadena(&u["toolCallId"]), nombre: nombre_acp(u), dato: dato_acp(u) }); }
+                self.termino(u, v);
+            }
             "usage_update" => if let (Some(a), Some(b)) = (u["used"].as_u64().filter(|n| *n > 0), u["size"].as_u64()) { v.push(Evento::Contexto(a, b)); },
             "available_commands_update" => v.push(Evento::Comandos(comandos(&u["availableCommands"]))),
             _ => {}
@@ -313,7 +335,7 @@ fn cadena(v: &Value) -> String { v.as_str().unwrap_or_default().into() }
 fn corto(n: &str) -> String { n.rsplit("__").next().unwrap_or(n).into() }
 fn texto(c: &Value) -> String { match c { Value::String(s) => s.clone(), Value::Array(v) => v.iter().filter_map(|x| x["text"].as_str()).collect::<Vec<_>>().join("\n"), _ => String::new() } }
 fn partes(c: &Value) -> String { c.as_array().into_iter().flatten().filter_map(|x| x["content"]["text"].as_str()).collect::<Vec<_>>().join("\n") }
-const DATOS: [&str; 16] = ["command", "CommandLine", "file_path", "path", "target_file", "AbsolutePath", "TargetFile", "pattern", "Query", "query", "url", "Url", "description", "prompt", "titulo", "consulta"];
+const DATOS: [&str; 18] = ["command", "CommandLine", "file_path", "filePath", "path", "target_file", "AbsolutePath", "TargetFile", "pattern", "Query", "query", "url", "Url", "description", "prompt", "titulo", "consulta", "code"];
 fn dato(i: &Value) -> String { DATOS.iter().find_map(|k| i[*k].as_str()).unwrap_or_default().lines().next().unwrap_or_default().chars().take(400).collect() }
 fn nombre_acp(u: &Value) -> String {
     match u["kind"].as_str().or(u["_meta"]["x.ai/tool"]["kind"].as_str()) {
@@ -336,6 +358,9 @@ fn detalle(i: &Value) -> String {
     // Si trae algo más que lo que se sabe mostrar, se enseña tal cual.
     let solo = |v: &[&str]| i.as_object().is_some_and(|o| o.keys().all(|k| v.contains(&k.as_str())));
     if let Some(c) = k("command").filter(|_| solo(&["command", "description", "timeout", "variant", "is_background"])) { return c.into(); }
+    // opencode dice además en qué carpeta.
+    if let (Some(c), Some(d)) = (k("command").filter(|_| solo(&["command", "description", "cwd"])), k("cwd")) { return format!("{c}\n\nen {d}"); }
+    if let Some(c) = k("code").filter(|_| solo(&["code"])) { return c.into(); }
     if let Some(c) = k("CommandLine").filter(|_| solo(&["CommandLine", "WaitMsBeforeAsync", "toolSummary", "toolAction"])) { return c.into(); }
     if let (Some(p), Some(a), Some(b)) = (k("file_path"), k("old_string"), k("new_string")) { if solo(&["file_path", "old_string", "new_string", "replace_all"]) { cambio(&mut s, p, a, b); if i["replace_all"] == true { s.push_str("\n(en todos los sitios donde aparece)"); } return s; } }
     if let (Some(p), Some(b)) = (k("file_path"), k("content")) { if solo(&["file_path", "content"]) { cambio(&mut s, p, "", b); return s; } }
@@ -374,7 +399,7 @@ fn permiso_acp(clave: &Value, p: &Value) -> Permiso {
     let mut det = String::new();
     for c in u["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "diff") { if !det.is_empty() { det.push('\n'); } cambio(&mut det, c["path"].as_str().unwrap_or_default(), c["oldText"].as_str().unwrap_or_default(), c["newText"].as_str().unwrap_or_default()); }
     // Con un cambio a la vista, lo demás que traiga la petición también se enseña.
-    const SABIDAS: [&str; 22] = ["file_path", "path", "target_file", "TargetFile", "AbsolutePath", "old_string", "new_string", "content", "contents", "CodeContent", "TargetContent", "ReplacementContent", "ReplacementChunks", "replace_all", "Overwrite", "variant", "description", "Description", "instructions", "Instruction", "toolSummary", "toolAction"];
+    const SABIDAS: [&str; 26] = ["file_path", "filePath", "oldString", "newString", "replaceAll", "path", "target_file", "TargetFile", "AbsolutePath", "old_string", "new_string", "content", "contents", "CodeContent", "TargetContent", "ReplacementContent", "ReplacementChunks", "replace_all", "Overwrite", "variant", "description", "Description", "instructions", "Instruction", "toolSummary", "toolAction"];
     let extra: serde_json::Map<String, Value> = u["rawInput"].as_object().into_iter().flatten().filter(|(k, _)| !SABIDAS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
     let raro = extra.contains_key("command") || extra.contains_key("CommandLine");
     if !det.is_empty() && !extra.is_empty() { det = format!("{}\n\n{det}", serde_json::to_string_pretty(&extra).unwrap_or_default()); }
@@ -395,7 +420,7 @@ fn permiso_acp(clave: &Value, p: &Value) -> Permiso {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    fn oyente(claude: bool) -> Oyente { Oyente { claude, cwd: "/x".into(), retoma: None, modelo: None, entrada: Default::default(), mcp: json!([]), sesion: Default::default(), dichos: HashSet::new(), mensaje: String::new(), caben: vec![] } }
+    fn oyente(claude: bool) -> Oyente { Oyente { claude, cwd: "/x".into(), retoma: None, modelo: None, entrada: Default::default(), mcp: json!([]), sesion: Default::default(), dichos: HashSet::new(), mensaje: String::new(), caben: vec![], ajuste: Default::default() } }
     fn oir(o: &mut Oyente, v: &[Value]) -> Vec<Evento> { let mut r = vec![]; for d in v { if o.claude { o.de_claude(d, &mut r) } else { o.de_acp(d, &mut r) } } r }
     fn dice(v: &[Evento]) -> String { v.iter().filter_map(|e| if let Evento::Texto(t) = e { Some(t.as_str()) } else { None }).collect() }
     #[test]
@@ -433,8 +458,33 @@ mod pruebas {
         assert!(p.opciones[1].texto.ends_with("a:*") && !p.opciones[2].si);
         // Un dato que no se conoce no se esconde.
         assert!(detalle(&json!({"command": "ls", "dangerouslyDisableSandbox": true})).contains("dangerouslyDisableSandbox"));
+        assert_eq!(detalle(&json!({"command": "ls", "cwd": "/x", "description": "d"})), "ls\n\nen /x");
         let p = permiso_acp(&json!(0), &json!({"toolCall": {"kind": "edit", "content": [{"type": "diff", "path": "/x", "oldText": "a", "newText": "b"}]}, "options": [{"optionId": "n", "name": "Deny", "kind": "reject_once"}, {"optionId": "s", "name": "All bash", "kind": "allow_always"}, {"optionId": "u", "name": "Allow", "kind": "allow_once"}]}));
         assert_eq!((p.detalle.as_str(), p.opciones.iter().map(|o| o.texto.as_str()).collect::<Vec<_>>()), ("/x\n- a\n+ b", vec!["Sí", "All bash", "No"]));
+    }
+    #[test]
+    fn opencode_pregunta_y_lee_las_guias() {
+        let d = std::env::temp_dir().join(format!("tlu-guias-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("repo/.git")).unwrap();
+        std::fs::create_dir_all(d.join("repo/web")).unwrap();
+        // La de fuera del repositorio no es suya.
+        for f in ["AGENTS.md", "repo/AGENTS.md", "repo/CLAUDE.md", "repo/web/CLAUDE.md"] { std::fs::write(d.join(f), "x").unwrap(); }
+        let v: Value = serde_json::from_str(&reglas_opencode(&d.join("repo/web"))).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(v["instructions"], json!([d.join("repo/web/CLAUDE.md"), d.join("repo/AGENTS.md")]));
+        assert!(v["permission"]["*"] == "ask" && v["agent"]["build"]["permission"]["*"] == "ask");
+    }
+    #[test]
+    fn modelos_como_ajuste() {
+        let mut o = oyente(false);
+        o.modelo = Some("local/b".into());
+        let v = oir(&mut o, &[json!({"id": ABRE, "result": {"sessionId": "s", "configOptions": [{"id": "effort", "currentValue": "low"}, {"id": "model", "currentValue": "local/a", "options": [{"value": "local/a", "name": "Mío / A"}, {"value": "local/b", "name": "Mío / B"}]}]}})]);
+        assert!(matches!(&v[1], Evento::Listo { modelos, modelo: Some(m), .. } if modelos.len() == 2 && modelos[1].1 == "Mío / B" && m == "local/b"));
+        assert!(o.ajuste.load(Relaxed) && poner_modelo("s", "x", true)["method"] == "session/set_config_option" && poner_modelo("s", "x", false)["method"] == "session/set_model");
+        // El paso se anuncia vacío y después dice qué hace.
+        let u = |x: Value| json!({"method": "session/update", "params": {"update": x}});
+        let v = oir(&mut o, &[u(json!({"sessionUpdate": "tool_call", "toolCallId": "c", "kind": "execute", "title": "shell", "rawInput": {"cwd": "/x"}, "status": "pending"})), u(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c", "kind": "execute", "rawInput": {"command": "ls"}, "status": "in_progress"}))]);
+        assert!(matches!(&v[..], [Evento::Paso { .. }, Evento::Paso { dato, .. }] if dato == "ls"));
     }
     #[test]
     fn acp_termina() {

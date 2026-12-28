@@ -21,7 +21,7 @@ Es una terminal nativa hecha en Rust, para Linux y, en pruebas, para Windows. Re
   <img src="docs/readme/chat.png" alt="Pregúntale a uno, que otro lo revise. Un chat donde Claude Code agrega cupones, Grok encuentra un caso sin cubrir y Antigravity lo corrige">
 </p>
 
-Elige quién responde cada mensaje: **Claude Code, Grok o Antigravity**, con las suscripciones que ya tienes. El nuevo recibe lo hablado y sigue donde quedó el otro.
+Elige quién responde cada mensaje: **Claude Code, Grok, Antigravity u opencode**, con las suscripciones que ya tienes. El nuevo recibe lo hablado y sigue donde quedó el otro.
 
 - **Que otro lo revise:** un segundo agente comprueba la respuesta sin cambiar nada.
 - **Una copia aparte:** el agente trabaja en su propia rama. Si te gusta, la unes; si no, la descartas.

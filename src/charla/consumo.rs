@@ -10,7 +10,7 @@ use crate::uso::hace;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::process::Stdio;
 
 /// Una ventana de uso. `usado` va de 0 a 1; `vuelve`, en segundos desde 1970 (0: no se sabe); `dura`, en segundos.
@@ -82,6 +82,18 @@ fn de_antigravity(r: &Value) -> Cuenta {
         Some(Ventana { nombre: if de.is_empty() { n } else { format!("{n} · {de}") }, usado: 1.0 - b["remaining_fraction"].as_f64()? as f32, vuelve: fecha(b["reset_time"].as_str().unwrap_or_default()), dura })
     }).collect::<Vec<_>>()).collect();
     Cuenta { v, ..Default::default() }
+}
+/// Ejecuta una orden de un agente y devuelve lo que dijo. Desde una carpeta propia y vacía, y sin esperarla para siempre.
+pub fn consultar(clave: &str, args: &[&str]) -> Option<String> {
+    let dir = crate::config::dir_estado().join("consulta");
+    std::fs::create_dir_all(&dir).ok()?;
+    let mut p = crate::sistema::orden(&agentes::ruta(clave)?.to_string_lossy()).args(args).current_dir(&dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut sal = p.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || { let mut s = String::new(); let _ = tx.send(sal.read_to_string(&mut s).map(|_| s)); });
+    let r = rx.recv_timeout(std::time::Duration::from_secs(20));
+    super::motor::tirar(&mut p);
+    r.ok()?.ok()
 }
 fn preguntar(clave: &str) -> Result<Cuenta, String> {
     let ruta = agentes::ruta(clave).ok_or("no está instalado")?;

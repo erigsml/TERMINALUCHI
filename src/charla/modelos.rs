@@ -8,9 +8,22 @@ use winit::keyboard::{Key, NamedKey};
 
 #[derive(Default)]
 pub struct Elige { /** `None`: todos. */ filtro: Option<&'static str>, q: String, sel: usize, des: f32, /** Hay que enseñar la elegida. */ ver: bool }
-type Fila = (&'static str, Option<String>, String);
-/// Claude llama así al que recomienda.
-pub fn bonito(n: &str) -> String { if n.starts_with("Default") { "Por defecto".into() } else { n.into() } }
+/// El agente, su modelo, cómo se llama y bajo qué título va.
+type Fila = (&'static str, Option<String>, String, String);
+/// Claude llama «Default» al que recomienda. opencode antepone el proveedor, que ya se ve en el título.
+pub fn bonito(n: &str) -> String { if n.starts_with("Default") { "Por defecto".into() } else { n.split_once(" / ").map_or(n, |q| q.1).into() } }
+fn titulo(k: &str, n: &str) -> String {
+    let m = nombre_motor(k);
+    match n.split_once(" / ") { Some((p, _)) if !p.eq_ignore_ascii_case(m) => format!("{m} · {p}"), _ => m.into() }
+}
+/// Un nombre para el que aún no se sabe el suyo: «openai/gpt-5» queda «openai / Gpt 5».
+fn de_id(id: &str) -> String {
+    let (p, m) = id.split_once('/').unwrap_or(("", id));
+    let m = m.replace('-', " ");
+    let mut c = m.chars();
+    let m = c.next().map_or(String::new(), |a| a.to_uppercase().chain(c).collect());
+    if p.is_empty() { m } else { format!("{p} / {m}") }
+}
 
 impl App {
     pub fn menu_modelos(&mut self, id: u32, x: f32, y: f32) {
@@ -22,22 +35,35 @@ impl App {
         // Se abre con la elegida arriba.
         self.elige.des = f32::MAX;
         self.conocer(id, &act.0);
+        self.mirar_modelos();
         self.menu = Some(Menu { x, y: -(y - 14.0).max(1.0), items: vec![Item::Modelos], panel: id });
         self.repintar();
     }
     /// Para saber qué modelos tiene hay que encenderlo; no gasta nada.
     fn conocer(&mut self, id: u32, k: &str) {
-        if self.gustos.modelos.contains_key(k) || !disponibles().contains(&k) { return; }
+        if self.gustos.modelos.get(k).is_some_and(|m| m.iter().all(|q| q.0 == q.1 || q.1 != de_id(&q.0))) || !disponibles().contains(&k) { return; }
         let px = self.proxy.clone();
         if let Some(c) = self.charla(id).filter(|c| c.fase == Fase::Libre) { if let Err(e) = c.encender(k, id, &px) { c.pega = Some(e); } }
+    }
+    /// En opencode los proveedores los conecta la persona cuando quiere: cada vez que se abre la lista se mira qué hay.
+    fn mirar_modelos(&self) {
+        if !disponibles().contains(&"opencode") { return; }
+        let px = self.proxy.clone();
+        std::thread::spawn(move || if let Some(s) = consumo::consultar("opencode", &["models", "--standalone"]) { let _ = px.send_event(Aviso::Modelos("opencode", s.lines().map(str::trim).filter(|l| l.contains('/') && !l.contains(' ')).map(String::from).collect())); });
+    }
+    pub fn llegan_modelos(&mut self, k: &str, v: Vec<String>) {
+        if v.is_empty() { return; }
+        let antes = self.gustos.modelos.get(k);
+        let v: Vec<(String, String)> = v.into_iter().map(|id| { let n = antes.and_then(|m| m.iter().find(|q| q.0 == id)).map_or_else(|| de_id(&id), |q| q.1.clone()); (id, n) }).collect();
+        if antes != Some(&v) { self.gustos.modelos.insert(k.into(), v); self.gustos.guardar(); self.repintar(); }
     }
     fn filas_modelos(&self) -> Vec<Fila> {
         let q = self.elige.q.to_lowercase();
         let mut v: Vec<Fila> = vec![];
         for k in disponibles_vistos(&self.instalados).into_iter().filter(|k| self.elige.filtro.is_none_or(|f| f == *k)) {
-            match self.gustos.modelos.get(k).filter(|m| !m.is_empty()) { Some(m) => v.extend(m.iter().map(|(a, n)| (k, Some(a.clone()), bonito(n)))), None => v.push((k, None, "Por defecto".into())) }
+            match self.gustos.modelos.get(k).filter(|m| !m.is_empty()) { Some(m) => v.extend(m.iter().map(|(a, n)| (k, Some(a.clone()), bonito(n), titulo(k, n)))), None => v.push((k, None, "Por defecto".into(), nombre_motor(k).into())) }
         }
-        v.retain(|f| q.split_whitespace().all(|p| f.2.to_lowercase().contains(p) || nombre_motor(f.0).to_lowercase().contains(p)));
+        v.retain(|f| q.split_whitespace().all(|p| f.2.to_lowercase().contains(p) || f.3.to_lowercase().contains(p)));
         v
     }
     pub fn filtrar_modelos(&mut self, k: Option<&'static str>) {
@@ -104,7 +130,7 @@ impl App {
         let mut alto = pad;
         let mut sitios = vec![];
         for (i, f) in v.iter().enumerate() {
-            if i == 0 || v[i - 1].0 != f.0 { alto += ht; }
+            if i == 0 || v[i - 1].3 != f.3 { alto += ht; }
             sitios.push(alto);
             alto += hi;
         }
@@ -115,7 +141,7 @@ impl App {
         let clip = l.recortar(lx, y0, w - riel - 2, y1 - y0);
         for (i, f) in v.iter().enumerate() {
             let yy = y0 + sitios[i] - des;
-            if i == 0 || v[i - 1].0 != f.0 { g.txt_b(l, nombre_motor(f.0), (lx + g.p(14.0)) as f32, yy as f32 - 8.0 * s, 11.0, t.tenue); }
+            if i == 0 || v[i - 1].3 != f.3 { g.txt_b(l, &f.3, (lx + g.p(14.0)) as f32, yy as f32 - 8.0 * s, 11.0, t.tenue); }
             if yy + hi < y0 || yy > y1 { continue; }
             let r = (lx + pad, yy, w - riel - 1 - 2 * pad, hi);
             let (za, zb) = (yy.max(y0), (yy + hi).min(y1));
@@ -132,5 +158,15 @@ impl App {
         // Dónde vas, si no cabe entera.
         if tope > 0.0 { let hv = y1 - y0; let b = (hv * hv / alto.max(1)).max(g.p(24.0)); l.redondo(x + w - g.p(5.0), y0 + ((hv - b) as f32 * self.elige.des / tope) as i32, g.p(3.0), b, 1.5 * s, t.activo, 255); }
         l.clip = clip;
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn nombres_por_proveedor() {
+        assert_eq!((bonito("OpenRouter / Kimi K3"), titulo("opencode", "OpenRouter / Kimi K3"), titulo("opencode", "OpenCode / Big Pickle")), ("Kimi K3".into(), "opencode · OpenRouter".into(), "opencode".into()));
+        assert_eq!((titulo("claude", "Opus 5.6"), de_id("openrouter/moonshot/kimi-k3")), ("Claude Code".into(), "openrouter / Moonshot/kimi k3".into()));
     }
 }

@@ -74,14 +74,14 @@ fn atender(mut s: TcpStream, px: Proxy) {
 }
 
 // ── El servidor MCP que abre cada agente ─────────────────────────────────────────
-const GUIA: &str = "Terminaluchi puede abrir otras sesiones de agentes (Claude Code, Grok, Antigravity) que la persona ve en su barra lateral. Cuando pida levantar, lanzar o delegar algo en otra sesión, otro agente u otro modelo, usa `delegar` en vez de ejecutar `claude`, `grok` o `agy` en la terminal. Al terminar, su resultado te llega solo en un mensaje: no lo esperes consultando `estado` en bucle.\n\nEl chat enseña imágenes y páginas HTML del equipo dentro del mensaje: escribe `![descripción](/ruta/absoluta)` sola en su renglón, con un .png, .jpg, .webp o .html. Cuando crees una imagen, o te pidan un mockup o una página, enséñala así en vez de dar solo la ruta. El HTML se dibuja a 1280×800 y sin internet: deja el CSS, el JS y las imágenes en el archivo o en su carpeta. Al tocarlo se abre en el navegador.";
+const GUIA: &str = "Terminaluchi puede abrir otras sesiones de agentes (Claude Code, Grok, Antigravity, opencode) que la persona ve en su barra lateral. Cuando pida levantar, lanzar o delegar algo en otra sesión, otro agente u otro modelo, usa `delegar` en vez de ejecutar `claude`, `grok` o `agy` en la terminal. Al terminar, su resultado te llega solo en un mensaje: no lo esperes consultando `estado` en bucle.\n\nEl chat enseña imágenes y páginas HTML del equipo dentro del mensaje: escribe `![descripción](/ruta/absoluta)` sola en su renglón, con un .png, .jpg, .webp o .html. Cuando crees una imagen, o te pidan un mockup o una página, enséñala así en vez de dar solo la ruta. El HTML se dibuja a 1280×800 y sin internet: deja el CSS, el JS y las imágenes en el archivo o en su carpeta. Al tocarlo se abre en el navegador.";
 fn herramientas(que: &str) -> Value {
     let id = json!({"type": "string", "description": "El id que devolvió `delegar`"});
     let h = |n: &str, d: &str, p: Value, pide: Value, lee: bool| json!({"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": pide}, "annotations": {"readOnlyHint": lee}, "_meta": {"anthropic/alwaysLoad": true}});
     let sesiones = json!([
         h("delegar", "Abre otra sesión de agente que trabaja en paralelo y la persona ve en su barra. No sabe nada de esta conversación: explica la tarea entera. Vuelve enseguida con un id; el resultado llega solo al terminar.", json!({
             "tarea": {"type": "string", "description": "Lo que tiene que hacer, con todo el contexto que necesite. Sin claves ni secretos"},
-            "motor": {"type": "string", "enum": motor::CLAVES, "description": "claude (Claude Code), grok o agy (Antigravity). Si falta, el mismo de esta sesión"},
+            "motor": {"type": "string", "enum": motor::MOTORES.map(|m| m.0), "description": "claude (Claude Code), grok, agy (Antigravity) u opencode. Si falta, el mismo de esta sesión"},
             "modelo": {"type": "string", "description": "Nombre o id del modelo, como sale en `motores`. Por ejemplo «Opus 5.6»"},
             "titulo": {"type": "string", "description": "Pocas palabras, para reconocerla en la barra"},
             "carpeta": {"type": "string", "description": "Ruta absoluta donde trabaja. Si falta, la de esta sesión"},

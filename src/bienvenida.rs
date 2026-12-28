@@ -191,7 +191,7 @@ impl App {
             let ty = z.1 + g.p(162.0);
             g.icono(l, if chat { Icono::Chat } else { Icono::Terminal }, (z.0 + g.p(23.0)) as f32, ty as f32 - 5.0 * s, 16.0, if en { t.acento } else { t.texto });
             g.txt_b(l, if chat { "Chat" } else { "Terminal" }, (z.0 + g.p(38.0)) as f32, ty as f32, 15.0, t.texto);
-            let que = match (chat, hay.is_empty()) { (true, true) => "Necesita Claude Code, Grok o Antigravity instalado.".to_string(), (true, false) => {
+            let que = match (chat, hay.is_empty()) { (true, true) => "Necesita Claude Code, Grok, Antigravity u opencode instalado.".to_string(), (true, false) => {
                 let v: Vec<_> = hay.iter().map(|k| charla::nombre_motor(k).to_string()).collect();
                 let (fin, ini) = v.split_last().unwrap();
                 format!("Conversa con {}{fin}.", if ini.is_empty() { String::new() } else { ini.join(", ") + " y " })
