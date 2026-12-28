@@ -13,10 +13,14 @@ macro_rules! archivos {
 }
 #[rustfmt::skip]
 static MODS: [Mod; 3] = [
-    Mod { nombre: "lectura-clara", archivos: &archivos!("lectura-clara": ".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/partes.ts", "hooks/register.tsx", "types/index.d.ts") },
+    Mod { nombre: "lectura-clara", archivos: &archivos!("lectura-clara": ".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/paletas.ts", "hooks/partes.ts", "hooks/register.tsx", "types/index.d.ts") },
     Mod { nombre: "image-preview", archivos: &archivos!("image-preview": ".claude-plugin/plugin.json", "LICENSE", "hooks/base64.d.ts", "hooks/chip.tsx", "hooks/hooks.json", "hooks/pixels.ts", "hooks/register.tsx", "hooks/window.ts", "types/index.d.ts") },
     Mod { nombre: "sub-meter", archivos: &archivos!("sub-meter": ".claude-plugin/plugin.json", "LICENSE", "hooks/hooks.json", "hooks/register.tsx", "types/index.d.ts") },
 ];
+/// La paleta de «Lectura clara», para que el mod la lea.
+pub const COLORES: &str = "TERMINALUCHI_COLORES";
+static PALETA: parking_lot::Mutex<String> = parking_lot::Mutex::new(String::new());
+pub fn paleta() -> String { PALETA.lock().clone() }
 /// Un bit por mod, en el orden de `MODS`.
 static PUESTOS: AtomicU8 = AtomicU8::new(0);
 
@@ -24,6 +28,7 @@ static PUESTOS: AtomicU8 = AtomicU8::new(0);
 pub fn ajustar(c: &Config) {
     let v = [c.mod_lectura, c.mod_fotos, c.mod_uso];
     PUESTOS.store(v.iter().enumerate().fold(0, |b, (i, si)| b | (*si as u8) << i), Relaxed);
+    c.mod_colores.clone_into(&mut PALETA.lock());
 }
 fn dir() -> std::path::PathBuf { crate::config::dir_datos().join("mods") }
 /// Los deja en disco. Solo escribe lo que cambió: Claude Code vigila estas carpetas.
@@ -49,6 +54,13 @@ fn juntar(en: &Path, puestos: u8) -> Option<String> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    /// Cada opción de Ajustes tiene su paleta en el mod.
+    #[test]
+    fn las_paletas_existen() {
+        let Some(crate::config::Tipo::Elige(v)) = crate::config::opcion("mod_colores").map(|o| &o.tipo) else { panic!() };
+        let t = include_str!("../mods/lectura-clara/hooks/paletas.ts");
+        for (k, _) in *v { assert!(t.contains(&format!("\n  {k}: {{")), "{k}"); }
+    }
     #[test]
     fn se_escriben_y_se_eligen() {
         let d = std::env::temp_dir().join(format!("tlu-mods-{}", std::process::id()));

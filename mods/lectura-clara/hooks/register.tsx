@@ -1,16 +1,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
+import { elegir } from './paletas'
+import type { Paleta } from './paletas'
 import { enMarcha, partir } from './partes'
 
 const GUARDADAS = 100
 
-/** Tonos suaves, de brillo parecido, para que ninguno grite más que el texto. */
-const OSCURA = { texto: '#d3d6de', titulo: '#b9b3e3', fuerte: '#e8d5b0', codigo: '#9ccabb', marca: '#8f95b8', haciendo: '#93abc9', orden: '#6f7480' }
-const CLARA: typeof OSCURA = { texto: '#33363f', titulo: '#5a4fa3', fuerte: '#7d5a14', codigo: '#23705c', marca: '#6a6f96', haciendo: '#3d628c', orden: '#7d818c' }
-let paleta: Promise<typeof OSCURA> | undefined
-/** Según el tema de Claude Code. Se mira una vez por sesión. */
-const colores = ($: EngineInterface) => paleta ??= $.settings.read({ key: 'theme' }).then(t => String(t).includes('light') ? CLARA : OSCURA, () => OSCURA)
+let paleta: Promise<Paleta> | undefined
+/** La de Ajustes, que Terminaluchi pasa en el entorno, según el tema de Claude Code. Se mira una vez por sesión. */
+const colores = ($: EngineInterface) => paleta ??= Promise.all([
+  $.env.get('TERMINALUCHI_COLORES').catch(() => undefined),
+  $.settings.read({ key: 'theme' }).catch(() => ''),
+]).then(([clave, tema]) => elegir(clave, String(tema)))
 
 /** Las respuestas que cerraron un turno con trabajo, por su comienzo. */
 const finales = atom({ plugin: 'lectura-clara', key: 'finales' } as const, [])
@@ -28,7 +30,7 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // La respuesta, con tonos suaves para títulos, negritas, viñetas y código. La que cierra un trabajo lleva una línea fina encima.
+  // La respuesta, con colores para títulos, negritas, viñetas y código. La que cierra un trabajo lleva una línea fina encima.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isSummary) return next(e)
     const esFinal = (await read($, finales)).includes(huella(e.props.text))
@@ -56,7 +58,7 @@ export const register: Register = on => {
     )
   })
 
-  // Lo que está corriendo: el título en azul suave y el comando apagado. Al terminar sale como siempre.
+  // Lo que está corriendo: el título con color y el comando apagado. Al terminar sale como siempre.
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const p = e.props
     const m = e.surface === 'terminal' && p.isRunning && !p.isExpanded && (p.tool === 'Bash' || p.tool === 'PowerShell') ? enMarcha(p.input) : undefined

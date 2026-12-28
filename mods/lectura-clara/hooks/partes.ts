@@ -12,7 +12,7 @@ const AJENO = /\]\(|https?:|[\\|<>~]|\w\/|\/\w|^\s*(?:[-*_]\s*){3,}$|(?:^|[^*])\
 function trozos(t: string): Trozo[] | undefined {
   // Una negrita puede llevar código dentro: cada parte con su color.
   const corta = (x: string, tipo: 'normal' | 'fuerte'): Trozo[] => x.split(/(`[^`]+`)/).filter(Boolean).map(y => /^`.+`$/.test(y) ? { t: y.slice(1, -1), tipo: 'codigo' } : { t: y, tipo })
-  const v = t.split(/(\*\*(?:[^*`]|`[^`]+`)+\*\*)/).filter(Boolean).flatMap(x => /^\*\*.+\*\*$/.test(x) ? corta(x.slice(2, -2), 'fuerte') : corta(x, 'normal'))
+  const v = t.split(/(`[^`]+`|\*\*(?:[^*`]|`[^`]+`)+\*\*)/).filter(Boolean).flatMap(x => /^\*\*.+\*\*$/.test(x) ? corta(x.slice(2, -2), 'fuerte') : corta(x, 'normal'))
   return v.some(x => x.tipo !== 'codigo' && /[*`]/.test(x.t)) ? undefined : v
 }
 
@@ -29,7 +29,7 @@ export function partir(texto: string): Parte[] {
     if (valla) { md(l); if (f?.startsWith(valla)) valla = ''; continue }
     if (f) { valla = f; md(l); continue }
     if (l.trim() === '') { if (r.at(-1)?.tipo !== 'hueco') r.push({ tipo: 'hueco' }); continue }
-    const h = /^#{1,6}\s+(.+?)\s*#*$/.exec(l)?.[1] ?? /^\*\*([^*]+)\*\*:?$/.exec(l.trim())?.[1]
+    const h = /^#{1,6}\s+(.+?)\s*#*$/.exec(l)?.[1] ?? /^\*\*([^*]{1,60}(?<!\.))\*\*:?$/.exec(l.trim())?.[1]
     if (h) { r.push({ tipo: 'titulo', t: h.replace(/\*\*|`/g, '') }); continue }
     const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(l)
     const v = AJENO.test((m ? m[3]! : l).replace(/`[^`]+`/g, 'x').replace(/\*\*[^*]+\*\*/g, 'x')) ? undefined : trozos(m ? m[3]! : l.trim())

@@ -92,7 +92,7 @@ impl App {
             for t in self.paneles.values().filter_map(|p| p.viva.as_ref()).chain(&self.reserva) { t.configurar(c.historial as usize, crate::app::forma_cursor(&c.cursor)); }
         }
         // La shell precargada ya nació con los de antes.
-        if (a.mod_lectura, a.mod_fotos, a.mod_uso) != (c.mod_lectura, c.mod_fotos, c.mod_uso) { self.reserva = None; }
+        if (a.mod_lectura, &a.mod_colores, a.mod_fotos, a.mod_uso) != (c.mod_lectura, &c.mod_colores, c.mod_fotos, c.mod_uso) { self.reserva = None; }
         if a.shell != c.shell { crate::shell::preferir(&c.shell); }
         if c.tema_sistema && !a.tema_sistema { self.mirar_sistema(); }
         self.poner_tema();

@@ -1,1 +1,1 @@
-{ "name": "lectura-clara", "version": "0.3.0", "description": "Una línea fina antes de la respuesta final, tonos suaves en el texto y el trabajo apagado.", "types": "./types/index.d.ts" }
+{ "name": "lectura-clara", "version": "0.4.0", "description": "Una línea fina antes de la respuesta final, colores en el texto, a elegir, y el trabajo apagado.", "types": "./types/index.d.ts" }
