@@ -2,6 +2,14 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.3] - 2026-12-28
+
+### Arreglos
+
+- Mientras una página HTML o una imagen carga, el chat enseña un recuadro de su tamaño en vez del texto `![…]`, y nada salta cuando llega.
+- Si un agente enseña varias páginas, se preparan hasta tres a la vez.
+- Una imagen que no se puede abrir queda como un enlace normal.
+
 ## [0.8.2] - 2026-12-28
 
 ### Novedades
