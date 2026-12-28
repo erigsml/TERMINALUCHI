@@ -2,6 +2,15 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.4] - 2026-12-28
+
+### Novedades
+
+- Claude Code se lee mejor en la terminal: una línea fina marca dónde empieza la respuesta final.
+- Pasa el ratón por una foto pegada, `[Image #1]`, y se abre. Pide la pantalla completa de Claude Code.
+- Abajo a la derecha de Claude Code se ve lo gastado de tu suscripción en 5 horas y en la semana.
+- Las tres se apagan en Ajustes → Claude Code. Solo funcionan en las terminales de Terminaluchi y no tocan tu configuración de Claude Code. Las dos últimas son de midudev.
+
 ## [0.8.3] - 2026-12-28
 
 ### Arreglos
