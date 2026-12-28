@@ -22,6 +22,7 @@ mod interfaz;
 mod lienzo;
 mod lupa;
 mod memoria;
+mod mods;
 mod mural;
 #[cfg(unix)]
 mod navegador;
@@ -50,6 +51,7 @@ fn preparar() {
     let pon = |n: &str, b: &[u8]| { let p = config::dir_datos().join(n); if std::fs::read(&p).ok().as_deref() != Some(b) { let _ = std::fs::write(p, b); } };
     pon("integracion.bash", include_bytes!("../shell/integracion.bash"));
     if cfg!(windows) { pon("integracion.ps1", include_bytes!("../shell/integracion.ps1")); }
+    mods::preparar();
 }
 
 /// Windows devuelve `\\?\C:\x` al resolver una ruta: se deja como la escribiría cualquiera.

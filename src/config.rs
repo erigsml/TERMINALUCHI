@@ -55,6 +55,10 @@ pub struct Config {
     pub chat_contexto: f32,
     pub chat_minutos: f32,
     pub chat_navegador: bool,
+    /// Los mods de Claude Code que se cargan en las terminales.
+    pub mod_lectura: bool,
+    pub mod_fotos: bool,
+    pub mod_uso: bool,
     /// Las notas que comparten todos los agentes, y dónde están: `propia` o una ruta.
     pub memoria: bool,
     pub memoria_carpeta: String,
@@ -78,7 +82,7 @@ impl Default for Config {
             historial: 5000.0, rueda: 3.0, copiar_al_seleccionar: false, clic_central: true, shell: "powershell".into(),
             etiquetas: true, sugerencias: true, menu_flecha: true, menu_tab: true,
             nueva_pestana: "al_lado".into(), carpeta_nueva: "actual".into(), atenuar: true, foco_raton: false,
-            avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, chat_navegador: false, memoria: true, memoria_carpeta: "propia".into(), memoria_indice: 4000.0, restaurar: true, confirmar: true, baul_minutos: 10.0,
+            avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, chat_navegador: false, mod_lectura: true, mod_fotos: true, mod_uso: true, memoria: true, memoria_carpeta: "propia".into(), memoria_indice: 4000.0, restaurar: true, confirmar: true, baul_minutos: 10.0,
             atajos: Default::default(), ancho_barra: 236.0, errores: vec![],
         }
     }
@@ -97,7 +101,7 @@ macro_rules! datos {
 datos!(zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
     fondo Txt, fondo_intensidad Num, fondo_desenfoque Num, fondo_contraste Si,
     historial Num, rueda Num, copiar_al_seleccionar Si, clic_central Si, shell Txt, etiquetas Si, sugerencias Si, menu_flecha Si, menu_tab Si, nueva_pestana Txt, carpeta_nueva Txt,
-    atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, chat_navegador Si, memoria Si, memoria_carpeta Txt, memoria_indice Num, restaurar Si, confirmar Si, baul_minutos Num);
+    atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, chat_navegador Si, mod_lectura Si, mod_fotos Si, mod_uso Si, memoria Si, memoria_carpeta Txt, memoria_indice Num, restaurar Si, confirmar Si, baul_minutos Num);
 
 pub enum Tipo {
     Si,
@@ -113,17 +117,18 @@ pub enum Tipo {
 }
 pub struct Opcion { pub clave: &'static str, pub sec: u8, pub grupo: &'static str, pub nombre: &'static str, pub detalle: &'static str, pub tipo: Tipo }
 
-pub const SECCIONES: [(&str, &str); 7] = [
+pub const SECCIONES: [(&str, &str); 8] = [
     ("Apariencia", "Tema, foto de fondo, letra y cursor"),
     ("General", "Avisos y qué pasa al abrir y al cerrar"),
     ("Terminal", "Historial, sugerencias y portapapeles"),
     ("Pestañas y paneles", "Dónde se abren y cómo se enfocan"),
     ("Chat", "Cómo se ve, qué puede hacer sin preguntar y las tareas aparte"),
+    ("Claude Code", "Mejoras para leerlo en la terminal. Valen desde la próxima que abras"),
     ("Atajos", "Haz clic en uno y presiona la combinación nueva. Suprimir lo quita y Esc cancela."),
     ("Acerca de", "Versión y archivos"),
 ];
-pub const ATAJOS: u8 = 5;
-pub const ACERCA: u8 = 6;
+pub const ATAJOS: u8 = 6;
+pub const ACERCA: u8 = 7;
 
 const fn op(sec: u8, grupo: &'static str, clave: &'static str, nombre: &'static str, detalle: &'static str, tipo: Tipo) -> Opcion { Opcion { clave, sec, grupo, nombre, detalle, tipo } }
 const fn num(min: f32, max: f32, paso: f32, unidad: &'static str) -> Tipo { Tipo::Num { min, max, paso, unidad } }
@@ -179,6 +184,9 @@ pub static OPCIONES: &[Opcion] = &[
     op(4, "Memoria", "memoria", "Memoria compartida", "Lo que le enseñas a un agente lo saben todos. Se ve y se edita en la página Memoria", Tipo::Si),
     op(4, "Memoria", "memoria_carpeta", "Carpeta", "Notas .md que también se abren en Obsidian. Si ya tiene cosas, se usa una carpeta propia dentro", Tipo::Carpeta),
     op(4, "Memoria", "memoria_indice", "Lo que recibe cada agente", "Letras del índice al empezar. Las notas enteras las lee solo cuando las necesita", num(1000.0, 20_000.0, 1000.0, "")),
+    op(5, "Mods", "mod_lectura", "Lectura clara", "Una línea fina antes de la respuesta final, para saber dónde empezar a leer", Tipo::Si),
+    op(5, "Mods", "mod_fotos", "Ver las fotos pegadas", "Pasa el ratón por [Image #1] y se abre. Pide la pantalla completa de Claude Code. De midudev", Tipo::Si),
+    op(5, "Mods", "mod_uso", "Uso de tu suscripción", "Abajo a la derecha: lo gastado en 5 horas y en la semana. De midudev", Tipo::Si),
 ];
 /// Las que valen en este sistema.
 pub fn opciones() -> impl Iterator<Item = &'static Opcion> { OPCIONES.iter().filter(|o| cfg!(windows) || o.clave != "shell") }

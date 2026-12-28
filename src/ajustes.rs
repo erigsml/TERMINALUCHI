@@ -28,7 +28,7 @@ enum Cosa { Op(&'static Opcion), Temas, Fotos, Atajo(usize) }
 fn llano(s: &str) -> String {
     s.to_lowercase().chars().map(|c| match c { 'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' | 'ü' => 'u', c => c }).collect()
 }
-const ICONOS: [Icono; 7] = [Icono::Contraste, Icono::Encender, Icono::Terminal, Icono::LadoALado, Icono::Chat, Icono::Teclado, Icono::Info];
+const ICONOS: [Icono; SECCIONES.len()] = [Icono::Contraste, Icono::Encender, Icono::Terminal, Icono::LadoALado, Icono::Chat, Icono::Claude, Icono::Teclado, Icono::Info];
 
 // ── Cambios ───────────────────────────────────────────────────────────────────
 impl App {
@@ -91,6 +91,8 @@ impl App {
         if (a.historial, &a.cursor) != (c.historial, &c.cursor) {
             for t in self.paneles.values().filter_map(|p| p.viva.as_ref()).chain(&self.reserva) { t.configurar(c.historial as usize, crate::app::forma_cursor(&c.cursor)); }
         }
+        // La shell precargada ya nació con los de antes.
+        if (a.mod_lectura, a.mod_fotos, a.mod_uso) != (c.mod_lectura, c.mod_fotos, c.mod_uso) { self.reserva = None; }
         if a.shell != c.shell { crate::shell::preferir(&c.shell); }
         if c.tema_sistema && !a.tema_sistema { self.mirar_sistema(); }
         self.poner_tema();

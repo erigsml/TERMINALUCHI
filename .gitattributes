@@ -2,3 +2,5 @@
 *.bash text eol=lf
 *.sh text eol=lf
 *.ps1 text eol=lf
+# Se incrustan tal cual en el programa.
+mods/** text eol=lf
