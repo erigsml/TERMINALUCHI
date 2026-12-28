@@ -1139,12 +1139,13 @@ fn es_web(u: &str) -> bool { ["http://", "https://", "mailto:"].iter().any(|e| u
 /// Lo que hay en el equipo detrás de lo que escribió un agente, quizá con su línea: «src/app.rs:20».
 fn ruta_de(cwd: &Path, u: &str) -> Option<PathBuf> {
     let r = u.strip_prefix("file://").unwrap_or(u);
-    // En Windows, una ruta de red abriría una conexión a ese equipo.
-    if es_web(u) || r.is_empty() || cfg!(windows) && crate::visor::de_red(r) { return None; }
+    if es_web(u) || r.is_empty() { return None; }
     let sin = r.split('#').next().unwrap_or(r);
     let sin = sin.rsplit_once(':').filter(|(_, n)| n.bytes().all(|b| b.is_ascii_digit())).map_or(sin, |q| q.0);
-    [r.to_string(), sin.to_string(), sin.replace("%20", " ")].into_iter().filter(|r| !r.is_empty() && !r.contains(char::is_control)).map(|r| cwd.join(config::expandir(&r))).find(|p| p.is_file() || p.is_dir())
+    [r.to_string(), sin.to_string(), sin.replace("%20", " ")].into_iter().filter(|r| !r.is_empty() && !r.contains(char::is_control)).map(|r| cwd.join(config::expandir(&r))).find(|p| !(cfg!(windows) && a_otro_equipo(cwd, p)) && (p.is_file() || p.is_dir()))
 }
+/// En Windows, solo mirar una ruta de red ya abre una conexión a ese equipo. Se comprueba la ruta final: «~/» seguido de una de red también lleva allá.
+fn a_otro_equipo(cwd: &Path, p: &Path) -> bool { crate::visor::de_red(&p.to_string_lossy()) && !p.starts_with(cwd) }
 /// A dónde lleva `cd q` desde una carpeta.
 fn llegar(desde: &Path, q: &str) -> PathBuf {
     let q = q.trim().trim_matches(['"', '\'']);
@@ -1236,6 +1237,9 @@ mod pruebas {
         for u in ["sub/a b.pdf", "sub/a%20b.pdf", "sub/a b.pdf:20", "sub/a b.pdf#L3"] { assert_eq!(ruta_de(&d, u), f, "{u}"); }
         assert_eq!(ruta_de(&d, "sub"), Some(d.join("sub")));
         for u in ["", "#titulo", "https://e.com/sub", "sub/no", "sub\n"] { assert_eq!(ruta_de(&d, u), None, "{u}"); }
+        for u in ["//h/x", "~///h/x"] { assert!(a_otro_equipo(&d, &d.join(config::expandir(u))), "{u}"); }
+        if cfg!(windows) { for u in [r"\\h\x", r"~/\\h\x"] { assert!(a_otro_equipo(&d, &d.join(config::expandir(u))), "{u}"); } }
+        assert!(!a_otro_equipo(&d, &d.join("sub")) && !a_otro_equipo(Path::new("//h/x"), Path::new("//h/x/sub")));
         std::fs::remove_dir_all(&d).unwrap();
     }
     #[test]
