@@ -122,6 +122,8 @@ pub struct Comun {
     salida: Mutex<Vec<u8>>,
     pub sucio: AtomicBool,
     pub ultima_salida: AtomicU64,
+    /// La última vez que se le mandó algo al programa: teclas, ratón, foco u otro tamaño. Lo que conteste enseguida no es trabajo suyo.
+    pub toque: AtomicU64,
     /// Hasta cuándo repasar las marcas de la pantalla (ver `remarcar`).
     repaso: AtomicU64,
     /// Va en cada marca de bloque: así un archivo cualquiera no puede inventarlas al mostrarse.
@@ -194,7 +196,7 @@ impl Terminal {
         let comun = Arc::new(Comun {
             id: AtomicU32::new(a.id),
             estado: Mutex::new(Estado { titulo: String::new(), cwd, bloques: VecDeque::new(), fase: if a.programa.is_some() { Fase::Corriendo } else { Fase::Arrancando }, actual: 0, pendiente: a.pendiente }),
-            salida: Mutex::new(Vec::new()), sucio: AtomicBool::new(false), ultima_salida: AtomicU64::new(0), repaso: AtomicU64::new(0), clave: format!("k={clave};"),
+            salida: Mutex::new(Vec::new()), sucio: AtomicBool::new(false), ultima_salida: AtomicU64::new(0), toque: AtomicU64::new(0), repaso: AtomicU64::new(0), clave: format!("k={clave};"),
             tam: Mutex::new(WindowSize { num_lines: a.medida.filas as u16, num_cols: a.medida.cols as u16, cell_width: a.celda.0 as u16, cell_height: a.celda.1 as u16 }),
             proxy,
         });
@@ -218,6 +220,7 @@ impl Terminal {
 
     pub fn escribir(&self, b: &[u8]) {
         if b.is_empty() { return; }
+        self.comun.toque.store(ahora_ms(), Relaxed);
         self.comun.empujar(b);
         self.pty.despertar();
     }
@@ -228,6 +231,7 @@ impl Terminal {
         self.term.lock().resize(m);
         *self.comun.tam.lock() = WindowSize { num_lines: m.filas as u16, num_cols: m.cols as u16, cell_width: celda.0 as u16, cell_height: celda.1 as u16 };
         self.comun.repaso.store(ahora_ms() + 2000, Relaxed);
+        self.comun.toque.store(ahora_ms(), Relaxed);
         self.pty.redimensionar(m, celda);
     }
 

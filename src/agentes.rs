@@ -35,13 +35,18 @@ pub fn visible(c: u32, t: &crate::tema::Tema) -> u32 {
 pub fn ruta(bin: &str) -> Option<PathBuf> {
     let h = crate::config::home();
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    dirs.extend([".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin", ".grok/bin"].map(|d| h.join(d)));
+    dirs.extend([".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin", ".grok/bin", ".opencode/bin", "bin"].map(|d| h.join(d)));
     // En Windows, el archivo sin extensión que deja npm es para otras shells.
     dirs.iter().find_map(|d| if cfg!(windows) { ["exe", "cmd"].iter().map(|e| d.join(format!("{bin}.{e}"))).find(|p| p.is_file()) } else { Some(d.join(bin)).filter(|p| p.is_file()) })
 }
 /// Agentes instalados en este equipo.
 pub fn instalados() -> Vec<u8> { AGENTES.iter().enumerate().filter(|(_, a)| ruta(a.bins[0]).is_some()).map(|(i, _)| i as u8).collect() }
 
+/// ¿La pantalla cambia sin que nadie la toque? Hay agentes que se redibujan al pasarles el ratón o al volver a la
+/// ventana: con eso no empiezan a trabajar, pero tampoco dejan de hacerlo si ya estaban en ello.
+fn se_mueve_sola(ahora: u64, salida: u64, tecla: u64, toque: u64, trabajaba: bool) -> bool {
+    ahora.saturating_sub(salida) < 1600 && salida > tecla + 400 && (trabajaba || salida > toque + 400)
+}
 /// ¿Qué agente es este proceso?
 pub fn reconocer(pid: i32) -> Option<u8> {
     let (comm, args) = crate::sistema::proceso(pid)?;
@@ -122,7 +127,7 @@ impl Vivo {
         Vivo { agente, pid, sit: Situacion::Listo, nombre: String::new(), detalle: String::new(), sesion: None, desde: crate::terminal::ahora_ms(), subs: vec![], visto: 0, fondo: None }
     }
     /// Actualiza el estado; devuelve `true` si algo cambió.
-    pub fn refrescar(&mut self, titulo: &str, ultima_salida: u64, ultima_tecla: u64) -> bool {
+    pub fn refrescar(&mut self, titulo: &str, ultima_salida: u64, ultima_tecla: u64, toque: u64) -> bool {
         let antes = (self.sit, self.nombre.clone(), self.detalle.clone(), self.sesion.clone());
         let ahora = crate::terminal::ahora_ms();
         let t = limpiar_titulo(titulo);
@@ -153,7 +158,7 @@ impl Vivo {
                 .filter(|id| !crate::charla::recientes(usize::MAX).iter().any(|c| c.sesiones().any(|s| s == id))));
         }
         // Los demás: si la pantalla se mueve sola (sin que tú escribas), está trabajando.
-        let sit = sit.unwrap_or(if ahora.saturating_sub(ultima_salida) < 1600 && ultima_salida > ultima_tecla + 400 { Situacion::Trabajando } else { Situacion::Listo });
+        let sit = sit.unwrap_or(if se_mueve_sola(ahora, ultima_salida, ultima_tecla, toque, self.sit == Situacion::Trabajando) { Situacion::Trabajando } else { Situacion::Listo });
         if sit != self.sit { if self.agente != CLAUDE { self.desde = ahora; } self.sit = sit; }
         if self.sit != Situacion::Trabajando { self.detalle.clear(); }
         otros || antes != (self.sit, self.nombre.clone(), self.detalle.clone(), self.sesion.clone())
@@ -214,5 +219,20 @@ mod pruebas {
             assert_eq!(r("claude", &[r"C:\Users\a\.local\bin\claude.exe"]), Some(CLAUDE));
             assert_eq!(r("node", &["node.exe", r"C:\claude\servidor.js"]), None);
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_trabajo {
+    use super::se_mueve_sola;
+    #[test]
+    fn el_raton_no_es_trabajo() {
+        // Quieto, y se redibuja 20 ms después de pasarle el ratón.
+        assert!(!se_mueve_sola(10_100, 10_020, 0, 10_000, false));
+        // Escribe solo, también si el último toque fue hace rato.
+        assert!(se_mueve_sola(10_100, 10_020, 5_000, 9_000, false));
+        // Ya trabajaba: mover el ratón encima no lo da por terminado; callarse, sí.
+        assert!(se_mueve_sola(10_100, 10_020, 5_000, 10_000, true));
+        assert!(!se_mueve_sola(12_000, 10_020, 5_000, 10_000, true));
     }
 }

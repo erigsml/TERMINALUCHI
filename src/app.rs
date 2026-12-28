@@ -956,7 +956,7 @@ impl App {
             }
             if let Some(v) = &mut p.agente {
                 let (antes, ses) = (v.sit, v.sesion.clone());
-                cambio |= v.refrescar(&titulo, t.comun.ultima_salida.load(Relaxed), p.ultima_tecla);
+                cambio |= v.refrescar(&titulo, t.comun.ultima_salida.load(Relaxed), p.ultima_tecla, t.comun.toque.load(Relaxed));
                 guardar |= ses != v.sesion;
                 if antes == Situacion::Trabajando && v.sit != antes && !(self.enfocada && visibles.contains(id)) {
                     p.sin_ver = true;
