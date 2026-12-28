@@ -2,6 +2,15 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.1] - 2026-12-28
+
+### Arreglos
+
+- La barra de la derecha del chat ya se puede arrastrar, y al tocarla salta a ese punto de la conversación.
+- Una pestaña fuera de un grupo ya no parece de él: va separada y su raya es gris, no del color del grupo.
+- En Windows, una carpeta escrita con otras mayúsculas ya cuenta como la misma para saber de qué proyecto es una pestaña.
+- «Quitar del grupo» sale siempre que haya grupos; si la pestaña no está en ninguno, apagado.
+
 ## [0.8.0] - 2026-12-28
 
 ### Novedades
