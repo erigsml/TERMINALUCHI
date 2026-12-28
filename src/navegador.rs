@@ -79,7 +79,10 @@ fn propio() -> Option<String> {
 }
 fn unido(a: &str) -> bool {
     let Some(p) = propio() else { return false };
-    if a == "codex" { return std::fs::read_to_string(crate::config::home().join(".codex/config.toml")).is_ok_and(|t| t.contains("[mcp_servers.baul]") && t.contains(&json!(p).to_string())); }
+    let toml = |r: &str| std::fs::read_to_string(crate::config::home().join(r)).is_ok_and(|t| t.contains("[mcp_servers.baul]") && t.contains(&json!(p).to_string()));
+    if a == "codex" { return toml(".codex/config.toml"); }
+    // Grok usa además los servidores que ya tiene Claude Code.
+    if a == "grok" { return toml(".grok/config.toml") || unido("claude"); }
     servidores(a).is_some_and(|s| s.values().any(|v| v["command"] == json!(p) && v["args"] == json!(["baul", "mcp"])))
 }
 /// Cómo está cada agente: primero los que tienes instalados.
@@ -87,7 +90,7 @@ pub fn uniones() -> Vec<(u8, Union)> {
     let hay = crate::agentes::instalados();
     let mut v: Vec<(u8, Union)> = AGENTES.iter().enumerate().map(|(i, a)| {
         let n = a.bins[0];
-        (i as u8, if !hay.contains(&(i as u8)) { Union::Falta } else if unido(n) { Union::Hecha } else if matches!(n, "claude" | "agy" | "codex" | "gemini") { Union::Lista } else { Union::Guia })
+        (i as u8, if !hay.contains(&(i as u8)) { Union::Falta } else if unido(n) { Union::Hecha } else if matches!(n, "claude" | "agy" | "codex" | "gemini" | "grok") { Union::Lista } else { Union::Guia })
     }).collect();
     v.sort_by_key(|x| x.1 == Union::Falta);
     v
@@ -117,6 +120,7 @@ pub fn conectar(a: u8) -> Result<(), String> {
         }
         "agy" => format!("agy mcp add baul {} baul mcp", q(&p)),
         "codex" => format!("codex mcp add baul -- {} baul mcp", q(&p)),
+        "grok" => format!("grok mcp add -s user baul -- {} baul mcp", q(&p)),
         "gemini" => format!("gemini mcp add -s user baul {} baul mcp", q(&p)),
         _ => return Err(format!("{nombre} no se puede conectar solo")),
     };

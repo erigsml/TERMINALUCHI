@@ -119,6 +119,7 @@ impl Motor {
         }).map_err(|e| e.to_string())?;
         Ok(Motor { clave: clave.into(), turno, proc: Some(p), entrada, sesion: ses, claude, paradas: Default::default(), fuera: Default::default(), _llave: llave })
     }
+    pub fn pid(&self) -> Option<i32> { self.proc.as_ref().map(|p| p.id() as i32) }
     /// Las fotos se preparan en otro hilo; si mientras tanto se detiene, ya no se manda.
     pub fn decir(&self, panel: u32, t: String, fotos: Vec<PathBuf>, seña: Option<String>, px: Proxy) {
         let (e, ses, claude, vez, turno) = (self.entrada.clone(), self.sesion.clone(), self.claude, self.paradas.clone(), self.turno);

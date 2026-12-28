@@ -389,12 +389,13 @@ fn entrega(f: &Ficha) -> Respuesta {
     match f.tipo { Tipo::Llave => Respuesta::Si { variable: f.lugar.clone(), llave: f.secreto.clone() }, Tipo::Cuenta => Respuesta::Cuenta { usuario: f.usuario.clone(), clave: f.secreto.clone() } }
 }
 impl App {
-    /// De qué terminal salió un proceso, y qué agente lo lanzó. Se sigue la cadena de padres: el proceso no puede mentir.
+    /// De qué terminal o chat salió un proceso, y qué agente lo lanzó. Se sigue la cadena de padres: el proceso no puede mentir.
     fn de_quien(&self, pid: i32) -> Option<(u32, i32, Option<u8>)> {
         let arbol = crate::sistema::Arbol::leer();
         let mut cadena = vec![pid];
         while cadena.len() < 64 { match arbol.padre(cadena[cadena.len() - 1]) { Some((p, _)) if p > 1 => cadena.push(p), _ => break } }
         self.paneles.iter().find_map(|(id, p)| {
+            if let Some((pid, a)) = p.charla.as_ref().and_then(|c| c.proceso()) { return cadena.contains(&pid).then_some((*id, pid, Some(a))); }
             let raiz = p.viva.as_ref()?.pid;
             if !cadena.contains(&raiz) { return None; }
             let a = p.agente.as_ref().filter(|a| cadena.contains(&a.pid));
@@ -404,7 +405,7 @@ impl App {
     pub fn llega_pedido(&mut self, p: Pedido) {
         self.vigilar_baul();
         let no = |p: &Pedido, s: &str| { let _ = p.responde.send(Respuesta::No(s.into())); };
-        let Some((panel, quien, agente)) = self.de_quien(p.pid) else { no(&p, "Solo se puede pedir desde una terminal de esta ventana"); return };
+        let Some((panel, quien, agente)) = self.de_quien(p.pid) else { no(&p, "Solo se puede pedir desde una terminal o un chat de esta ventana"); return };
         if self.baul.esperan.iter().filter(|e| e.panel == panel).count() >= 4 { no(&p, "Ya hay varios pedidos esperando respuesta"); return; }
         let id = p.id;
         let titulo = claro(&self.titulo(panel));

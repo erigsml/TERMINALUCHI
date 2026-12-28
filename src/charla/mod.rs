@@ -214,6 +214,8 @@ impl Charla {
         (m.clone().map(|m| m.texto.as_str()).chain([self.campo.t.as_str()]).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n"), m.flat_map(|m| m.adj.clone()).chain(self.adj.clone()).collect())
     }
     pub fn titulo(&self) -> String { if self.g.titulo.is_empty() { "Chat".into() } else { self.g.titulo.clone() } }
+    /// El agente que está abierto ahora mismo, aunque ya hayas elegido otro para el siguiente mensaje.
+    pub fn proceso(&self) -> Option<(i32, u8)> { let m = self.motor.as_ref()?; Some((m.pid()?, motor::agente(&m.clave))) }
     pub fn agente(&self) -> u8 { motor::agente(self.turno.as_ref().map_or(&self.g.motor, |t| &t.motor)) }
     pub fn desde(&self) -> u64 { self.turno.as_ref().map_or(self.g.t, |t| t.desde) }
     pub fn situacion(&self) -> agentes::Situacion { if self.permiso.is_some() { agentes::Situacion::Espera } else if self.fase == Fase::Libre { agentes::Situacion::Listo } else { agentes::Situacion::Trabajando } }

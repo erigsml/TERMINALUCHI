@@ -18,6 +18,8 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 
 ### Arreglos
 
+- El Baúl también responde a los agentes del chat: antes los rechazaba aunque estuviera abierto.
+- «Conectar agentes» ya conecta Grok, y lo muestra como conectado si usa la configuración de Claude Code.
 - La barra de la derecha de un archivo ya se puede arrastrar; también en los cambios de un commit.
 - Una pestaña que se va a una carpeta de fuera del proyecto sale sola de su grupo. Si entra en la de otro proyecto abierto, se une a él. Los grupos hechos a mano no cambian.
 
