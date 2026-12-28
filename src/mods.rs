@@ -17,18 +17,31 @@ static MODS: [Mod; 3] = [
     Mod { nombre: "image-preview", archivos: &archivos!("image-preview": ".claude-plugin/plugin.json", "LICENSE", "hooks/base64.d.ts", "hooks/chip.tsx", "hooks/hooks.json", "hooks/pixels.ts", "hooks/register.tsx", "hooks/window.ts", "types/index.d.ts") },
     Mod { nombre: "sub-meter", archivos: &archivos!("sub-meter": ".claude-plugin/plugin.json", "LICENSE", "hooks/hooks.json", "hooks/register.tsx", "types/index.d.ts") },
 ];
-/// La paleta de «Lectura clara», para que el mod la lea.
-pub const COLORES: &str = "TERMINALUCHI_COLORES";
-static PALETA: parking_lot::Mutex<String> = parking_lot::Mutex::new(String::new());
-pub fn paleta() -> String { PALETA.lock().clone() }
+/// Los colores elegidos: el mod mira este archivo, así cambian también en lo que ya está abierto.
+const COLORES: &str = "colores.txt";
+/// Una paleta de «Lectura clara», para enseñarla en Ajustes.
+pub struct Paleta { pub texto: u32, pub titulo: u32, pub fuerte: u32, pub codigo: u32, pub marca: u32, pub haciendo: u32, pub orden: u32 }
+/// La lee del propio mod, así lo que se enseña es siempre lo que se verá. `claro`: la que va con un tema claro.
+pub fn paleta(clave: &str, claro: bool) -> Option<Paleta> {
+    let t = include_str!("../mods/lectura-clara/hooks/paletas.ts");
+    let busca = if claro { "const CLARA: Paleta = {".into() } else { format!("\n  {clave}: {{") };
+    let l = t.split_once(&busca)?.1.lines().next()?;
+    let c = |k: &str| u32::from_str_radix(l.split_once(&format!(" {k}: '#"))?.1.get(..6)?, 16).ok();
+    Some(Paleta { texto: c("texto")?, titulo: c("titulo")?, fuerte: c("fuerte")?, codigo: c("codigo")?, marca: c("marca")?, haciendo: c("haciendo")?, orden: c("orden")? })
+}
 /// Un bit por mod, en el orden de `MODS`.
 static PUESTOS: AtomicU8 = AtomicU8::new(0);
 
-/// Toma de los ajustes cuáles van. Vale para las terminales que se abran después.
+/// Toma de los ajustes cuáles van y con qué colores. Lo primero vale para las terminales que se abran después.
 pub fn ajustar(c: &Config) {
     let v = [c.mod_lectura, c.mod_fotos, c.mod_uso];
     PUESTOS.store(v.iter().enumerate().fold(0, |b, (i, si)| b | (*si as u8) << i), Relaxed);
-    c.mod_colores.clone_into(&mut PALETA.lock());
+    if !cfg!(test) { colorear(&dir(), &c.mod_colores); }
+}
+fn colorear(en: &Path, clave: &str) {
+    let p = en.join(COLORES);
+    if std::fs::read(&p).ok().as_deref() == Some(clave.as_bytes()) { return; }
+    if let Err(e) = std::fs::create_dir_all(en).and_then(|()| std::fs::write(&p, clave)) { eprintln!("no se pudieron guardar los colores de Claude Code: {e}"); }
 }
 fn dir() -> std::path::PathBuf { crate::config::dir_datos().join("mods") }
 /// Los deja en disco. Solo escribe lo que cambió: Claude Code vigila estas carpetas.
@@ -58,8 +71,10 @@ mod pruebas {
     #[test]
     fn las_paletas_existen() {
         let Some(crate::config::Tipo::Elige(v)) = crate::config::opcion("mod_colores").map(|o| &o.tipo) else { panic!() };
-        let t = include_str!("../mods/lectura-clara/hooks/paletas.ts");
-        for (k, _) in *v { assert!(t.contains(&format!("\n  {k}: {{")), "{k}"); }
+        for (k, _) in *v { assert!(paleta(k, false).is_some(), "{k}"); }
+        assert_eq!(paleta("dracula", false).map(|p| (p.texto, p.orden)), Some((0xf8f8f2, 0x7383b8)));
+        assert_eq!(paleta("dracula", true).map(|p| p.texto), Some(0x1f1f1f));
+        assert!(paleta("otra", false).is_none());
     }
     #[test]
     fn se_escriben_y_se_eligen() {
@@ -71,6 +86,7 @@ mod pruebas {
         assert_eq!(cuales(7).unwrap(), ["lectura-clara", "image-preview", "sub-meter"]);
         assert_eq!(cuales(5).unwrap(), ["lectura-clara", "sub-meter"]);
         assert_eq!(cuales(0), None);
+        for c in ["tokyo", "vscode"] { colorear(&d, c); assert_eq!(std::fs::read_to_string(d.join(COLORES)).unwrap(), c); }
         // Lo que ya está igual no se toca: si no, Claude Code los recargaría.
         let p = d.join("sub-meter/hooks/register.tsx");
         let antes = std::fs::metadata(&p).unwrap().modified().unwrap();

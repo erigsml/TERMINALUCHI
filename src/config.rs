@@ -124,7 +124,7 @@ pub const SECCIONES: [(&str, &str); 8] = [
     ("Terminal", "Historial, sugerencias y portapapeles"),
     ("Pestañas y paneles", "Dónde se abren y cómo se enfocan"),
     ("Chat", "Cómo se ve, qué puede hacer sin preguntar y las tareas aparte"),
-    ("Claude Code", "Mejoras para leerlo en la terminal. Valen desde la próxima que abras"),
+    ("Claude Code", "Mejoras para leerlo en la terminal. Encender o apagar vale desde la próxima que abras"),
     ("Atajos", "Haz clic en uno y presiona la combinación nueva. Suprimir lo quita y Esc cancela."),
     ("Acerca de", "Versión y archivos"),
 ];
@@ -186,7 +186,7 @@ pub static OPCIONES: &[Opcion] = &[
     op(4, "Memoria", "memoria_carpeta", "Carpeta", "Notas .md que también se abren en Obsidian. Si ya tiene cosas, se usa una carpeta propia dentro", Tipo::Carpeta),
     op(4, "Memoria", "memoria_indice", "Lo que recibe cada agente", "Letras del índice al empezar. Las notas enteras las lee solo cuando las necesita", num(1000.0, 20_000.0, 1000.0, "")),
     op(5, "Mods", "mod_lectura", "Lectura clara", "Colores, y una línea fina que marca dónde empieza la respuesta final", Tipo::Si),
-    op(5, "Mods", "mod_colores", "Colores", "Los de Lectura clara: títulos, negritas, código y lo que está corriendo", Tipo::Elige(&[("dracula", "Dracula"), ("vscode", "VS Code"), ("onedark", "One Dark"), ("monokai", "Monokai"), ("tokyo", "Tokyo Night"), ("suave", "Suave")])),
+    op(5, "Mods", "mod_colores", "Colores", "Los de Lectura clara. Cambian al momento, sin reabrir nada", Tipo::Elige(&[("dracula", "Dracula"), ("vscode", "VS Code"), ("onedark", "One Dark"), ("monokai", "Monokai"), ("tokyo", "Tokyo Night"), ("suave", "Suave")])),
     op(5, "Mods", "mod_fotos", "Ver las fotos pegadas", "Pasa el ratón por [Image #1] y se abre. Pide la pantalla completa de Claude Code. De midudev", Tipo::Si),
     op(5, "Mods", "mod_uso", "Uso de tu suscripción", "Abajo a la derecha: lo gastado en 5 horas y en la semana. De midudev", Tipo::Si),
 ];

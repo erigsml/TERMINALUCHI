@@ -20,6 +20,8 @@ pub struct Hoja {
     /// Opción con su lista desplegada.
     abierta: Option<&'static str>,
     lista: Vec<String>,
+    /// Los colores de Claude Code que se señalan con el ratón: se enseñan antes de elegirlos.
+    mira: Option<usize>,
 }
 #[derive(Clone, Copy)]
 enum Cosa { Op(&'static Opcion), Temas, Fotos, Atajo(usize) }
@@ -92,7 +94,7 @@ impl App {
             for t in self.paneles.values().filter_map(|p| p.viva.as_ref()).chain(&self.reserva) { t.configurar(c.historial as usize, crate::app::forma_cursor(&c.cursor)); }
         }
         // La shell precargada ya nació con los de antes.
-        if (a.mod_lectura, &a.mod_colores, a.mod_fotos, a.mod_uso) != (c.mod_lectura, &c.mod_colores, c.mod_fotos, c.mod_uso) { self.reserva = None; }
+        if (a.mod_lectura, a.mod_fotos, a.mod_uso) != (c.mod_lectura, c.mod_fotos, c.mod_uso) { self.reserva = None; }
         if a.shell != c.shell { crate::shell::preferir(&c.shell); }
         if c.tema_sistema && !a.tema_sistema { self.mirar_sistema(); }
         self.poner_tema();
@@ -343,6 +345,7 @@ impl App {
         };
         let h = g.p(54.0);
         self.pintar_opcion(l, g, o, (x, y, w, h));
+        if o.clave == "mod_colores" { return if self.cfg.mod_lectura { self.pintar_colores(l, g, o, x, y + h, w) + g.p(14.0) } else { y + h }; }
         if self.hoja.abierta != Some(o.clave) { return y + h; }
         let (f, alto) = flujo(g, &self.hoja.lista, w);
         let act = match self.cfg.dato(o.clave) { Some(Dato::Txt(s)) => s.to_string(), _ => String::new() };
@@ -376,6 +379,45 @@ impl App {
         match self.cfg.cursor.as_str() { "bloque" => l.rect(e, yy, cw, ch, t.acento), "linea" => l.rect(e, yy + ch - g.p(2.0), cw, g.p(2.0), t.acento), _ => l.rect(e, yy, g.p(2.0), ch, t.acento) }
         l.clip = clip;
         l.borde(x, y, w, h, 9.0 * g.s, t.activo, 255);
+        y + h
+    }
+
+    /// Cómo se verá Claude Code con los colores elegidos, o con los que se señalan.
+    fn pintar_colores(&mut self, l: &mut Lienzo, g: &mut Grafico, o: &Opcion, x: i32, y: i32, w: i32) -> i32 {
+        let t = g.t;
+        let Tipo::Elige(v) = &o.tipo else { return y };
+        let Some((k, nombre)) = self.hoja.mira.and_then(|i| v.get(i)).or_else(|| v.iter().find(|q| q.0 == self.cfg.mod_colores)) else { return y };
+        // Sobre un fondo claro se da por hecho que Claude Code también está en claro.
+        let claro = [16, 8, 0].iter().map(|b| t.fondo >> b & 255).sum::<u32>() > 3 * 128;
+        let Some(c) = crate::mods::paleta(k, claro) else { return y };
+        let (ch, cb, px) = (g.celda.1, g.celda.2, g.px);
+        let m = g.p(16.0);
+        const N: u8 = MONO + 1;
+        let raya = "─".repeat(((w - 2 * m) / g.celda.0.max(1)).max(1) as usize);
+        let lineas: [&[(&str, u32, u8)]; 10] = [
+            &[("● Correr las pruebas…", c.haciendo, MONO)],
+            &[("    npm test -- carrito", c.orden, MONO)],
+            &[(&raya, c.orden, MONO)],
+            &[("● ", c.titulo, MONO), ("El carrito ya suma bien", c.titulo, N)],
+            &[],
+            &[("  El fallo estaba en ", c.texto, MONO), ("el descuento", c.fuerte, N), (", que se aplicaba dos veces.", c.texto, MONO)],
+            &[],
+            &[("  • ", c.marca, MONO), ("Cambié: ", c.fuerte, N), ("src/carrito.ts", c.codigo, MONO), (" y su prueba", c.texto, MONO)],
+            &[("  • ", c.marca, MONO), ("Para verlo: ", c.fuerte, N), ("npm run dev", c.codigo, MONO)],
+            &[("  1. ", c.marca, MONO), ("Abre la tienda y agrega dos productos", c.texto, MONO)],
+        ];
+        let h = ch * lineas.len() as i32 + 2 * m;
+        l.redondo(x, y, w, h, 9.0 * g.s, t.fondo, 255);
+        let clip = l.recortar(x, y, w - m, h);
+        for (i, v) in lineas.iter().enumerate() {
+            let mut e = (x + m) as f32;
+            for (s, color, cara) in *v { e = g.fuentes.texto(l, *cara, px, s, e, (y + m + cb + i as i32 * ch) as f32, *color); }
+        }
+        l.clip = clip;
+        l.borde(x, y, w, h, 9.0 * g.s, t.activo, 255);
+        // Con un tema claro todas se ven igual: se dice, para que no parezca que no cambia.
+        let pie = if claro { "Con tema claro, una sola paleta" } else { nombre };
+        g.der(l, pie, (x + w - m) as f32, (y + g.p(22.0)) as f32, 11.5, t.tenue);
         y + h
     }
 
@@ -466,8 +508,10 @@ impl App {
                 iz -= todo;
                 l.redondo(iz, by, todo, hb, 7.0 * g.s, t.sobre, 255);
                 let mut bx = iz + g.p(2.0);
+                if k == "mod_colores" { self.hoja.mira = None; }
                 for (i, (val, nom)) in v.iter().enumerate() {
                     let en = g.zona((bx, by, an[i], hb), Accion::Opcion(k, i as i32));
+                    if en && k == "mod_colores" { self.hoja.mira = Some(i); }
                     let act = *val == s;
                     if act { l.redondo(bx, by + g.p(2.0), an[i], hb - g.p(4.0), 5.5 * g.s, crate::lienzo::mezclar(t.fondo, t.texto, 52), 255); }
                     g.txt(l, nom, (bx + g.p(11.0)) as f32, cy as f32 + 4.2 * g.s, 12.0, if act || en { t.texto } else { t.tenue });

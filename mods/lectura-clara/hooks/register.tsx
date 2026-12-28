@@ -7,12 +7,16 @@ import { enMarcha, partir } from './partes'
 
 const GUARDADAS = 100
 
-let paleta: Promise<Paleta> | undefined
-/** La de Ajustes, que Terminaluchi pasa en el entorno, según el tema de Claude Code. Se mira una vez por sesión. */
-const colores = ($: EngineInterface) => paleta ??= Promise.all([
-  $.env.get('TERMINALUCHI_COLORES').catch(() => undefined),
-  $.settings.read({ key: 'theme' }).catch(() => ''),
-]).then(([clave, tema]) => elegir(clave, String(tema)))
+/** Cada cuánto se mira si en Ajustes se eligieron otros colores. */
+const CADA_MS = 1000
+const clave = atom({ plugin: 'lectura-clara', key: 'colores' } as const, '')
+/** Terminaluchi deja lo elegido junto a la carpeta del mod, no dentro: ahí Claude Code lo recargaría entero. */
+const elegida = ($: EngineInterface) => $.fs.read(`${$.plugin.root}/../colores.txt`).then(t => t.trim(), () => '').then(t => t || 'dracula')
+let tema: Promise<string> | undefined
+const colores = async ($: EngineInterface): Promise<Paleta> => {
+  tema ??= $.settings.read({ key: 'theme' }).then(String, () => '')
+  return elegir((await read($, clave)) || await elegida($), await tema)
+}
 
 /** Las respuestas que cerraron un turno con trabajo, por su comienzo. */
 const finales = atom({ plugin: 'lectura-clara', key: 'finales' } as const, [])
@@ -20,6 +24,18 @@ const huella = (t: string) => t.trim().slice(0, 300)
 
 // Los comandos, los cambios y sus resultados no se tocan: salen como siempre.
 export const register: Register = on => {
+  // Al cambiar los colores se vuelve a pintar lo que ya está en pantalla.
+  on('session.start', async ($, e, next) => {
+    let puesta = ''
+    const mirar = async () => {
+      const c = await elegida($)
+      if (c !== puesta) { puesta = c; await update($, clave, () => c) }
+    }
+    await mirar()
+    $.clock.every(CADA_MS, mirar)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   let huboTrabajo = false
   on('tool.call', ($, e, next) => { huboTrabajo = true; return next(e) }).catch(($, e, next) => next(e))
   on('turn.complete', async ($, e, next) => {

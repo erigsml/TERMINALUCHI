@@ -24,7 +24,7 @@ pub fn abrir(a: &Pedido) -> std::io::Result<(Pty, Lazo)> {
     let datos = crate::config::dir_datos();
     let texto = |p: &Path| p.to_string_lossy().into_owned();
     let mut env: std::collections::HashMap<String, String> = ENTORNO.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    if let Some(m) = crate::mods::carpetas() { env.insert(crate::mods::VARIABLE.into(), m); env.insert(crate::mods::COLORES.into(), crate::mods::paleta()); }
+    if let Some(m) = crate::mods::carpetas() { env.insert(crate::mods::VARIABLE.into(), m); }
     let (prog, args): (String, Vec<String>) = match a.programa {
         Some(p) => {
             // Con el nombre a secas, Windows miraría primero en la carpeta actual, que puede ser la de un repositorio ajeno.
@@ -45,7 +45,7 @@ pub fn abrir(a: &Pedido) -> std::io::Result<(Pty, Lazo)> {
                     env.insert("TLU_RC".into(), texto(&datos.join("integracion.bash")));
                     // Qué variables pasan a Linux; con «p», la ruta se traduce.
                     let ya = std::env::var("WSLENV").unwrap_or_default();
-                    env.insert("WSLENV".into(), format!("{ya}{}TLU_CLAVE/u:TLU_RC/up:COLORTERM/u:TERM_PROGRAM/u:TERM_PROGRAM_VERSION/u:CLAUDE_CODE_PLUGIN_DIRS/ul:TERMINALUCHI_COLORES/u", if ya.is_empty() || ya.ends_with(':') { "" } else { ":" }));
+                    env.insert("WSLENV".into(), format!("{ya}{}TLU_CLAVE/u:TLU_RC/up:COLORTERM/u:TERM_PROGRAM/u:TERM_PROGRAM_VERSION/u:CLAUDE_CODE_PLUGIN_DIRS/ul", if ya.is_empty() || ya.ends_with(':') { "" } else { ":" }));
                     let mut v: Vec<String> = if a.cwd == crate::config::home() { vec!["--cd".into(), "~".into()] } else { vec![] };
                     // De login primero, para tener el PATH completo. Con IFS vacío la ruta no se parte en los espacios.
                     v.extend(["--exec", "bash", "-lc", "IFS=; exec bash --rcfile $TLU_RC -i"].map(String::from));
