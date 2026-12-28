@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime};
 
-const ANCHO: u32 = 1280;
-const ALTO: u32 = 800;
+pub const ANCHO: u32 = 1280;
+pub const ALTO: u32 = 800;
 const ESPERA: Duration = Duration::from_secs(20);
 
 pub fn es(p: &Path) -> bool { p.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm")) }

@@ -21,6 +21,8 @@ fn leer_foto(p: &Path) -> Option<image::RgbaImage> {
     if pagina::es(p) { return pagina::foto(p); }
     crate::sistema::derecha(p).map(|i| if i.width() > 900 || i.height() > 700 { i.thumbnail(900, 700) } else { i }.into_rgba8())
 }
+/// Cuántas fotos o páginas se leen al mismo tiempo.
+const A_LA_VEZ: usize = 3;
 /// Un adjunto: las fotos se ven encima del chat; lo demás, en su pestaña.
 fn tocar(p: &Path) -> Boton { if es_foto(p) { Boton::Lupa(p.into()) } else { Boton::Ver(p.into()) } }
 /// Un mensaje, una respuesta o un grupo de pasos: de qué cosa a qué cosa va.
@@ -48,6 +50,8 @@ pub struct Vista {
     pub propuestas: HashMap<usize, Propuesta>,
     pub sel: Option<(Sitio, Sitio)>,
     fotos: HashMap<PathBuf, Option<Foto>>,
+    /// Las que se están leyendo: mientras, se ve su hueco.
+    pendientes: HashSet<PathBuf>,
     /// Cuánto se bajó en lo que pide permiso.
     pub permiso: f32,
     zona_permiso: Rect,
@@ -118,7 +122,7 @@ impl Vista {
         let k = b.hoja.lineas.iter().enumerate().filter(|(_, l)| l.y <= py).filter(|(_, l)| l.trozos.first().is_none_or(|t| t.x <= px + 10.0 * s)).max_by_key(|(k, l)| (l.y, *k)).map_or(0, |q| q.0);
         Some(Sitio(i, k, b.hoja.lineas[k].letra_en(px, s, &mut metro(f))))
     }
-    pub fn poner_foto(&mut self, p: PathBuf, im: Option<image::RgbaImage>) { self.fotos.insert(p, im.map(|im| Foto { cuando: std::time::SystemTime::now(), im, lista: None })); self.sucio = 0; }
+    pub fn poner_foto(&mut self, p: PathBuf, im: Option<image::RgbaImage>) { self.pendientes.remove(&p); self.fotos.insert(p, im.map(|im| Foto { cuando: std::time::SystemTime::now(), im, lista: None })); self.sucio = 0; }
     /// La página tal como se dibujó, sin achicar.
     pub fn entera(&self, p: &Path) -> Option<image::RgbaImage> { Some(self.fotos.get(p)?.as_ref()?.im.clone()) }
     /// Las fotos y páginas entre las que se pasa desde esta: las de las respuestas, o las que adjuntó la persona. Repetida, vale la última.
@@ -142,6 +146,14 @@ impl Vista {
             Some(None) => None,
             None => { if !pide.iter().any(|q| q == p) { pide.push(p.into()); } None }
         }
+    }
+    /// Lo mismo, pero mientras se lee deja su hueco. El de una página mide lo que medirá: así nada salta al llegar.
+    fn foto_o_hueco(&self, p: &Path, w: i32, h: i32, pide: &mut Vec<PathBuf>) -> Option<(i32, i32)> {
+        let m = self.foto(p, w, h, pide);
+        if m.is_some() || self.fotos.contains_key(p) && !self.pendientes.contains(p) { return m; }
+        let (a, b) = if pagina::es(p) { (pagina::ANCHO as f32, pagina::ALTO as f32) } else { (4.0, 3.0) };
+        let e = (w as f32 / a).min(h as f32 / b);
+        Some(((a * e) as i32, (b * e) as i32))
     }
     fn pintar_foto(&mut self, l: &mut Lienzo, p: &Path, r: Rect, radio: f32) -> bool {
         let Some(Some(f)) = self.fotos.get_mut(p) else { return false };
@@ -211,7 +223,7 @@ impl Vista {
                     // Lo que imprime un comando no abre páginas: solo lo que escribe un agente.
                     let paginas = de != super::ejecutar::DE;
                     let esto = &*self;
-                    let mut h = componer(texto, ancho as f32, s, &mut |r| { let r = PathBuf::from(crate::config::expandir(r.strip_prefix("file://").unwrap_or(r))); let web = paginas && pagina::es(&r); (r.is_absolute() && (web || es_foto(&r)) && !(cfg!(windows) && crate::visor::de_red(&r.to_string_lossy()))).then(|| if web { esto.foto(&r, ancho, p(560.0), pide) } else { esto.foto(&r, p(440.0).min(ancho), p(320.0), pide) }).flatten().map(|m| (r, m.0, m.1)) }, &mut metro(f));
+                    let mut h = componer(texto, ancho as f32, s, &mut |r| { let r = PathBuf::from(crate::config::expandir(r.strip_prefix("file://").unwrap_or(r))); let web = paginas && pagina::es(&r); (r.is_absolute() && (web || es_foto(&r)) && !(cfg!(windows) && crate::visor::de_red(&r.to_string_lossy()))).then(|| if web { esto.foto_o_hueco(&r, ancho, p(560.0), pide) } else { esto.foto_o_hueco(&r, p(440.0).min(ancho), p(320.0), pide) }).flatten().map(|m| (r, m.0, m.1)) }, &mut metro(f));
                     h.rutas(&mut |r| super::ruta_de(cwd, r).map(|p| p.to_string_lossy().into()));
                     b.h = h.h + p(12.0);
                     b.hoja = h;
@@ -761,7 +773,14 @@ impl App {
                     Adorno::Cita => l.redondo(z.0, z.1, z.2, z.3, 1.5 * s, t.activo, 255),
                     Adorno::Raya => l.rect(z.0, z.1, z.2, 1, t.linea),
                     Adorno::Celda => l.borde(z.0, z.1, z.2, z.3, 0.0, t.linea, 255),
-                    Adorno::Foto(p) => { c.v.pintar_foto(l, p, z, 9.0 * s); if let Some(k) = recorte(z, area) { g.zona(k, Accion::Charla(id, Boton::Lupa(p.clone()))); } }
+                    Adorno::Foto(p) => if c.v.pintar_foto(l, p, z, 9.0 * s) { if let Some(k) = recorte(z, area) { g.zona(k, Accion::Charla(id, Boton::Lupa(p.clone()))); } } else {
+                        l.redondo(z.0, z.1, z.2, z.3, 9.0 * s, mezclar(t.fondo, t.texto, 14), 255);
+                        l.borde(z.0, z.1, z.2, z.3, 9.0 * s, t.linea, 255);
+                        let q = if pagina::es(p) { "Dibujando la página…" } else { "Cargando la imagen…" };
+                        let (cx, cy) = (z.0 as f32 + (z.2 as f32 - g.ancho(q, 12.5) - 16.0 * s) / 2.0, (z.1 + z.3 / 2) as f32);
+                        crate::interfaz::giro(l, g, cx, cy);
+                        g.txt(l, q, cx + 16.0 * s, cy + 4.4 * s, 12.5, t.tenue);
+                    },
                 }
             }
             for (z, q) in &b.toques {
@@ -860,11 +879,18 @@ impl App {
             }
         }
         g.s = normal;
-        // Las fotos nuevas se preparan aparte, una tras otra.
+        // Las fotos nuevas se preparan aparte, unas pocas a la vez: cada página abre un navegador.
         if !pide.is_empty() {
-            for p in &pide { c.v.fotos.insert(p.clone(), None); }
-            let px = self.proxy.clone();
-            std::thread::spawn(move || for p in pide { let im = leer_foto(&p); let _ = px.send_event(Aviso::FotoCharla(id, p, im)); });
+            for p in &pide { c.v.fotos.insert(p.clone(), None); c.v.pendientes.insert(p.clone()); }
+            let (hilos, cola) = (pide.len().min(A_LA_VEZ), std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(pide))));
+            for _ in 0..hilos {
+                let (cola, px) = (cola.clone(), self.proxy.clone());
+                std::thread::spawn(move || loop {
+                    let Some(p) = cola.lock().unwrap().pop_front() else { break };
+                    let im = leer_foto(&p);
+                    let _ = px.send_event(Aviso::FotoCharla(id, p, im));
+                });
+            }
         }
     }
     /// Arriba, siempre a la vista: en qué proyecto y en qué rama se está. Devuelve lo que queda para el chat.
@@ -1031,6 +1057,20 @@ mod pruebas {
         let (_, b, yb) = marcado(&v, &mut g, x0, 1, 2, 2, 7).unwrap();
         let (a, b) = (v.sitio(a, ya, 1.0, &mut g.fuentes).unwrap(), v.sitio(b, yb, 1.0, &mut g.fuentes).unwrap());
         for par in [(a, b), (b, a)] { v.sel = Some(par); assert_eq!(v.seleccion().as_deref(), Some("negrita con código y ✅ emoji\n\n• lista")); }
+    }
+    #[test]
+    fn mientras_llega_deja_su_hueco() {
+        let (mut v, mut pide) = (Vista::default(), vec![]);
+        let p = Path::new("/a/b.html");
+        assert_eq!(v.foto_o_hueco(p, 640, 560, &mut pide), Some((640, 400)));
+        assert_eq!(pide, [p]);
+        (v.fotos.insert(p.into(), None), v.pendientes.insert(p.into()));
+        assert_eq!(v.foto_o_hueco(p, 640, 560, &mut pide), Some((640, 400)));
+        // Si no se pudo, vuelve a ser un enlace. Si llegó, ocupa lo mismo.
+        v.poner_foto(p.into(), None);
+        assert_eq!(v.foto_o_hueco(p, 640, 560, &mut pide), None);
+        v.poner_foto(p.into(), Some(image::RgbaImage::new(1280, 800)));
+        assert_eq!((v.foto_o_hueco(p, 640, 560, &mut pide), pide.len()), (Some((640, 400)), 1));
     }
     #[test]
     fn la_barra_se_arrastra() {

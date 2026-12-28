@@ -105,6 +105,8 @@ fn dentro(h: &mut Hoja, t: &str, e: Estilo) -> Vec<Tramo> {
             '*' if resto.starts_with('*') && (neg || resto[1..].contains("**")) => { sale(&mut v, neg); neg = !neg; r = &resto[1..]; continue; }
             // Las cursivas se quedan en letra normal, sin los asteriscos.
             '*' if resto.starts_with(|c: char| !c.is_whitespace() && c != '*') && !antes.is_alphanumeric() => if let Some(q) = resto.find('*').filter(|q| !resto[..*q].ends_with(' ')) { suelto.push_str(&resto[..q]); r = &resto[q + 1..]; antes = 'x'; continue; },
+            // Una imagen que no se puede ver queda como enlace, sin su marca.
+            '!' if resto.starts_with('[') && enlace(resto).is_some() => { r = resto; continue; }
             '[' => if let Some((txt, url, k)) = enlace(r) {
                 sale(&mut v, neg);
                 h.enlaces.push(url);
@@ -315,6 +317,7 @@ mod pruebas {
         assert_eq!(h.enlaces, ["https://e.com/a_(b)", "https://f.com"]);
         assert_eq!(h.codigos, ["  k"]);
         assert!(h.adornos.iter().any(|a| matches!(&a.1, Adorno::Foto(r) if r.ends_with("a.png"))));
+        assert_eq!(todo(&ver("ve ![la foto](/no.gif) ya", 900.0)), "ve la foto ya");
         // Marcas sin pareja y cosas a medio escribir se quedan como están.
         for t in ["a ` b", "**a", "[x](", "[]()", "\\", "| a |", "```", "ñ*ñ", "![", "*"] { ver(t, 200.0); }
         assert_eq!(todo(&ver("a ` b ** c", 900.0)), "a ` b ** c");
