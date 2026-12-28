@@ -6,7 +6,7 @@ use zeno::{Cap, Join, Mask, Stroke, Transform};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Icono {
     Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode,
-    Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso,
+    Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso, Medidor,
     Historial, Globo, Derecha, Izquierda, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
     Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Escudo, EscudoMitad, Cerradura, Ojo, OjoTapado, Ramas, EscudoNo, EscudoSi, Rejilla, Grafo, Papelera,
 }
@@ -33,6 +33,7 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         Archivo => ("M6 3H14L19 8V21H6ZM14 3V8H19", false),
         Chat => ("M5 4H19A2 2 0 0 1 21 6V15A2 2 0 0 1 19 17H11L6 21V17H5A2 2 0 0 1 3 15V6A2 2 0 0 1 5 4Z", false),
         Globo => ("M5 4H19A2 2 0 0 1 21 6V15A2 2 0 0 1 19 17H11L6 21V17H5A2 2 0 0 1 3 15V6A2 2 0 0 1 5 4Z", true),
+        Medidor => ("M4.6 17.5A9 9 0 1 1 19.4 17.5M12 13L16 8.5M12 13V13.1", false),
         Pulso => ("M3 12H7L10 4L14 20L17 12H21", false),
         Historial => ("M12 4A8 8 0 1 1 4.6 9M4 4V9H9M12 8V12.5L15 14.5", false),
         Derecha => ("M9 6L15 12L9 18", false),

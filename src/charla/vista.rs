@@ -539,7 +539,7 @@ impl App {
                 let w = wt + wb + 8.0 * s;
                 if der - w < izq as f32 + 10.0 * s { break; }
                 let z = ((der - w) as i32 - g.p(6.0), y + h + g.p(4.0), w as i32 + g.p(12.0), g.p(22.0));
-                let en = g.zona(z, Accion::Uso);
+                let en = g.zona(z, Accion::Limites);
                 if en { l.redondo(z.0, z.1, z.2, z.3, 6.0 * s, t.sobre, 255); }
                 let k = if u >= alto { t.rojo } else if u >= medio { t.ambar } else if en { t.texto } else { t.apagado };
                 let (bx, by, bh) = ((der - w) as i32, py as i32 - g.p(6.0), g.p(4.0));

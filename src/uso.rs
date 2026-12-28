@@ -48,12 +48,12 @@ fn epoca(s: &str) -> Option<u32> {
     let dias = e * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
     Some((dias * 86400 + n(11, 13)? * 3600 + n(14, 16)? * 60 + n(17, 19)?) as u32)
 }
-fn recorrer(d: &Path, prof: u8, f: &mut impl FnMut(PathBuf, u64, u64)) {
+fn recorrer(d: &Path, prof: u8, fin: &str, f: &mut impl FnMut(PathBuf, u64, u64)) {
     let Ok(r) = std::fs::read_dir(d) else { return };
     for e in r.flatten() {
         let Ok(t) = e.file_type() else { continue };
-        if t.is_dir() { if prof < 6 { recorrer(&e.path(), prof + 1, f) } }
-        else if e.file_name().as_encoded_bytes().ends_with(b".jsonl") {
+        if t.is_dir() { if prof < 6 { recorrer(&e.path(), prof + 1, fin, f) } }
+        else if e.file_name().as_encoded_bytes().ends_with(fin.as_bytes()) {
             if let Ok(m) = e.metadata() {
                 let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
                 f(e.path(), m.len(), t);
@@ -73,7 +73,7 @@ pub fn indexar() -> Indice {
     let raiz = home().join(".claude/projects");
     let mut vistos = HashSet::new();
     let mut lista = Vec::new();
-    recorrer(&raiz, 0, &mut |p, n, t| lista.push((p, n, t)));
+    recorrer(&raiz, 0, ".jsonl", &mut |p, n, t| lista.push((p, n, t)));
     let mut cambio = false;
     use memchr::memmem::Finder;
     let (b_uso, b_tit, b_pro, b_dur, b_usr) = (Finder::new(b"\"usage\":{"), Finder::new(b"\"type\":\"ai-title\""), Finder::new(b"\"type\":\"custom-title\""), Finder::new(b"\"subtype\":\"turn_duration\""), Finder::new(b"\"type\":\"user\""));
@@ -218,10 +218,8 @@ fn nombre_modelo(m: &str) -> String {
     format!("{}{} {}", c.next().map(|x| x.to_uppercase().to_string()).unwrap_or_default(), c.as_str(), num.join("."))
 }
 
-/// `dias` = 0 significa todo.
-pub fn resumir(dias: u32, filtro: Option<u8>) -> Resumen {
+fn registros() -> HashMap<u64, Reg> {
     let b = std::fs::read(dir_cache().join("registros.bin")).unwrap_or_default();
-    let meta: Meta = std::fs::read(dir_cache().join("indice.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     const N: usize = std::mem::size_of::<Reg>();
     // El mismo mensaje puede aparecer varias veces (respuesta por partes, sesión bifurcada): vale el mayor.
     let mut u: HashMap<u64, Reg> = HashMap::with_capacity(b.len() / N / 2);
@@ -229,7 +227,26 @@ pub fn resumir(dias: u32, filtro: Option<u8>) -> Resumen {
         let r = unsafe { std::ptr::read_unaligned(c.as_ptr() as *const Reg) };
         u.entry(r.id).and_modify(|x| if r.salida > x.salida { *x = Reg { ts: x.ts, ..r } }).or_insert(r);
     }
-    drop(b);
+    u
+}
+/// Los tokens de Claude y de Grok, de entrada y de salida: hoy, en 7 días y en 30.
+pub fn gastado() -> [[u64; 3]; 2] {
+    let hoy = crate::sistema::local((crate::terminal::ahora_ms() / 1000) as u32).0;
+    let mut s = [[0; 3]; 2];
+    let mut suma = |k: usize, ts: u32, n: u64| { let d = hoy - crate::sistema::local(ts).0; for (i, m) in [1, 7, 30].into_iter().enumerate() { if (0..m).contains(&d) { s[k][i] += n; } } };
+    for r in registros().values().filter(|r| r.tipo == USO && r.agente == CLAUDE) { suma(0, r.ts, r.entrada + r.salida as u64); }
+    recorrer(&home().join(".grok/sessions"), 0, "usage.json", &mut |p, _, _| {
+        let v: serde_json::Value = std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        for t in v["turns"].as_array().into_iter().flatten() { if let (Some(ts), Some(n)) = (t["endedAt"].as_str().and_then(epoca), t["totalTokens"].as_u64()) { suma(1, ts, n); } }
+    });
+    crate::sistema::soltar_memoria();
+    s
+}
+
+/// `dias` = 0 significa todo.
+pub fn resumir(dias: u32, filtro: Option<u8>) -> Resumen {
+    let u = registros();
+    let meta: Meta = std::fs::read(dir_cache().join("indice.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let hoy_ts = (crate::terminal::ahora_ms() / 1000) as u32;
     let hoy = crate::sistema::local(hoy_ts).0;
     let primero = u.values().filter(|r| filtro.is_none_or(|f| f == r.agente)).map(|r| r.ts).min().unwrap_or(hoy_ts);

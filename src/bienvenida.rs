@@ -22,7 +22,7 @@ const HOJAS: [Hoja; 7] = [
     Hoja { ic: Icono::Ramas, corto: "Delega", tit: "Uno dirige, los demás trabajan", dice: "Pídele que levante otras sesiones con el agente y el modelo que tú digas.", pasos: ["«Levanta otra sesión con Grok que revise los tests»", "Sale en la barra, debajo de la que la pidió", "Al terminar le cuenta el resultado, y queda en la lista"] },
     Hoja { ic: Icono::Rama, corto: "Tareas aparte", tit: "Prueba sin tocar tu proyecto", dice: "El agente trabaja en una copia con su propia rama de git. Tú decides si se une.", pasos: ["Toca la carpeta, debajo del campo, y elige la copia", "Revisa con «Ver cambios»", "«Aceptar y unir», o descartar sin perder nada tuyo"] },
     Hoja { ic: Icono::EscudoSi, corto: "Permisos", tit: "Tú pones la confianza", dice: "Desde preguntarte todo hasta no preguntar nada. Se cambia en cualquier momento.", pasos: ["Toca el candado, debajo del campo", "Con acceso total ejecuta sin preguntar", "En Ajustes eliges con cuál empiezan los chats"] },
-    Hoja { ic: Icono::Pulso, corto: "Tu consumo", tit: "Cuánto te queda, a la vista", dice: "Cada suscripción, con lo que usaste y cuándo se renueva.", pasos: ["Toca el porcentaje, debajo del chat", "O el pulso, arriba a la derecha", "Avisa si vas más rápido de la cuenta"] },
+    Hoja { ic: Icono::Pulso, corto: "Tu consumo", tit: "Cuánto te queda, a la vista", dice: "Cada suscripción, con lo que usaste y cuándo se renueva.", pasos: ["Toca el porcentaje, debajo del chat", "O el medidor, arriba a la derecha", "Avisa si vas más rápido de la cuenta"] },
 ];
 fn marca() -> std::path::PathBuf { config::dir_estado().join("bienvenida") }
 

@@ -524,6 +524,7 @@ impl App {
                 let v = l.recortar(r.0, r.1, r.2, r.3);
                 let propia = self.paneles.get(&id).and_then(|p| p.propia);
                 if propia == Some(Propia::Uso) { self.pintar_uso(l, g, r); }
+                else if propia == Some(Propia::Limites) { self.pintar_consumo(l, g, r); }
                 else if propia == Some(Propia::Ajustes) { self.pintar_ajustes(l, g, r); }
                 else if propia == Some(Propia::Sub) { self.pintar_sub(l, g, r); }
                 else if propia == Some(Propia::Memoria) { self.pintar_memoria(l, g, r); }
@@ -779,6 +780,8 @@ impl App {
         x -= lado + g.p(2.0);
         g.boton(l, Icono::Pulso, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Uso)), Accion::Uso);
         x -= lado + g.p(2.0);
+        g.boton(l, Icono::Medidor, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Limites)), Accion::Limites);
+        x -= lado + g.p(2.0);
         g.boton(l, Icono::Grafo, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Memoria)), Accion::VerMemoria);
         // Las pestañas llegan hasta donde quepan después el «+» y su flecha, con aire antes de los botones.
         let fin = self.pintar_espera(l, g, x - g.p(8.0), alto) - lado - g.p(38.0);
@@ -832,7 +835,7 @@ impl App {
             let (cx, cy) = ((x + g.p(18.0)) as f32, alto as f32 / 2.0);
             match ag {
                 Some((a, s)) => { let a = &AGENTES[a as usize]; g.icono(l, a.icono, cx, cy, 14.0, a.color); punto_estado(l, g, cx + 7.0 * g.s, cy - 6.0 * g.s, s, if act { fondo_act } else { t.barra }); }
-                None => g.icono(l, if let Some(q) = p.and_then(|p| p.propia) { match q { Propia::Uso => Icono::Pulso, Propia::Ajustes => Icono::Ajustes, Propia::Sub => Icono::Ramas, Propia::Memoria => Icono::Grafo } } else if p.is_some_and(|p| p.vista.as_ref().is_some_and(|v| v.sucio())) { Icono::Lapiz } else if p.is_some_and(|p| p.vista.is_some()) { Icono::Archivo } else { Icono::Terminal }, cx, cy, 14.0, if act { t.texto } else { t.apagado }),
+                None => g.icono(l, if let Some(q) = p.and_then(|p| p.propia) { match q { Propia::Uso => Icono::Pulso, Propia::Limites => Icono::Medidor, Propia::Ajustes => Icono::Ajustes, Propia::Sub => Icono::Ramas, Propia::Memoria => Icono::Grafo } } else if p.is_some_and(|p| p.vista.as_ref().is_some_and(|v| v.sucio())) { Icono::Lapiz } else if p.is_some_and(|p| p.vista.is_some()) { Icono::Archivo } else { Icono::Terminal }, cx, cy, 14.0, if act { t.texto } else { t.apagado }),
             }
             let cerrar = (en || act) && an > g.p(70.0);
             let max = (an - g.p(if cerrar { 58.0 } else { 40.0 })) as f32;
@@ -1540,9 +1543,6 @@ impl App {
     /// Ocupa la pestaña entera. Las medidas están pensadas para 1024×586 y crecen con ella.
     fn pintar_uso(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect) {
         let t = g.t;
-        // Arriba, lo que queda de cada suscripción; si no hay sitio para todo, lo demás cede.
-        let c = self.pintar_consumo(l, g, z);
-        let z = (z.0, z.1 + c, z.2, (z.3 - c).max(g.p(120.0)));
         let (w, h) = (z.2 as f32, z.3 as f32);
         let fy = h / 586.0;
         let k = (w / 1024.0).min(fy).clamp(0.8 * g.s, 1.7 * g.s);

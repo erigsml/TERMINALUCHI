@@ -58,6 +58,8 @@ pub enum Aviso {
     /// Los archivos de la carpeta de un chat, para mencionarlos con «@».
     Listado(u32, Vec<String>),
     Consumo(&'static str, Result<crate::charla::consumo::Cuenta, String>),
+    /// Lo que gastó cada agente: hoy, en 7 días y en 30.
+    Gastado(crate::charla::consumo::Gastos),
     /// Los que ofrece ahora, por su id.
     Modelos(&'static str, Vec<String>),
     FotoCharla(u32, std::path::PathBuf, Option<image::RgbaImage>),

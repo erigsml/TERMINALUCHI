@@ -46,7 +46,7 @@ pub enum Accion {
     Pestana(usize), CerrarPestana(usize), NuevaPestana,
     AlternarBarra, Modo(bool), AnchoBarra,
     NuevaSesion(u8), Buscador, IrPanel(u32), /** La barra de una terminal. */ Rodar(u32), Subs(u32), MasSubs(u32), VerSub(u32, String), Seccion(u8), Retomar(String), Historial,
-    Uso, MirarConsumo, RangoUso(u32), FiltroUso(Option<u8>),
+    Uso, Limites, MirarConsumo, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
     /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, Lupa(crate::lupa::Toca), GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
     Arbol(PathBuf, bool), Menu(Orden), Charla(u32, crate::charla::Boton), BuscarOtro(bool), CerrarBusqueda, VerMemoria, Memoria(crate::memoria::vista::Toque),
@@ -126,7 +126,7 @@ fn hacia(a: (f32, f32), b: (f32, f32), z: Rect) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Propia { Uso, Ajustes, /** Un subagente. */ Sub, Memoria }
+pub enum Propia { /** Estadísticas. */ Uso, /** Lo que queda de cada suscripción. */ Limites, Ajustes, /** Un subagente. */ Sub, Memoria }
 pub struct Panel {
     pub viva: Option<Terminal>,
     pub shell: Shell,
@@ -683,7 +683,7 @@ impl App {
     pub fn abrir_propia(&mut self, q: Propia) -> bool {
         if let Some(id) = self.panel_de(q) { self.ir_a(id); return false; }
         let id = self.nuevo_panel(self.cwd(self.foco()), None, None);
-        if let Some(p) = self.paneles.get_mut(&id) { p.propia = Some(q); p.nombre = match q { Propia::Uso => "Estadísticas", Propia::Ajustes => "Ajustes", Propia::Sub => "Subagente", Propia::Memoria => "Memoria" }.into(); }
+        if let Some(p) = self.paneles.get_mut(&id) { p.propia = Some(q); p.nombre = match q { Propia::Uso => "Estadísticas", Propia::Limites => "Uso", Propia::Ajustes => "Ajustes", Propia::Sub => "Subagente", Propia::Memoria => "Memoria" }.into(); }
         self.insertar_pestana(id);
         true
     }
@@ -750,7 +750,7 @@ impl App {
     }
     fn quitar_panel(&mut self, id: u32, el: &ActiveEventLoop) {
         self.apuntar_hija(id);
-        match self.paneles.remove(&id).and_then(|p| p.propia) { Some(Propia::Uso) => self.uso = None, Some(Propia::Sub) => self.sub = None, Some(Propia::Ajustes) => { self.temas = vec![]; self.grabando = None; } Some(Propia::Memoria) => self.mem = None, None => {} }
+        match self.paneles.remove(&id).and_then(|p| p.propia) { Some(Propia::Uso) => self.uso = None, Some(Propia::Limites) => self.consumo.des = 0.0, Some(Propia::Sub) => self.sub = None, Some(Propia::Ajustes) => { self.temas = vec![]; self.grabando = None; } Some(Propia::Memoria) => self.mem = None, None => {} }
         if let Some(i) = self.pestanas.iter().position(|p| p.todas().contains(&id)) {
             let mut p = self.pestanas.remove(i);
             if let Some(a) = &mut p.abajo {
@@ -1352,7 +1352,8 @@ impl App {
             Accion::Seccion(k) => { if let Some(i) = self.plegadas.iter().position(|x| *x == k) { self.plegadas.remove(i); } else { self.plegadas.push(k); } self.guardar(); }
             Accion::Retomar(id) => self.retomar(&id),
             Accion::Historial => { self.historial = !self.historial; self.desliza = 0.0; if self.historial { self.mirar_externos(); self.indexar(); } }
-            Accion::Uso => { self.mirar_consumo(false); if self.abrir_propia(Propia::Uso) { self.indexar(); self.resumir(30, None); } }
+            Accion::Limites => { self.abrir_propia(Propia::Limites); self.mirar_consumo(false); if self.consumo.gastado.is_empty() { self.indexar(); } }
+            Accion::Uso => { if self.abrir_propia(Propia::Uso) { self.indexar(); self.resumir(30, None); } }
             Accion::MirarConsumo => self.mirar_consumo(true),
             Accion::RangoUso(d) => { let f = self.uso.as_ref().and_then(|u| u.filtro); self.resumir(d, f) }
             Accion::FiltroUso(f) => { let d = self.uso.as_ref().map(|u| u.dias).unwrap_or(30); self.resumir(d, f) }
@@ -2156,6 +2157,7 @@ impl App {
         if let (Some(Accion::Panel(id)), Some(d)) = (&z, &mut self.sub) {
             if self.paneles.get(id).is_some_and(|p| p.propia == Some(Propia::Sub)) { d.girar(-lineas * 18.0 * s); self.repintar(); return; }
         }
+        if let Some(Accion::Panel(id)) = z && self.paneles.get(&id).is_some_and(|p| p.propia == Some(Propia::Limites)) { self.consumo.des -= lineas * 18.0 * s; self.repintar(); return; }
         if self.girar_ajustes(lineas) || self.girar_memoria(lineas) { return; }
         if let Some(Accion::Panel(id) | Accion::Charla(id, _)) = z { if self.charla(id).is_some() { self.girar_charla(id, -lineas * 18.0 * s); self.repintar(); return; } }
         if let Some(Accion::Panel(id) | Accion::Vista(id, _)) = z {
@@ -2281,6 +2283,7 @@ impl App {
                 "marca" => { let p = PathBuf::from(r); self.tocar_editor(Toque::Carpeta(p)) }
                 "baul" => self.ver_baul(),
                 "va_uso" => self.accion(Accion::Uso, el),
+                "va_limites" => self.accion(Accion::Limites, el),
                 "va_ajustes" => { self.accion(Accion::VerAjustes, el); self.accion(Accion::Ajustes(r.parse().unwrap_or(0)), el); }
                 "baul_en" => { let z = self.g.as_ref().and_then(|g| g.zonas.iter().find(|z| matches!(&z.1, Accion::Baul(q) if format!("{q:?}") == r)).map(|z| z.0)); if let Some(z) = z { self.mover(z.0 as f32 + 5.0, z.1 as f32 + 5.0); self.boton(true, MouseButton::Left, el); self.boton(false, MouseButton::Left, el); } else { eprintln!("[baul_en] no está: {r}"); } }
                 "puertos" => self.accion(Accion::Puertos, el),
@@ -2484,6 +2487,7 @@ impl ApplicationHandler<Aviso> for App {
             Aviso::Orquesta(id, n, a, tx) => { let _ = tx.send(self.orquestar(id, &n, &a)); }
             Aviso::Listado(id, v) => { if let Some(c) = self.charla(id) { c.listado(v); } self.repintar(); }
             Aviso::Consumo(k, r) => self.llega_consumo(k, r),
+            Aviso::Gastado(v) => { self.consumo.gastado = v; self.repintar(); }
             Aviso::Modelos(k, v) => self.llegan_modelos(k, v),
             Aviso::Adjuntos(id, r, t) => self.adjuntos(id, r, t),
             Aviso::FotoCharla(id, p, im) => { if let Some(c) = self.charla(id) { c.v.poner_foto(p.clone(), im); } self.repasar_lupa(&p); self.repintar(); }
@@ -2539,7 +2543,7 @@ impl ApplicationHandler<Aviso> for App {
                 if self.modo_archivos && self.barra { self.situar_arbol(true); }
                 self.guardar();
             }
-            Aviso::Indice(i) => { self.indice = *i; self.indexando = false; if self.panel_de(Propia::Uso).is_some() { let (d, f) = self.uso.as_ref().map(|u| (u.dias, u.filtro)).unwrap_or((30, None)); self.resumir(d, f); } self.repintar(); }
+            Aviso::Indice(i) => { self.indice = *i; self.indexando = false; if self.panel_de(Propia::Limites).is_some() { self.contar_gastado(); } if self.panel_de(Propia::Uso).is_some() { let (d, f) = self.uso.as_ref().map(|u| (u.dias, u.filtro)).unwrap_or((30, None)); self.resumir(d, f); } self.repintar(); }
             Aviso::Marcas(v) => self.llegan_marcas(v),
             Aviso::Puertos(v) => self.llegan_puertos(v),
             Aviso::Historia(s, b) => self.sumar_historia(s, &b),

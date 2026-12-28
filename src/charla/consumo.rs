@@ -1,12 +1,12 @@
 //! Cuánto queda de cada suscripción. Lo dicen los propios agentes, con su sesión: aquí nunca se leen sus credenciales
-//! ni se gasta un mensaje. Grok no lo informa, y así se muestra.
+//! ni se gasta un mensaje. Grok no lo informa, y así se muestra. Es la página «Uso»; Estadísticas va aparte.
 use crate::agentes::{self, AGENTES};
 use crate::app::{Accion, App, Rect};
 use crate::iconos::Icono;
 use crate::interfaz::Grafico;
-use crate::lienzo::{Lienzo, mezclar};
+use crate::lienzo::Lienzo;
 use crate::terminal::{Aviso, ahora_ms};
-use crate::uso::hace;
+use crate::uso::{corto, hace};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -19,9 +19,12 @@ pub struct Ventana { pub nombre: String, pub usado: f32, pub vuelve: u64, #[serd
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Cuenta { #[serde(default)] pub plan: String, pub v: Vec<Ventana>, /** Cuándo se leyó. */ pub t: u64 }
 #[derive(Default)]
-pub struct Consumo { pub c: BTreeMap<String, Cuenta>, pub leyendo: usize, pub fallas: BTreeMap<String, String>, pedido: u64 }
+pub struct Consumo { pub c: BTreeMap<String, Cuenta>, pub leyendo: usize, pub fallas: BTreeMap<String, String>, pub gastado: Gastos, /** Cuánto se bajó en la página. */ pub des: f32, pedido: u64 }
+/// Tokens de cada agente: hoy, en 7 días y en 30.
+pub type Gastos = BTreeMap<&'static str, [u64; 3]>;
 const HORAS5: u64 = 5 * 3600;
 const SEMANA: u64 = 7 * 86400;
+const MES: u64 = 30 * 86400;
 /// No se vuelve a preguntar solo antes de esto.
 const CADA: u64 = 5 * 60 * 1000;
 
@@ -83,6 +86,18 @@ fn de_antigravity(r: &Value) -> Cuenta {
     }).collect::<Vec<_>>()).collect();
     Cuenta { v, ..Default::default() }
 }
+/// opencode suma lo de su cuenta: el plan Go y los presupuestos que le hayan puesto. Con solo modelos gratis no hay nada que medir.
+fn de_opencode(r: &Value) -> Cuenta {
+    let d = &r["data"];
+    let ventana = |nombre: String, q: &Value, usado: f64, dura| Ventana { nombre, usado: usado as f32, vuelve: q["resetsAt"].as_f64().unwrap_or(0.0) as u64 / 1000, dura };
+    let mut v: Vec<Ventana> = [("rolling", "5 horas", HORAS5), ("weekly", "Semana", SEMANA), ("monthly", "Mes", MES)].into_iter().filter_map(|(k, n, dura)| { let q = &d["go"][k]; Some(ventana(n.into(), q, if q["limited"] == true { 1.0 } else { q["percent"].as_f64()? / 100.0 }, dura)) }).collect();
+    v.extend(d["budgets"].as_array().into_iter().flatten().filter_map(|q| {
+        let (de, tope) = (q["models"].as_array().into_iter().flatten().filter_map(|m| m["name"].as_str()).collect::<Vec<_>>().join(", "), q["limit"].as_f64()?);
+        Some(ventana(if de.is_empty() { "Presupuesto".into() } else { format!("Presupuesto · {de}") }, q, if tope > 0.0 { q["spent"].as_f64()? / tope } else { 1.0 }, 0))
+    }));
+    Cuenta { plan: if d["go"].is_object() { "Go".into() } else { String::new() }, v, t: 0 }
+}
+fn gasto_opencode(r: &Value) -> u64 { let q = &r["tokens"]; [&q["input"], &q["output"], &q["reasoning"], &q["cache"]["read"], &q["cache"]["write"]].iter().filter_map(|n| n.as_u64()).sum() }
 /// Ejecuta una orden de un agente y devuelve lo que dijo. Desde una carpeta propia y vacía, y sin esperarla para siempre.
 pub fn consultar(clave: &str, args: &[&str]) -> Option<String> {
     let dir = crate::config::dir_estado().join("consulta");
@@ -96,6 +111,11 @@ pub fn consultar(clave: &str, args: &[&str]) -> Option<String> {
     r.ok()?.ok()
 }
 fn preguntar(clave: &str) -> Result<Cuenta, String> {
+    if clave == "opencode" {
+        let r: Value = consultar(clave, &["api", "GET", "/api/experimental/usage/limits", "--standalone"]).and_then(|s| serde_json::from_str(&s).ok()).ok_or("no respondió")?;
+        let c = de_opencode(&r);
+        return if c.v.is_empty() { Err("Sin un plan de opencode conectado: no hay límite que medir".into()) } else { Ok(c) };
+    }
     let ruta = agentes::ruta(clave).ok_or("no está instalado")?;
     let mut c = crate::sistema::orden(&ruta.to_string_lossy());
     let claude = clave == "claude";
@@ -135,6 +155,7 @@ impl App {
         let ahora = ahora_ms();
         if self.consumo.leyendo > 0 || !fuerza && ahora.saturating_sub(self.consumo.pedido) < CADA { return; }
         self.consumo.pedido = ahora;
+        self.indexar();
         let v: Vec<&'static str> = super::disponibles().into_iter().filter(|k| *k != "grok")
             // Antigravity comparte su sesión entre procesos: si está trabajando en un chat, no se enciende otro encima.
             .filter(|k| *k != "agy" || !self.paneles.values().filter_map(|p| p.charla.as_ref()).any(|c| c.motor.as_ref().is_some_and(|m| m.clave == "agy"))).collect();
@@ -149,65 +170,98 @@ impl App {
         match r { Ok(c) => self.consumo.poner(clave, c), Err(e) => { self.consumo.fallas.insert(clave.into(), e); } }
         self.repintar();
     }
-    /// Las suscripciones, arriba de Estadísticas. Devuelve cuánto ocupó.
-    pub fn pintar_consumo(&self, l: &mut Lienzo, g: &mut Grafico, z: Rect) -> i32 {
+    /// Los tokens que contó cada agente en sus propios archivos. Antigravity no los guarda de forma legible.
+    pub fn contar_gastado(&self) {
+        let (px, abierto) = (self.proxy.clone(), agentes::ruta("opencode").is_some());
+        std::thread::spawn(move || {
+            let [claude, grok] = crate::uso::gastado();
+            let mut v = Gastos::from([("claude", claude), ("grok", grok)]);
+            let _ = px.send_event(Aviso::Gastado(v.clone()));
+            if !abierto { return; }
+            let dias = ["0", "6", "29"].map(|d| consultar("opencode", &["stats", "--json", "--days", d, "--standalone"]).map_or(0, |s| gasto_opencode(&serde_json::from_str(&s).unwrap_or_default())));
+            v.insert("opencode", dias);
+            let _ = px.send_event(Aviso::Gastado(v));
+        });
+    }
+    /// La página de Uso: cada agente con sus ventanas, cuándo vuelve cada una y lo que lleva gastado.
+    pub fn pintar_consumo(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect) {
         let hay = super::disponibles_vistos(&self.instalados);
-        if hay.is_empty() { return 0; }
         let (t, s) = (g.t, g.s);
-        let m = g.p(22.0);
-        let x0 = z.0 + m;
-        let an = z.2 - 2 * m;
-        g.txt_b(l, "Suscripciones", x0 as f32, (z.1 + g.p(25.0)) as f32, 12.5, t.texto);
-        let q = g.p(24.0);
-        let bx = x0 + an - q;
-        g.boton(l, Icono::Restablecer, (bx, z.1 + g.p(9.0), q, q), 12.5, false, Accion::MirarConsumo);
+        let w = (z.2 - 2 * g.p(32.0)).min(g.p(880.0)).max(g.p(120.0));
+        let x = z.0 + (z.2 - w) / 2;
+        if l.mural.is_some() { l.rect_a(z.0, z.1, z.2, z.3, t.fondo, 110); }
+        // Con poco ancho, el nombre va encima de sus ventanas en vez de al lado.
+        let junto = w >= g.p(640.0);
+        let (hf, ha, aire, minimo) = (g.p(30.0), g.p(30.0), g.p(20.0), g.p(44.0));
+        let gastos = |c: &Consumo, k: &str| c.gastado.get(k).copied().filter(|v| v[2] > 0);
+        let alto = |c: &Consumo, k: &str| {
+            let n = c.c.get(k).map_or(1, |c| c.v.len().max(1)) + gastos(c, k).is_some() as usize;
+            2 * aire + if junto { (n as i32 * hf).max(minimo) } else { ha + n as i32 * hf }
+        };
+        let cabeza = g.p(92.0);
+        let total = cabeza + hay.iter().map(|k| alto(&self.consumo, k)).sum::<i32>() + g.p(16.0);
+        self.consumo.des = self.consumo.des.clamp(0.0, (total - z.3).max(0) as f32);
+        let mut y = z.1 - self.consumo.des as i32;
+        g.txt_b(l, "Uso", x as f32, (y + g.p(44.0)) as f32, 23.0, t.texto);
+        g.txt_max(l, "Lo que te queda y cuándo vuelve. La raya marca por dónde irías gastando parejo.", x as f32, (y + g.p(67.0)) as f32, 13.0, w as f32, t.tenue);
+        let q = g.p(26.0);
+        g.boton(l, Icono::Restablecer, (x + w - q, y + g.p(24.0), q, q), 13.5, false, Accion::MirarConsumo);
         let ult = self.consumo.c.values().map(|c| c.t).max();
         let est = if self.consumo.leyendo > 0 { "Preguntando a tus agentes…".into() } else { ult.map_or(String::new(), |u| format!("hace {}", hace(u))) };
-        g.der(l, &est, (bx - g.p(6.0)) as f32, (z.1 + g.p(25.0)) as f32, 11.0, t.apagado);
-        // Una tarjeta por agente; cuántas por fila, según el ancho.
-        let sep = g.p(12.0);
-        let por = ((an + sep) / (g.p(250.0) + sep)).clamp(1, hay.len() as i32);
-        let w = (an - sep * (por - 1)) / por;
-        let filas = |k: &str| self.consumo.c.get(k).map_or(1, |c| c.v.len().clamp(1, 4)) as i32;
-        let mut y = z.1 + g.p(42.0);
-        for grupo in hay.chunks(por as usize) {
-            let h = g.p(46.0) + grupo.iter().map(|k| filas(k)).max().unwrap_or(1) * g.p(36.0);
-            for (i, k) in grupo.iter().copied().enumerate() {
-                let x = x0 + i as i32 * (w + sep);
-                let a = &AGENTES[super::motor::agente(k) as usize];
-                l.redondo(x, y, w, h, 10.0 * s, t.barra, 255);
-                l.borde(x, y, w, h, 10.0 * s, mezclar(t.barra, t.texto, 14), 255);
-                let cy = (y + g.p(22.0)) as f32;
-                g.icono(l, a.icono, (x + g.p(20.0)) as f32, cy, 14.0, a.color);
-                let fin = g.txt_b(l, a.nombre, (x + g.p(34.0)) as f32, cy + 4.4 * s, 12.5, t.texto);
-                let c = self.consumo.c.get(k);
-                if let Some(p) = c.map(|c| &c.plan).filter(|p| !p.is_empty()) { g.txt(l, p, fin + 8.0 * s, cy + 4.4 * s, 11.5, t.apagado); }
-                let (bx, bw) = (x + g.p(14.0), w - g.p(28.0));
-                let mut by = y + g.p(42.0);
-                let Some(c) = c.filter(|c| !c.v.is_empty()) else {
-                    let q = if k == "grok" { "No informa cuánto le queda" } else if self.consumo.leyendo > 0 { "Preguntando…" } else { self.consumo.fallas.get(k).map_or("Aún no se ha preguntado", |e| e) };
-                    g.txt_max(l, q, bx as f32, (by + g.p(13.0)) as f32, 12.0, bw as f32, t.tenue);
-                    continue;
-                };
-                for v in c.v.iter().take(4) {
-                    let u = v.ahora();
+        g.der(l, &est, (x + w - q) as f32 - 7.0 * s, (y + g.p(41.0)) as f32, 11.5, t.apagado);
+        y += cabeza;
+        if hay.is_empty() { g.txt(l, "Aquí saldrán tus agentes cuando instales alguno", x as f32, (y + g.p(14.0)) as f32, 13.0, t.tenue); }
+        let nombres = self.consumo.c.values().flat_map(|c| &c.v).fold(60.0 * s, |m, v| g.ancho(&v.nombre, 12.5).max(m)).min(if junto { 170.0 } else { 120.0 } * s) as i32 + g.p(16.0);
+        for k in hay {
+            let a = &AGENTES[super::motor::agente(k) as usize];
+            l.rect(x, y, w, 1, t.linea);
+            let c = self.consumo.c.get(k);
+            let plan = c.map(|c| c.plan.as_str()).unwrap_or_default();
+            let cy = y + aire + hf / 2;
+            g.icono(l, a.icono, (x + g.p(9.0)) as f32, cy as f32, 17.0, a.color);
+            let fin = g.txt_b(l, a.nombre, (x + g.p(28.0)) as f32, cy as f32 + 4.7 * s, 14.0, t.texto);
+            if junto { g.txt_max(l, plan, (x + g.p(28.0)) as f32, cy as f32 + 23.0 * s, 12.0, 150.0 * s, t.apagado); } else { g.txt(l, plan, fin + 9.0 * s, cy as f32 + 4.7 * s, 12.0, t.apagado); }
+            let bx = if junto { x + g.p(196.0) } else { x };
+            let an = x + w - bx;
+            // Nombre, barra, lo que queda y cuándo vuelve, en columnas que coinciden entre agentes.
+            let (cn, cl, cv) = (nombres, g.p(76.0), g.p(98.0));
+            let (rx, rw) = (bx + cn, (an - cn - cl - cv).max(g.p(24.0)));
+            let mut cy = cy + if junto { 0 } else { ha };
+            let ahora = ahora_ms() / 1000;
+            match c.filter(|c| !c.v.is_empty()) {
+                None => {
+                    let q = if k == "grok" { "No informa cuánto le queda" } else if self.consumo.leyendo > 0 { "Preguntando…" } else { self.consumo.fallas.get(k).map_or("Aún no se le ha preguntado", |e| e) };
+                    g.txt_max(l, q, bx as f32, cy as f32 + 4.4 * s, 12.5, an as f32, t.tenue);
+                    cy += hf;
+                }
+                Some(c) => for v in &c.v {
+                    let (u, b) = (v.ahora(), cy as f32 + 4.4 * s);
                     // Se avisa con el color solo cuando importa.
                     let col = if u >= 0.9 { t.rojo } else if u >= 0.75 { t.ambar } else { agentes::visible(a.color, &t) };
-                    let der = format!("{} % libre", ((1.0 - u) * 100.0).round());
-                    let r = g.der(l, &der, (bx + bw) as f32, (by + g.p(10.0)) as f32, 11.5, if u >= 0.75 { col } else { t.texto });
-                    let n = if v.vuelve > ahora_ms() / 1000 { format!("{}  ·  vuelve en {}", v.nombre, falta(v.vuelve - ahora_ms() / 1000)) } else { v.nombre.clone() };
-                    g.txt_max(l, &n, bx as f32, (by + g.p(10.0)) as f32, 11.5, bw as f32 - r - 8.0 * s, t.tenue);
-                    let (ry, rh) = (by + g.p(17.0), g.p(6.0));
-                    l.redondo(bx, ry, bw, rh, 3.0 * s, t.activo, 255);
-                    if u > 0.0 { l.redondo(bx, ry, ((bw as f32 * u) as i32).max(rh), rh, 3.0 * s, col, 255); }
+                    g.txt_max(l, &v.nombre, bx as f32, b, 12.5, cn as f32 - 12.0 * s, t.texto);
+                    let rh = g.p(6.0);
+                    let ry = cy - rh / 2;
+                    l.redondo(rx, ry, rw, rh, 3.0 * s, t.activo, 255);
+                    if u > 0.0 { l.redondo(rx, ry, ((rw as f32 * u) as i32).max(rh), rh, 3.0 * s, col, 255); }
                     // La raya marca por dónde irías gastando parejo.
-                    if let Some(p) = v.ritmo() { let px = bx + (bw as f32 * p) as i32; l.rect(px - 1, ry - g.p(2.0), g.p(1.5).max(1) + 1, rh + g.p(4.0), t.texto); }
-                    by += g.p(36.0);
+                    if let Some(p) = v.ritmo() { l.rect(rx + (rw as f32 * p) as i32 - 1, ry - g.p(3.0), g.p(1.5).max(1) + 1, rh + g.p(6.0), t.texto); }
+                    g.der(l, &format!("{} % libre", ((1.0 - u) * 100.0).round()), (rx + rw + cl) as f32, b, 12.5, if u >= 0.75 { col } else { t.texto });
+                    if v.vuelve > ahora { g.der(l, &format!("en {}", falta(v.vuelve - ahora)), (x + w) as f32, b, 12.0, t.apagado); }
+                    cy += hf;
+                },
+            }
+            if let Some(v) = gastos(&self.consumo, k) {
+                let b = cy as f32 + 4.4 * s;
+                g.txt(l, "Tokens", bx as f32, b, 12.5, t.tenue);
+                let mut tx = rx as f32;
+                for (n, q) in v.into_iter().zip(["hoy", "en 7 días", "en 30 días"]) {
+                    tx = g.txt(l, &corto(n), tx, b, 12.5, t.texto) + 5.0 * s;
+                    tx = g.txt(l, q, tx, b, 12.0, t.apagado) + 20.0 * s;
                 }
             }
-            y += h + sep;
+            y += alto(&self.consumo, k);
         }
-        y - z.1
+        if total > z.3 { let h = (z.3 * z.3 / total).max(g.p(28.0)); l.redondo(z.0 + z.2 - g.p(6.0), z.1 + ((z.3 - h) as f32 * self.consumo.des / (total - z.3) as f32) as i32, g.p(3.0), h, 1.5 * s, t.activo, 255); }
     }
 }
 pub fn falta(s: u64) -> String {
@@ -231,6 +285,10 @@ mod pruebas {
         let a = de_antigravity(&json!({"command": {"data": {"groups": [{"name": "Gemini Models", "buckets": [{"window": "weekly", "remaining_fraction": 0.75, "reset_time": "2027-01-01T05:56:48Z"}]}]}}}));
         assert_eq!((a.v[0].nombre.as_str(), a.v[0].usado), ("Semana · Gemini", 0.25));
         assert!(de_claude(&Value::Null).v.is_empty() && de_antigravity(&Value::Null).v.is_empty());
+        let o = de_opencode(&json!({"data": {"go": {"rolling": {"percent": 40, "limited": false, "resetsAt": 1_798_183_800_000u64}, "weekly": {"percent": 90, "limited": true, "resetsAt": 5000}, "monthly": {"percent": 5, "limited": false, "resetsAt": 5000}}, "budgets": [{"limit": 20, "spent": 5, "models": [], "resetsAt": 5000}]}}));
+        assert_eq!((o.plan.as_str(), o.v.iter().map(|v| (v.nombre.as_str(), v.usado)).collect::<Vec<_>>(), o.v[0].vuelve), ("Go", vec![("5 horas", 0.4), ("Semana", 1.0), ("Mes", 0.05), ("Presupuesto", 0.25)], 1_798_183_800));
+        assert!(de_opencode(&json!({"data": null})).v.is_empty());
+        assert_eq!(gasto_opencode(&json!({"tokens": {"input": 1, "output": 2, "reasoning": 3, "cache": {"read": 4, "write": 5}}})), 15);
         assert_eq!(falta(7500), "2 h 5 min");
     }
 }

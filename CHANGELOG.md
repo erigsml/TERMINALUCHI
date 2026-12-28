@@ -16,6 +16,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 - Al pasar el ratón por una marca de git, dice qué significa.
 
 - **opencode en el chat**, con los proveedores y modelos que tengas conectados. Si conectas otro, sale solo en la lista, bajo su nombre. Pide permiso igual que los demás, aunque en su configuración lo tenga todo permitido.
+- **Uso** tiene su propia página, aparte de Estadísticas: lo que te queda en cada agente (5 horas, semana, mes), cuándo vuelve y los tokens de hoy, de 7 días y de 30. Se abre con el medidor de arriba o tocando el porcentaje debajo del chat.
 - En el chat, clic derecho en un archivo o una carpeta para abrirlo, verlo en el explorador, copiarlo o copiar su ruta. También se puede arrastrar a otra aplicación.
 - Las rutas que un agente escribe como código se pueden tocar si existen: una carpeta se abre en el explorador.
 
