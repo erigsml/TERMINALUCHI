@@ -8,6 +8,8 @@ pub mod modelos;
 pub mod motor;
 pub mod orquesta;
 pub mod pagina;
+#[cfg(windows)]
+mod servir;
 pub mod tareas;
 pub mod texto;
 mod vista;

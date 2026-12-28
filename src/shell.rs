@@ -1,7 +1,5 @@
 //! Las shells que se pueden abrir. En Linux, bash; en Windows, PowerShell, Git Bash y WSL.
-#[cfg(windows)]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shell { Bash, PowerShell, GitBash, Wsl }
