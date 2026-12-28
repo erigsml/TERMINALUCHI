@@ -1026,7 +1026,7 @@ impl App {
     }
     fn pegar_texto(&mut self, t: &str) {
         let f = self.foco();
-        if let Some(c) = self.charla(f) { c.campo.insertar(t); self.repintar(); return; }
+        if let Some(c) = self.charla(f) { c.con_campo(|c| c.insertar(t)); self.repintar(); return; }
         if let Some(v) = self.paneles.get_mut(&f).and_then(|p| p.vista.as_mut()) { v.insertar(t); v.tintar(f, &self.proxy); self.repintar(); return; }
         if let Some(p) = self.panel().and_then(|p| p.viva.as_ref()) {
             let corchetes = p.term.lock().mode().contains(TermMode::BRACKETED_PASTE);

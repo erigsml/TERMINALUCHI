@@ -5,7 +5,7 @@ use std::path::PathBuf;
 /// Cuánto avanza una letra: cara, tamaño en píxeles y letra.
 pub type Medir<'a> = &'a mut dyn FnMut(u8, f32, char) -> f32;
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Tono { Texto, Tenue, Apagado, Acento, Verde, Rojo }
+pub enum Tono { Texto, Tenue, Apagado, Acento, Azul, Verde, Rojo }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Estilo { pub cara: u8, pub tam: f32, pub tono: Tono, /** Su número en `Hoja::enlaces`. */ pub enlace: Option<u16>, pub codigo: bool }
 pub const LETRA: f32 = 13.5;
@@ -256,8 +256,23 @@ fn tabla(h: &mut Hoja, filas: &[Vec<String>], ancho: f32, s: f32, m: Medir) {
 }
 /// Texto tal cual, sin Markdown.
 pub fn plano(t: &str, ancho: f32, e: Estilo, alto: i32, s: f32, m: Medir) -> Hoja {
-    let mut h = Hoja::default();
-    for l in t.lines() { fluir(&mut h, &[(l.replace('\t', "    "), e)], 0.0, ancho, alto, s, "\n", m); }
+    con_azul(t, &[], ancho, e, alto, s, m)
+}
+/// Lo mismo, con esos trozos en azul: desde y hasta dónde.
+pub fn con_azul(t: &str, azul: &[(usize, usize)], ancho: f32, e: Estilo, alto: i32, s: f32, m: Medir) -> Hoja {
+    let (mut h, mut ini) = (Hoja::default(), 0);
+    for l in t.split_inclusive('\n') {
+        let (mut i, fin) = (ini, ini + l.lines().next().unwrap_or_default().len());
+        let mut v: Vec<Tramo> = vec![];
+        for &(a, b) in azul.iter().filter(|q| q.0 >= ini && q.1 <= fin) {
+            v.push((t[i..a].replace('\t', "    "), e));
+            v.push((t[a..b].into(), Estilo { tono: Tono::Azul, ..e }));
+            i = b;
+        }
+        v.push((t[i..fin].replace('\t', "    "), e));
+        fluir(&mut h, &v, 0.0, ancho, alto, s, "\n", m);
+        ini += l.len();
+    }
     h
 }
 /// Lo seleccionado, de una letra a otra: (renglón, letra).
@@ -277,6 +292,13 @@ mod pruebas {
     use super::*;
     fn ver(t: &str, ancho: f32) -> Hoja { componer(t, ancho, 1.0, &mut |r| r.ends_with(".png").then(|| (r.into(), 40, 30)), &mut |_, _, _| 10.0) }
     fn todo(h: &Hoja) -> String { let n = h.lineas.len() - 1; copiar(h, (0, 0), (n, usize::MAX)) }
+    #[test]
+    fn direcciones_en_azul() {
+        let t = "ve\r\nmira /f/a.png ya";
+        let h = con_azul(t, &[(9, 17)], 999.0, Estilo::normal(), 20, 1.0, &mut |_, _, _| 10.0);
+        assert_eq!(h.lineas[1].trozos.iter().map(|q| (q.t.as_str(), q.e.tono == Tono::Azul)).collect::<Vec<_>>(), [("mira ", false), ("/f/a.png", true), (" ya", false)]);
+        assert_eq!(todo(&h), "ve\nmira /f/a.png ya");
+    }
     #[test]
     fn parte_por_palabras() {
         let h = ver("uno dos tres", 80.0);

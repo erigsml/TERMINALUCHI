@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Lo que había en el portapapeles.
-pub enum Traido { Rutas(Vec<PathBuf>), #[cfg_attr(windows, allow(dead_code))] Imagen(Vec<u8>, &'static str) }
+pub enum Traido { Rutas(Vec<PathBuf>), Imagen(Vec<u8>, &'static str) }
 
 fn hay(p: &Path) -> bool { std::fs::symlink_metadata(p).is_ok() }
 /// «foto.jpg», o «foto (2).jpg» si ya existe.

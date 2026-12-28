@@ -73,7 +73,7 @@ pub fn destino(ruta: &str, q: &crate::memoria::Pedido) -> String {
 }
 fn metro(f: &mut Fuentes) -> impl FnMut(u8, f32, char) -> f32 + '_ { |cara, px, c| { let mut b = [0; 4]; f.ancho(cara, px, c.encode_utf8(&mut b)) } }
 fn metro_de(f: &mut Fuentes, px: f32, t: &str) -> i32 { f.ancho(UI, px, t).ceil() as i32 }
-fn color(t: &Tema, q: Tono) -> u32 { match q { Tono::Texto => t.texto, Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Verde => t.verde, Tono::Rojo => t.rojo } }
+fn color(t: &Tema, q: Tono) -> u32 { match q { Tono::Texto => t.texto, Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Azul => t.base[4], Tono::Verde => t.verde, Tono::Rojo => t.rojo } }
 fn recorte(r: Rect, a: Rect) -> Option<Rect> { let (x, y) = (r.0.max(a.0), r.1.max(a.1)); let (w, h) = ((r.0 + r.2).min(a.0 + a.2) - x, (r.1 + r.3).min(a.1 + a.3) - y); (w > 0 && h > 0).then_some((x, y, w, h)) }
 
 impl Vista {
@@ -183,7 +183,8 @@ impl Vista {
                     if let Some(h) = b.fotos.iter().map(|q| q.0.1 + q.0.3).max() { alto = h + p(6.0); }
                     if !texto.is_empty() {
                         let max = ancho as f32 * 0.82 - p(28.0) as f32;
-                        let mut h = plano(texto, max, Estilo::normal(), p(21.0), s, &mut metro(f));
+                        let azul: Vec<_> = super::fotos::tramos(texto, adj).iter().map(|q| (q.0, q.1)).collect();
+                        let mut h = super::texto::con_azul(texto, &azul, max, Estilo::normal(), p(21.0), s, &mut metro(f));
                         let w = h.lineas.iter().filter_map(|l| l.trozos.last()).map(|t| t.x + t.w).fold(0.0, f32::max).ceil() as i32 + 1;
                         b.x = ancho - w - p(14.0);
                         b.w = w;
@@ -463,6 +464,7 @@ impl App {
             g.txt(l, &de, z.0 as f32 + 3.0 * s, z.1 as f32 + 14.5 * s, LETRA, t.apagado);
         }
         let (sa, sb) = c.campo.rango();
+        let azul = super::fotos::tramos(&c.campo.t, &c.adj);
         for (k, f) in c.campo.filas.iter().enumerate().skip(ve).take(max) {
             let fy = z.1 + (k - ve) as i32 * hl;
             let (ini, fin) = (f[0].0, c.campo.filas.get(k + 1).map_or(c.campo.t.len(), |f| f[0].0));
@@ -471,8 +473,15 @@ impl App {
                 let (a, b) = (xs(sa.max(ini)), if sb >= fin && k + 1 < n { f[f.len() - 1].1 + 5.0 * s } else { xs(sb) });
                 l.rect_a(z.0 + a as i32, fy, (b - a) as i32, hl, t.acento, 80);
             }
-            let txt = c.campo.t[ini..fin].trim_end_matches('\n').replace('\t', "    ");
-            g.txt(l, &txt, z.0 as f32, fy as f32 + 14.5 * s, LETRA, t.texto);
+            // Las direcciones de las fotos, en azul; una larga puede seguir en el renglón siguiente.
+            let mut i = ini;
+            let mut pinta = |i: usize, j: usize, color: u32| {
+                let txt = c.campo.t[i..j].trim_end_matches('\n').replace('\t', "    ");
+                let x = f.iter().find(|q| q.0 >= i).map_or(0.0, |q| q.1);
+                g.txt(l, &txt, z.0 as f32 + x, fy as f32 + 14.5 * s, LETRA, color);
+            };
+            for (a, b) in azul.iter().map(|q| (q.0.max(ini), q.1.min(fin))).filter(|q| q.0 < q.1) { pinta(i, a, t.texto); pinta(a, b, t.base[4]); i = b; }
+            pinta(i, fin, t.texto);
         }
         l.clip = v;
         if activo { g.fijar_caret(l, id, z.0 + xc as i32, z.1 + (fc - ve) as i32 * hl + (hl - g.celda.1) / 2); }

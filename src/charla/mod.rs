@@ -1,6 +1,7 @@
 //! El chat: una conversación propia en la que cada mensaje lo puede contestar un agente distinto.
 //! Lo hablado se guarda aquí, no en el agente: si uno deja de usarse, la conversación sigue.
 pub mod campo;
+pub mod fotos;
 pub mod consumo;
 pub mod ejecutar;
 pub mod modelos;
@@ -137,6 +138,8 @@ pub struct Charla {
     pub yendo: Vec<(String, Mensaje)>,
     pub campo: Campo,
     pub adj: Vec<PathBuf>,
+    /// Fotos que se quitaron al borrar su dirección: vuelven si se deshace.
+    sueltas: Vec<PathBuf>,
     uso: Instant,
     /// Lo pedido antes, para volver a ello con ↑.
     atras: Option<usize>,
@@ -196,7 +199,7 @@ impl Charla {
     fn con(g: Guardada) -> Self {
         let rama = if g.tarea.is_none() { tareas::puede(&g.cwd) } else { None };
         let recientes = if g.cosas.is_empty() { recientes(6) } else { vec![] };
-        Charla { g, motor: None, listo: false, fase: Fase::Libre, turno: None, corte: false, permiso: None, permisos: vec![], guardado: Instant::now(), marca: None, cola: vec![], yendo: vec![], campo: Campo::default(), adj: vec![], uso: Instant::now(), atras: None, recientes, encargo: false, revisa: false, corre: None, hermanas: vec![], aparte: false, rama, est: None, mirando: false, ocupada: None, preparando: None, choca: vec![], pega: None, seguro: None, llena: HashMap::new(), comandos: HashMap::new(), archivos: vec![], listado: None, sug: None, v: Default::default() }
+        Charla { g, motor: None, listo: false, fase: Fase::Libre, turno: None, corte: false, permiso: None, permisos: vec![], guardado: Instant::now(), marca: None, cola: vec![], yendo: vec![], campo: Campo::default(), adj: vec![], sueltas: vec![], uso: Instant::now(), atras: None, recientes, encargo: false, revisa: false, corre: None, hermanas: vec![], aparte: false, rama, est: None, mirando: false, ocupada: None, preparando: None, choca: vec![], pega: None, seguro: None, llena: HashMap::new(), comandos: HashMap::new(), archivos: vec![], listado: None, sug: None, v: Default::default() }
     }
     pub fn guardar(&mut self) {
         // Una vacía no deja rastro.
@@ -228,6 +231,7 @@ impl Charla {
         let texto = self.campo.t.trim().to_string();
         if texto.is_empty() && self.adj.is_empty() { return; }
         self.campo.vaciar();
+        self.sueltas.clear();
         self.atras = None;
         self.v.al_final();
         let m = Mensaje { texto, adj: std::mem::take(&mut self.adj), motor: self.g.motor.clone(), sola: None };
@@ -236,7 +240,7 @@ impl Charla {
         if self.aparte && self.g.tarea.is_none() {
             // Primero la copia; el mensaje sale en cuanto esté.
             self.ocupada = Some("Creando la copia del proyecto…");
-            let (cwd, t, px) = (self.g.cwd.clone(), if m.texto.is_empty() { "imagen".into() } else { m.texto.clone() }, px.clone());
+            let (cwd, t, px) = (self.g.cwd.clone(), match fotos::sin_fotos(&m.texto, &m.adj) { t if t.is_empty() => "imagen".into(), t => t }, px.clone());
             self.preparando = Some(m);
             std::thread::spawn(move || { let r = tareas::crear(&cwd, &t, &config::dir_datos().join("tareas")); let _ = px.send_event(Aviso::Tarea(panel, Hecho::Creada(r))); });
             return;
@@ -247,7 +251,7 @@ impl Charla {
         if let Some(i) = self.g.cosas.len().checked_sub(1) { self.v.cambio(i); }
         self.pega = None;
         self.seguro = None;
-        if self.g.titulo.is_empty() { self.g.titulo = m.texto.lines().next().unwrap_or("Imagen").to_string(); if self.g.titulo.chars().count() > 60 { self.g.titulo = self.g.titulo.chars().take(59).chain(['…']).collect(); } if self.g.titulo.is_empty() { self.g.titulo = "Imagen".into(); } }
+        if self.g.titulo.is_empty() { self.g.titulo = fotos::sin_fotos(&m.texto, &m.adj).lines().next().unwrap_or("Imagen").to_string(); if self.g.titulo.chars().count() > 60 { self.g.titulo = self.g.titulo.chars().take(59).chain(['…']).collect(); } if self.g.titulo.is_empty() { self.g.titulo = "Imagen".into(); } }
         self.turno = Some(Turno { desde: ahora_ms(), motor: m.motor.clone(), barra: m.sola.is_none() && m.texto.starts_with('/') && m.adj.is_empty(), recibio: false, retomada: false, parado: false, cede: false, solo: m.sola.is_some().then(|| m.texto.clone()) });
         self.sumar(match m.sola { Some(n) => Cosa::Nota(n), None => Cosa::Yo { texto: m.texto, adj: m.adj, de: m.motor } });
         self.entregar(panel, px);
@@ -598,7 +602,6 @@ impl Charla {
         self.campo.ancla = s.ini;
         self.campo.insertar(&t);
     }
-    pub fn adjuntar(&mut self, v: Vec<PathBuf>) { for p in v { if !self.adj.contains(&p) && self.adj.len() < 20 { self.adj.push(p); } } }
     /// ↑ y ↓ con el campo vacío recorren lo que ya pediste.
     fn recordar(&mut self, arriba: bool) -> bool {
         if arriba && self.atras.is_none() && !self.campo.t.is_empty() { return false; }
@@ -746,7 +749,7 @@ impl App {
         match b {
             Boton::Enviar => c.enviar(id, &px),
             Boton::Parar => c.parar(id, &px),
-            Boton::Quitar(i) => if i < c.adj.len() { c.adj.remove(i); },
+            Boton::Quitar(i) => c.quitar(i),
             Boton::Forzar(i) => c.forzar(i, id, &px),
             Boton::QuitarCola(i) => if i < c.cola.len() { let m = c.cola.remove(i); if c.campo.t.is_empty() { c.campo.poner(m.texto); c.adj = m.adj; } },
             Boton::Usar(k, m) => {
@@ -881,13 +884,14 @@ impl App {
     pub fn pegar_charla(&mut self, id: u32) {
         let t = self.portapapeles.as_mut().and_then(|c| c.get_contents().ok()).unwrap_or_default();
         let px = self.proxy.clone();
-        let Some(traer) = self.llevar.as_ref().filter(|q| q.hay()).and_then(|q| q.traer()) else { if let Some(c) = self.charla(id) { c.campo.insertar(&t); } self.repintar(); return; };
+        let Some(traer) = self.llevar.as_ref().filter(|q| q.hay()).and_then(|q| q.traer()) else { if let Some(c) = self.charla(id) { c.con_campo(|c| c.insertar(&t)); } self.repintar(); return; };
         std::thread::spawn(move || {
             use crate::gestor::Traido;
             let r = match traer() {
                 Some(Traido::Rutas(v)) => Ok(v),
                 // Una hoja de cálculo copia texto y también su foto: gana el texto.
                 Some(Traido::Imagen(b, ext)) if t.is_empty() => guardar_foto(&b, ext).map(|p| vec![p]).map_err(|e| e.to_string()),
+                None if t.is_empty() => Err("No se pudo leer lo copiado. Cópialo otra vez.".into()),
                 _ => Ok(vec![]),
             };
             let _ = px.send_event(Aviso::Adjuntos(id, r, t));
@@ -896,7 +900,7 @@ impl App {
     pub fn adjuntos(&mut self, id: u32, r: Result<Vec<PathBuf>, String>, t: String) {
         let Some(c) = self.charla(id) else { return };
         match r {
-            Ok(v) if v.is_empty() => c.campo.insertar(&t),
+            Ok(v) if v.is_empty() => c.con_campo(|c| c.insertar(&t)),
             Ok(v) => c.adjuntar(v),
             Err(e) => self.fallo_archivos("No se pudo adjuntar", e),
         }
@@ -938,8 +942,8 @@ impl App {
             (Key::Named(NamedKey::PageUp), _) => ch.v.girar(-ch.v.pagina()),
             (Key::Named(NamedKey::PageDown), _) => ch.v.girar(ch.v.pagina()),
             (_, "c") => copia = ch.v.seleccion().or_else(|| ch.campo.seleccion().map(String::from)),
-            (_, "x") => { copia = ch.campo.seleccion().map(String::from); ch.campo.borrar(); }
-            _ => if ch.campo.tecla(k, texto, ct, sh, al) { ch.v.sel = None; ch.sugerir(id, &px); } else { return },
+            (_, "x") => { copia = ch.campo.seleccion().map(String::from); ch.con_campo(|c| c.borrar()); }
+            _ => if ch.tecla_campo(k, texto, ct, sh, al) { ch.v.sel = None; ch.sugerir(id, &px); } else { return },
         }
         if let Some(t) = copia { self.copiar(t); }
         self.repintar();

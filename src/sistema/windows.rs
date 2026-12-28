@@ -61,24 +61,27 @@ impl Llevar {
         // `OleFlushClipboard`: lo copiado sigue ahí aunque se cierre Terminaluchi.
         Objeto::de(p).is_some_and(|o| unsafe { OleSetClipboard(o.0) >= 0 && OleFlushClipboard() >= 0 })
     }
-    /// ¿Hay archivos que pegar?
-    pub fn hay(&self) -> bool { unsafe { windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable(windows_sys::Win32::System::Ole::CF_HDROP as u32) != 0 } }
+    /// ¿Hay archivos o una imagen que pegar?
+    pub fn hay(&self) -> bool {
+        use windows_sys::Win32::System::{DataExchange::IsClipboardFormatAvailable, Ole::{CF_DIB, CF_HDROP}};
+        [CF_HDROP as u32, CF_DIB as u32, formato_png()].into_iter().any(|f| f != 0 && unsafe { IsClipboardFormatAvailable(f) != 0 })
+    }
+    /// Cómo leer lo copiado. Se hace en otro hilo: el otro programa puede tardar en darlo.
     pub fn traer(&self) -> Option<impl FnOnce() -> Option<crate::gestor::Traido> + Send + 'static> {
-        use windows_sys::Win32::{System::{DataExchange::*, Ole::CF_HDROP}, UI::Shell::DragQueryFileW};
-        let mut v = vec![];
-        unsafe {
-            if OpenClipboard(std::ptr::null_mut()) == 0 { return None; }
-            let h = GetClipboardData(CF_HDROP as u32);
-            if !h.is_null() {
-                for i in 0..DragQueryFileW(h as _, u32::MAX, std::ptr::null_mut(), 0) {
-                    let mut b = vec![0u16; DragQueryFileW(h as _, i, std::ptr::null_mut(), 0) as usize + 1];
-                    let n = DragQueryFileW(h as _, i, b.as_mut_ptr(), b.len() as u32) as usize;
-                    v.push(PathBuf::from(String::from_utf16_lossy(&b[..n])));
-                }
-            }
-            CloseClipboard();
-        }
-        (!v.is_empty()).then_some(move || Some(crate::gestor::Traido::Rutas(v)))
+        use crate::gestor::Traido;
+        use windows_sys::Win32::System::Ole::CF_DIB;
+        Some(|| {
+            let (png, dib) = {
+                let p = Portapapeles::abrir()?;
+                let v = p.archivos();
+                if !v.is_empty() { return Some(Traido::Rutas(v)); }
+                let png = p.datos(formato_png()).filter(|b| b.starts_with(b"\x89PNG"));
+                let dib = if png.is_none() { p.datos(CF_DIB as u32) } else { None };
+                (png, dib)
+            };
+            // Ya cerrado: convertir una captura grande no hace esperar a los demás programas.
+            Some(Traido::Imagen(png.or_else(|| dib_a_png(&dib?))?, "png"))
+        })
     }
     /// Vuelve cuando se suelta el botón.
     pub fn arrastrar(&self, v: &winit::window::Window, p: &[PathBuf], _: (Vec<u32>, i32, i32, i32)) -> bool {
@@ -87,6 +90,58 @@ impl Llevar {
         let mut efecto = 0;
         unsafe { SHDoDragDrop(h, o.0, std::ptr::null_mut(), DROPEFFECT_COPY, &mut efecto) >= 0 }
     }
+}
+/// El formato con que los navegadores y la herramienta de recortes copian un PNG. 0 si no se pudo.
+fn formato_png() -> u32 { unsafe { windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW(ancho("PNG").as_ptr()) } }
+/// El portapapeles abierto; se cierra solo.
+struct Portapapeles;
+impl Drop for Portapapeles { fn drop(&mut self) { unsafe { windows_sys::Win32::System::DataExchange::CloseClipboard(); } } }
+impl Portapapeles {
+    /// Solo lo puede tener abierto un programa a la vez: si está ocupado, se espera un poco.
+    fn abrir() -> Option<Self> {
+        for _ in 0..20 {
+            if unsafe { windows_sys::Win32::System::DataExchange::OpenClipboard(std::ptr::null_mut()) } != 0 { return Some(Portapapeles); }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        None
+    }
+    fn archivos(&self) -> Vec<PathBuf> {
+        use windows_sys::Win32::{System::{DataExchange::GetClipboardData, Ole::CF_HDROP}, UI::Shell::DragQueryFileW};
+        let h = unsafe { GetClipboardData(CF_HDROP as u32) };
+        if h.is_null() { return vec![]; }
+        (0..unsafe { DragQueryFileW(h as _, u32::MAX, std::ptr::null_mut(), 0) }).map(|i| {
+            let mut b = vec![0u16; unsafe { DragQueryFileW(h as _, i, std::ptr::null_mut(), 0) } as usize + 1];
+            let n = unsafe { DragQueryFileW(h as _, i, b.as_mut_ptr(), b.len() as u32) } as usize;
+            PathBuf::from(String::from_utf16_lossy(&b[..n]))
+        }).collect()
+    }
+    /// Una copia de lo que haya en ese formato.
+    fn datos(&self, formato: u32) -> Option<Vec<u8>> {
+        use windows_sys::Win32::System::{DataExchange::GetClipboardData, Memory::{GlobalLock, GlobalSize, GlobalUnlock}};
+        const TOPE: usize = 256 << 20;
+        unsafe {
+            let h = GetClipboardData(formato);
+            if h.is_null() { return None; }
+            let n = GlobalSize(h);
+            if n == 0 || n > TOPE { return None; }
+            let p = GlobalLock(h);
+            if p.is_null() { return None; }
+            let b = std::slice::from_raw_parts(p as *const u8, n).to_vec();
+            GlobalUnlock(h);
+            Some(b)
+        }
+    }
+}
+/// Una captura llega como un BMP sin la cabecera del archivo.
+fn dib_a_png(b: &[u8]) -> Option<Vec<u8>> {
+    use image::{DynamicImage, ImageFormat, codecs::bmp::BmpDecoder};
+    use std::io::Cursor;
+    let mut i = DynamicImage::from_decoder(BmpDecoder::new_without_file_header(Cursor::new(b)).ok()?).ok()?;
+    // Hay programas que dejan la transparencia a cero sin querer decir que no se vea nada.
+    if i.color().has_alpha() && i.to_rgba8().pixels().all(|p| p[3] == 0) { i = DynamicImage::ImageRgb8(i.to_rgb8()); }
+    let mut s = Cursor::new(vec![]);
+    i.write_to(&mut s, ImageFormat::Png).ok()?;
+    Some(s.into_inner())
 }
 /// Un `IDataObject` con esos archivos, el mismo que daría el Explorador.
 struct Objeto(*mut core::ffi::c_void);
@@ -345,4 +400,24 @@ fn tabla(familia: u32) -> Option<Vec<u64>> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    /// 2×1 a 32 bits, como la deja Impr Pant: rojo y azul. `tipo` 3 lleva las máscaras de color detrás de la cabecera.
+    fn captura(tipo: u32) -> Vec<u8> {
+        let mut b: Vec<u8> = [40u32, 2, 1, 1 | 32 << 16, tipo, 8, 0, 0, 0, 0].iter().flat_map(|n| n.to_le_bytes()).collect();
+        if tipo == 3 { b.extend([0xff0000u32, 0xff00, 0xff].iter().flat_map(|n| n.to_le_bytes())); }
+        b.extend([0, 0, 255, 0, 255, 0, 0, 0]);
+        b
+    }
+    #[test]
+    fn una_captura_pasa_a_png() {
+        for tipo in [0, 3] {
+            let i = image::load_from_memory(&dib_a_png(&captura(tipo)).unwrap()).unwrap().to_rgba8();
+            assert_eq!((i.dimensions(), i.get_pixel(0, 0).0, i.get_pixel(1, 0).0), ((2, 1), [255, 0, 0, 255], [0, 0, 255, 255]));
+        }
+        assert!(dib_a_png(b"no es una imagen").is_none() && dib_a_png(&captura(0)[..42]).is_none());
+    }
 }
