@@ -29,8 +29,9 @@ impl Almacen {
         if d.is_empty() { return Ok(self.raiz.clone()); }
         match self.sitio(d)? { (p, true) => Ok(p), _ => Err(format!("«{}» no es una carpeta", nombre(d))) }
     }
+    fn nombres(&self, d: &str) -> Result<Vec<String>, String> { Ok(std::fs::read_dir(self.dentro_de(d)?).map_err(|e| e.to_string())?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()) }
     /// Los nombres que ya hay ahí, para comparar sin mayúsculas ni tildes: en otros sistemas serían el mismo.
-    fn ocupados(&self, d: &str) -> Result<HashSet<String>, String> { Ok(std::fs::read_dir(self.dentro_de(d)?).map_err(|e| e.to_string())?.flatten().map(|e| llano(&e.file_name().to_string_lossy())).collect()) }
+    fn ocupados(&self, d: &str) -> Result<HashSet<String>, String> { Ok(self.nombres(d)?.iter().map(|n| llano(n)).collect()) }
     fn libre(&self, d: &str, t: &str) -> Result<String, String> {
         let hay = self.ocupados(d)?;
         Ok(std::iter::once(format!("{t}.md")).chain((2..).map(|i| format!("{t} {i}.md"))).find(|n| !hay.contains(&llano(n))).unwrap())
@@ -51,7 +52,9 @@ impl Almacen {
         if dir && mudada(&a, de, "").is_some() { return Err("Una carpeta no cabe dentro de sí misma".into()); }
         if dir && madre(de) != madre(&a) && p.join(DUENO).exists() { return Err("La carpeta de un proyecto se queda en Proyectos".into()); }
         if !dir && suelta_en_proyectos(madre(&a)) { return Err("Elige la carpeta de un proyecto: suelta en Proyectos no la vería ningún agente".into()); }
-        if self.ocupados(madre(&a))?.contains(&llano(nombre(&a))) && !(madre(de) == madre(&a) && llano(nombre(de)) == llano(nombre(&a))) { return Err(format!("Ahí ya hay algo que se llama «{}»", nombre(&a).trim_end_matches(".md"))); }
+        // Ella misma no estorba, para poder cambiar solo una tilde o una mayúscula; otra que se llame casi igual, sí.
+        let ella = |n: &str| madre(de) == madre(&a) && n == nombre(de);
+        if self.nombres(madre(&a))?.iter().any(|n| !ella(n) && llano(n) == llano(nombre(&a))) { return Err(format!("Ahí ya hay algo que se llama «{}»", nombre(&a).trim_end_matches(".md"))); }
         if dir && self.carpetas().iter().filter_map(|c| mudada(c, de, &a)).any(|c| hondura(&c) > HONDO) { return Err(format!("Queda muy adentro: caben {HONDO} carpetas, una dentro de otra")); }
         let antes = self.notas();
         std::fs::rename(&p, self.camino(&a)?).map_err(|e| format!("No se pudo mover: {e}"))?;
@@ -186,6 +189,15 @@ mod pruebas {
         assert_eq!(a.colores().into_iter().collect::<Vec<_>>(), [("Persona/Mi tono ñandú.md".to_string(), 0xff0000)]);
         // Solo cambiar una mayúscula también vale.
         assert_eq!(a.renombrar("Persona/Mi tono ñandú.md", "mi tono ñandú").unwrap().0, "Persona/mi tono ñandú.md");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn renombrar_no_pisa_la_que_casi_se_llama_igual() {
+        let d = carpeta("casi");
+        let a = abre(&d);
+        for (r, t) in [("Persona/Tono.md", "uno"), ("Persona/Tonó.md", "dos"), ("Skills/Ñu/a.md", "tres"), ("Skills/Nu/b.md", "cuatro")] { escribe(&a, r, t); }
+        assert!(a.renombrar("Persona/Tono.md", "Tonó").unwrap_err().contains("ya hay") && a.renombrar("Skills/Nu", "Ñu").unwrap_err().contains("ya hay"));
+        assert_eq!(["Persona/Tono.md", "Persona/Tonó.md", "Skills/Ñu/a.md", "Skills/Nu/b.md"].map(|r| lee(&a, r)), ["uno", "dos", "tres", "cuatro"]);
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
