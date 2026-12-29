@@ -10,7 +10,7 @@ use crate::lienzo::{Lienzo, mezclar};
 use winit::keyboard::{Key, NamedKey};
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Toca { Pagina(usize), /** Con chat o con terminal. */ Empezar(bool), Siempre, Cerrar }
+pub enum Toca { Pagina(usize), /** Con chat o con terminal. */ Empezar(bool), Agentes, Siempre, Cerrar }
 pub struct Bienvenida { pag: usize }
 
 /// Icono, nombre corto, título, explicación y pasos. La primera es la de empezar.
@@ -27,7 +27,7 @@ const HOJAS: [Hoja; 7] = [
 fn marca() -> std::path::PathBuf { config::dir_estado().join("bienvenida") }
 
 /// Parte un texto en renglones que quepan.
-fn renglones(g: &mut Grafico, q: &str, tam: f32, max: f32) -> Vec<String> {
+pub fn renglones(g: &mut Grafico, q: &str, tam: f32, max: f32) -> Vec<String> {
     let mut v: Vec<String> = vec![String::new()];
     for p in q.split(' ') {
         let u = v.last_mut().unwrap();
@@ -35,6 +35,17 @@ fn renglones(g: &mut Grafico, q: &str, tam: f32, max: f32) -> Vec<String> {
         if g.ancho(&junto, tam) <= max || u.is_empty() { *u = junto; } else { v.push(p.into()); }
     }
     v
+}
+/// El botón que lleva a la página de los agentes; termina en `der`.
+fn conectar(l: &mut Lienzo, g: &mut Grafico, der: i32, y: i32, h: i32) {
+    let (t, q) = (g.t, "Conectar agentes");
+    let w = g.ancho(q, 13.0) as i32 + g.p(50.0);
+    let en = g.zona((der - w, y, w, h), Accion::Bienvenida(Toca::Agentes));
+    l.redondo(der - w, y, w, h, 9.0 * g.s, if en { t.activo } else { t.sobre }, 255);
+    l.borde(der - w, y, w, h, 9.0 * g.s, if en { t.acento } else { t.activo }, 255);
+    let cy = (y + h / 2) as f32;
+    g.icono(l, Icono::Enchufe, (der - w + g.p(19.0)) as f32, cy, 14.0, t.acento);
+    g.txt(l, q, (der - w + g.p(33.0)) as f32, cy + 4.5 * g.s, 13.0, t.texto);
 }
 fn agente(k: &str) -> (Icono, u32) { let a = &AGENTES[charla::motor::agente(k) as usize]; (a.icono, a.color) }
 /// Un renglón de mentira, para los dibujos.
@@ -48,6 +59,7 @@ impl App {
             Toca::Pagina(i) => self.bienvenida = Some(Bienvenida { pag: i.min(HOJAS.len() - 1) }),
             Toca::Siempre => { let v = !self.cfg.bienvenida; self.poner_opcion("bienvenida", if v { "true" } else { "false" }); }
             Toca::Cerrar => self.cerrar_bienvenida(),
+            Toca::Agentes => { self.cerrar_bienvenida(); self.tocar_conectar(crate::conectar::Toca::Pagina); }
             Toca::Empezar(chat) => { self.cerrar_bienvenida(); self.empezar_con(chat); }
         }
         self.repintar();
@@ -145,6 +157,7 @@ impl App {
             let en = g.zona(z, Accion::Bienvenida(Toca::Pagina(if ultima { 0 } else { pag + 1 })));
             l.redondo(z.0, z.1, z.2, z.3, 9.0 * s, if en { t.texto } else { t.acento }, 255);
             g.txt(l, txt, (z.0 + g.p(18.0)) as f32, z.1 as f32 + 21.5 * s, 13.0, contraste(if en { t.texto } else { t.acento }));
+            if pag == 3 { conectar(l, g, z.0 - g.p(10.0), z.1, z.3); }
             for i in 0..HOJAS.len() { l.circulo((dx + g.p(4.0 + 13.0 * i as f32)) as f32, (z.1 + z.3 / 2) as f32, if i == pag { 3.5 } else { 2.5 } * s, if i == pag { t.acento } else { t.apagado }); }
         }
         l.borde(x, y, w, h, r, t.activo, 255);
@@ -198,6 +211,7 @@ impl App {
             }, _ => "La de siempre: tus comandos y tus agentes, tal como son.".into() };
             for (i, q) in renglones(g, &que, 12.0, (w - g.p(30.0)) as f32).iter().take(3).enumerate() { g.txt(l, q, (z.0 + g.p(15.0)) as f32, (ty + g.p(22.0 + 17.0 * i as f32)) as f32, 12.0, t.tenue); }
         }
+        if crate::conectar::falta_alguno(&self.instalados) { conectar(l, g, dx + dw, y + g.p(342.0), g.p(28.0)); }
         g.txt(l, "Y ADEMÁS", dx as f32, (y + g.p(366.0)) as f32, 10.5, t.apagado);
         for (k, (i, q)) in [(1, "Varias carpetas que van juntas"), (2, "Claude, Grok y Antigravity en un chat"), (3, "Uno dirige y los demás trabajan"), (4, "Prueba en una copia y luego une")].into_iter().enumerate() {
             let z = (dx + (k as i32 % 2) * (w + m), y + g.p(378.0 + 60.0 * (k / 2) as f32), w, g.p(52.0));

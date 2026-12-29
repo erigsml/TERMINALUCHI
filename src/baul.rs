@@ -58,7 +58,7 @@ impl Lectura {
     fn entera(&self, id: u64) -> bool { self.id == id && self.total > 0 && self.visto >= self.total }
 }
 /// Parte un texto en renglones de `caben` columnas; con `palabras`, sin cortarlas si se puede.
-fn renglones(s: &str, caben: usize, palabras: bool) -> Vec<String> {
+pub fn renglones(s: &str, caben: usize, palabras: bool) -> Vec<String> {
     let ancho = |c: char| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
     let mut v = vec![];
     for l in s.split('\n') {

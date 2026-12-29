@@ -9,6 +9,7 @@ mod atajos;
 mod cajas;
 mod carril;
 mod charla;
+mod conectar;
 mod config;
 mod espacios;
 mod estados;

@@ -6,6 +6,12 @@
 $global:__tlu_k = if ($env:TLU_CLAVE) { "k=$($env:TLU_CLAVE);" } else { '' }
 Remove-Item Env:TLU_CLAVE, Env:TLU_RC -ErrorAction SilentlyContinue
 
+# Un agente recien instalado queda en una carpeta que Terminaluchi aun no mira. Van al final: lo tuyo manda.
+foreach ($__tlu_d in '.local\bin', '.grok\bin', '.opencode\bin', 'AppData\Local\agy\bin', 'AppData\Local\Programs\OpenAI\Codex\bin', 'AppData\Local\Microsoft\WinGet\Links') {
+    $__tlu_d = "$($env:USERPROFILE)\$__tlu_d"
+    if ((Test-Path -LiteralPath $__tlu_d) -and ($env:Path -split ';') -notcontains $__tlu_d) { $env:Path += ";$__tlu_d" }
+}
+
 # Rama de git sin lanzar ningun proceso.
 function global:__tlu_rama([string]$d) {
     while ($d) {

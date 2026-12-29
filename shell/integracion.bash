@@ -30,6 +30,11 @@ ng() {
 
 [[ -f ~/.bashrc ]] && . ~/.bashrc
 unset -f ng
+# Un agente recién instalado queda en una carpeta que tu sesión aún no mira. Van al final: lo tuyo manda.
+for __tlu_dir in ~/.local/bin ~/.grok/bin ~/.opencode/bin; do
+    [[ -d $__tlu_dir && ":$PATH:" != *":$__tlu_dir:"* ]] && PATH+=":$__tlu_dir"
+done
+unset __tlu_dir
 
 # Sin idioma, Git Bash cuenta los bytes y no las letras: con la flecha del prompt o una «ñ»,
 # lo que se ve al editar la línea queda corrido. Si ya tienes uno puesto, se respeta.

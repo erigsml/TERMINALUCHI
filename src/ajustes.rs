@@ -310,14 +310,15 @@ impl App {
             y += hf + g.p(2.0);
         }
         // Abajo, el archivo: si no cabe, también está en «Acerca de».
-        let yb = y0 + h - hf - g.p(12.0);
-        if yb > y {
-            let en = g.zona((bx, yb, an, hf), Accion::AbrirConfig);
+        for (i, (ic, q, a)) in [(Icono::Codigo, "Abrir config.toml", Accion::AbrirConfig), (Icono::Enchufe, "Conectar agentes", Accion::Conectar(crate::conectar::Toca::Pagina))].into_iter().enumerate() {
+            let yb = y0 + h - hf - g.p(12.0) - i as i32 * (hf + g.p(6.0));
+            if yb <= y { break; }
+            let en = g.zona((bx, yb, an, hf), a);
             if en { l.redondo(bx, yb, an, hf, 7.0 * g.s, t.sobre, 255); }
             l.borde(bx, yb, an, hf, 7.0 * g.s, t.linea, 255);
             let c = if en { t.texto } else { t.tenue };
-            g.icono(l, Icono::Codigo, (bx + g.p(16.0)) as f32, (yb + hf / 2) as f32, 15.0, c);
-            if !angosta { g.txt(l, "Abrir config.toml", (bx + g.p(32.0)) as f32, base(g, yb), 12.5, c); }
+            g.icono(l, ic, (bx + g.p(16.0)) as f32, (yb + hf / 2) as f32, 15.0, c);
+            if !angosta { g.txt(l, q, (bx + g.p(32.0)) as f32, base(g, yb), 12.5, c); }
         }
     }
 

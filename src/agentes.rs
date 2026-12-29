@@ -36,11 +36,13 @@ pub fn ruta(bin: &str) -> Option<PathBuf> {
     let h = crate::config::home();
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     dirs.extend([".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin", ".grok/bin", ".opencode/bin", "bin"].map(|d| h.join(d)));
+    if cfg!(windows) { dirs.extend(["agy/bin", "Programs/OpenAI/Codex/bin", "Microsoft/WinGet/Links"].map(|d| h.join("AppData/Local").join(d))); }
     // En Windows, el archivo sin extensión que deja npm es para otras shells.
     dirs.iter().find_map(|d| if cfg!(windows) { ["exe", "cmd"].iter().map(|e| d.join(format!("{bin}.{e}"))).find(|p| p.is_file()) } else { Some(d.join(bin)).filter(|p| p.is_file()) })
 }
-/// Agentes instalados en este equipo.
-pub fn instalados() -> Vec<u8> { AGENTES.iter().enumerate().filter(|(_, a)| ruta(a.bins[0]).is_some()).map(|(i, _)| i as u8).collect() }
+/// Agentes instalados en este equipo. Grok deja también un `cursor-agent` que es él mismo: ese no cuenta.
+pub fn instalados() -> Vec<u8> { distintos(AGENTES.iter().enumerate().filter_map(|(i, a)| Some((i as u8, std::fs::canonicalize(ruta(a.bins[0])?).ok()?)))) }
+fn distintos(v: impl Iterator<Item = (u8, PathBuf)>) -> Vec<u8> { let mut vistos = vec![]; v.filter(|(_, p)| !vistos.contains(p) && { vistos.push(p.clone()); true }).map(|a| a.0).collect() }
 
 /// ¿La pantalla cambia sin que nadie la toque? Hay agentes que se redibujan al pasarles el ratón o al volver a la
 /// ventana: con eso no empiezan a trabajar, pero tampoco dejan de hacerlo si ya estaban en ello.
@@ -204,6 +206,11 @@ fn paso(u: &serde_json::Value) -> String {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    #[test]
+    fn un_programa_con_dos_nombres_es_uno() {
+        let v = [(CLAUDE, "/a/claude"), (GROK, "/a/agent-host"), (6, "/a/agent-host"), (7, "/a/opencode")];
+        assert_eq!(distintos(v.into_iter().map(|(a, p)| (a, p.into()))), [CLAUDE, GROK, 7]);
+    }
     #[test]
     fn reconoce_agentes() {
         let r = |c: &str, a: &[&str]| de_proceso(c, &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
