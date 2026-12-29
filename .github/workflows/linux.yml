@@ -56,6 +56,8 @@ jobs:
           FIN
           TLU_GUION=guion.txt timeout 60 xvfb-run -a -s "-screen 0 1366x768x24" target/release/terminaluchi "$PWD"
           test -s fotos/carpetas.png && test -s fotos/menu.png && test -s fotos/reabierta.png
+      - name: Probar la memoria desde una terminal
+        run: node herramientas/probar-memoria.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

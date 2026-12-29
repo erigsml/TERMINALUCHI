@@ -33,11 +33,14 @@ mod bienvenida;
 mod boveda;
 mod procesos;
 mod proyectos;
+#[cfg(windows)]
+mod puente;
 mod pty;
 mod shell;
 mod sistema;
 mod editar;
 mod encargos;
+mod enlazar;
 mod parche;
 mod pedidos;
 mod subagentes;

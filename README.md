@@ -99,6 +99,8 @@ Funciona en el chat y, en Linux, también con Claude Code en la terminal, si est
 
 Lo que le enseñas a un agente **lo saben todos**: cómo trabajas y qué se decidió en cada proyecto. Antes de guardar algo, te muestra la nota y tú decides.
 
+En el chat funciona sola. Para los agentes de la terminal, conéctalos una vez en **Baúl → Conectar agentes**. Reciben solo los resúmenes y abren una nota entera cuando la necesitan.
+
 Son archivos `.md` en tu carpeta. Escríbelos ahí mismo, ordénalos en carpetas y míralos en el grafo, o ábrelos con Obsidian. Si cambias una nota de nombre, sus enlaces se corrigen solos.
 
 > El chat y la memoria siguen en pruebas y pueden fallar. La terminal funciona igual sin ellos.
@@ -120,7 +122,7 @@ Guárdalas en **el Baúl**, cifradas en tu equipo. El agente pide usarlas, tú d
 - El agente no ve tu contraseña, pero sí puede actuar dentro de la cuenta a la que lo dejaste entrar.
 - El comando que autorizas recibe la API key. Lee la orden antes de aceptar.
 - Para iniciar sesión en sitios hace falta el navegador [Obscura](https://github.com/h4ckf0r0day/obscura). Las API keys funcionan sin él.
-- En Windows guarda y copia tus claves, pero los agentes todavía no pueden usarlas.
+- En Windows guarda y copia tus claves, pero los agentes todavía no pueden usarlas. Tu memoria sí.
 
 </details>
 

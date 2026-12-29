@@ -99,6 +99,7 @@ fn atender(mut s: TcpStream, px: Proxy) {
 
 // ── El servidor MCP que abre cada agente ─────────────────────────────────────────
 const GUIA: &str = "Terminaluchi puede abrir otras sesiones de agentes (Claude Code, Grok, Antigravity, opencode) que la persona ve en su barra lateral. Cuando pida levantar, lanzar o delegar algo en otra sesión, otro agente u otro modelo, usa `delegar` en vez de ejecutar `claude`, `grok` o `agy` en la terminal. Al terminar, su resultado te llega solo en un mensaje: no lo esperes consultando `estado` en bucle.\n\nEl chat enseña imágenes y páginas HTML del equipo dentro del mensaje: escribe `![descripción](/ruta/absoluta)` sola en su renglón, con un .png, .jpg, .webp o .html. Cuando crees una imagen, o te pidan un mockup o una página, enséñala así en vez de dar solo la ruta. El HTML se dibuja a 1280×800 y sin internet: deja el CSS, el JS y las imágenes en el archivo o en su carpeta. Al tocarlo se abre en el navegador.";
+/// `terminal`: la memoria para un agente de la terminal, que también puede proponer notas. `nada`: donde no hay qué ofrecer.
 fn herramientas(que: &str) -> Value {
     let id = json!({"type": "string", "description": "El id que devolvió `delegar`"});
     let h = |n: &str, d: &str, p: Value, pide: Value, lee: bool| json!({"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": pide}, "annotations": {"readOnlyHint": lee}, "_meta": {"anthropic/alwaysLoad": true}});
@@ -116,11 +117,11 @@ fn herramientas(que: &str) -> Value {
         h("mensaje", "Le escribe otra cosa a una sesión delegada. Si está ocupada, queda en cola hasta que termine; con ya, lo recibe a mitad del trabajo.", json!({"id": id, "texto": {"type": "string"}, "ya": {"type": "boolean", "description": "No esperar a que termine: para corregirle el rumbo. A Claude le llega entre un paso y el siguiente; a los demás se les interrumpe y siguen con esto"}}), json!(["id", "texto"]), false),
         h("detener", "Detiene lo que hace una sesión delegada.", json!({"id": id}), json!(["id"]), false)
     ]);
-    let mut v = if que == "memoria" { vec![] } else { sesiones.as_array().cloned().unwrap_or_default() };
-    if que != "sesiones" { v.extend(crate::memoria::agentes::herramientas(que == "memoria").into_iter().map(|(n, d, p, pide, lee)| h(n, d, p, pide, lee))); }
+    let mut v = if matches!(que, "memoria" | "terminal" | "nada") { vec![] } else { sesiones.as_array().cloned().unwrap_or_default() };
+    if !matches!(que, "sesiones" | "nada") { v.extend(crate::memoria::agentes::herramientas(que == "memoria").into_iter().map(|(n, d, p, pide, lee)| h(n, d, p, pide, lee))); }
     v.into()
 }
-fn guia(que: &str) -> String { let m = crate::memoria::agentes::GUIA; match que { "memoria" => m.into(), "sesiones" => GUIA.into(), _ => format!("{GUIA}\n\n{m}") } }
+fn guia(que: &str) -> String { let m = crate::memoria::agentes::GUIA; match que { "memoria" => m.into(), "terminal" => crate::memoria::agentes::GUIA_TERMINAL.into(), "nada" => String::new(), "sesiones" => GUIA.into(), _ => format!("{GUIA}\n\n{m}") } }
 pub fn llamar(nombre: &str, args: &Value) -> Result<String, String> {
     let mal = || "No hay una ventana de Terminaluchi para esta sesión".to_string();
     let v = std::env::var(VARIABLE).map_err(|_| mal())?;
@@ -133,7 +134,7 @@ pub fn llamar(nombre: &str, args: &Value) -> Result<String, String> {
     let r: Value = serde_json::from_str(&b).map_err(|_| mal())?;
     match r["texto"].as_str() { Some(t) => Ok(t.into()), None => Err(r["error"].as_str().unwrap_or("Falló").into()) }
 }
-fn contestar(d: &Value, que: &str, llama: impl Fn(&str, &Value) -> Result<String, String>) -> Option<Value> {
+pub fn contestar(d: &Value, que: &str, llama: impl Fn(&str, &Value) -> Result<String, String>) -> Option<Value> {
     let id = d.get("id").filter(|i| !i.is_null())?;
     let r = match d["method"].as_str()? {
         "initialize" => json!({"protocolVersion": d["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": NOMBRE, "version": env!("CARGO_PKG_VERSION")}, "instructions": guia(que)}),

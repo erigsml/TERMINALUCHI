@@ -377,13 +377,13 @@ pub fn escuchas() -> Vec<Escucha> {
     let mut v = vec![];
     // Los puertos vienen en el orden de la red.
     let puerto = |p: u32| u16::from_be(p as u16);
-    if let Some(b) = tabla(AF_INET as u32) {
+    if let Some(b) = tabla(AF_INET as u32, TCP_TABLE_OWNER_PID_LISTENER) {
         let t = b.as_ptr() as *const MIB_TCPTABLE_OWNER_PID;
         for f in unsafe { std::slice::from_raw_parts((&raw const (*t).table).cast::<MIB_TCPROW_OWNER_PID>(), (*t).dwNumEntries as usize) } {
             v.push(Escucha { pid: f.dwOwningPid as i32, puerto: puerto(f.dwLocalPort), red: f.dwLocalAddr.to_ne_bytes()[0] != 127 });
         }
     }
-    if let Some(b) = tabla(AF_INET6 as u32) {
+    if let Some(b) = tabla(AF_INET6 as u32, TCP_TABLE_OWNER_PID_LISTENER) {
         let t = b.as_ptr() as *const MIB_TCP6TABLE_OWNER_PID;
         for f in unsafe { std::slice::from_raw_parts((&raw const (*t).table).cast::<MIB_TCP6ROW_OWNER_PID>(), (*t).dwNumEntries as usize) } {
             v.push(Escucha { pid: f.dwOwningPid as i32, puerto: puerto(f.dwLocalPort), red: !std::net::Ipv6Addr::from(f.ucLocalAddr).is_loopback() });
@@ -391,13 +391,22 @@ pub fn escuchas() -> Vec<Escucha> {
     }
     v
 }
-/// La tabla de conexiones en escucha. u64 por la alineación.
-fn tabla(familia: u32) -> Option<Vec<u64>> {
+/// El proceso que se conectó desde el puerto `cliente` a `servidor`, los dos en este equipo. Lo dice Windows, no él.
+pub fn dueno(cliente: u16, servidor: u16) -> Option<i32> {
+    let b = tabla(AF_INET as u32, TCP_TABLE_OWNER_PID_CONNECTIONS)?;
+    let t = b.as_ptr() as *const MIB_TCPTABLE_OWNER_PID;
+    let puerto = |p: u32| u16::from_be(p as u16);
+    let local = |d: u32| d.to_ne_bytes()[0] == 127;
+    unsafe { std::slice::from_raw_parts((&raw const (*t).table).cast::<MIB_TCPROW_OWNER_PID>(), (*t).dwNumEntries as usize) }.iter()
+        .find(|f| puerto(f.dwLocalPort) == cliente && puerto(f.dwRemotePort) == servidor && local(f.dwLocalAddr) && local(f.dwRemoteAddr) && f.dwOwningPid > 4).map(|f| f.dwOwningPid as i32)
+}
+/// Una tabla de conexiones. u64 por la alineación.
+fn tabla(familia: u32, clase: TCP_TABLE_CLASS) -> Option<Vec<u64>> {
     let mut n = 16 << 10;
     for _ in 0..5 {
         let mut b = vec![0u64; n as usize / 8 + 1];
         n = (b.len() * 8) as u32;
-        match unsafe { GetExtendedTcpTable(b.as_mut_ptr().cast(), &mut n, 0, familia, TCP_TABLE_OWNER_PID_LISTENER, 0) } {
+        match unsafe { GetExtendedTcpTable(b.as_mut_ptr().cast(), &mut n, 0, familia, clase, 0) } {
             0 => return Some(b),
             ERROR_INSUFFICIENT_BUFFER => n += 4096,
             _ => return None,

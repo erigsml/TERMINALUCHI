@@ -2,6 +2,12 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Novedades
+
+- En Windows, los agentes que abres en la terminal también usan tu memoria, como en Linux: buscan, leen y te proponen notas, que se guardan solo si las aceptas. Se conectan con un clic en Baúl → Conectar agentes. Desde WSL todavía no.
+
 ## [0.9.0] - 2026-12-29
 
 ### Novedades

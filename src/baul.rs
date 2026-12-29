@@ -171,8 +171,7 @@ impl App {
     }
     fn poner_al_dia_baul(&mut self) {
         self.baul.actividad = pedidos::actividad();
-        #[cfg(unix)]
-        { self.baul.agentes = crate::navegador::uniones(); }
+        self.baul.agentes = crate::enlazar::uniones();
     }
     fn esconder_baul(&mut self) {
         self.baul.visible = false;
@@ -303,16 +302,20 @@ impl App {
             Toca::Pedido(id, d) => self.responder_pedido(id, d),
             _ if self.baul.ocupado => {}
             Toca::Registro => { self.esconder_baul(); self.ver_archivo(pedidos::registro(), None, true); }
-            Toca::Instrucciones => { self.copiar(pedidos::INSTRUCCIONES.into()); self.baul.nota = ("Guía copiada: pégala en el AGENTS.md o GEMINI.md de ese agente".into(), false); }
+            #[cfg(windows)]
+            Toca::Instrucciones => { self.copiar(crate::puente::guia()); self.baul.nota = ("Guía copiada: pégasela a ese agente y se conecta él".into(), false); }
             #[cfg(unix)]
+            Toca::Instrucciones => { self.copiar(pedidos::INSTRUCCIONES.into()); self.baul.nota = ("Guía copiada: pégala en el AGENTS.md o GEMINI.md de ese agente".into(), false); }
             Toca::Conectar(a) => if self.baul.conectando.is_none() {
                 self.baul.conectando = Some(a);
                 self.baul.nota = Default::default();
                 let p = self.proxy.clone();
-                std::thread::spawn(move || { let _ = p.send_event(Aviso::Conecta(a, crate::navegador::conectar(a))); });
+                #[cfg(unix)]
+                use crate::navegador::conectar;
+                #[cfg(windows)]
+                use crate::puente::conectar;
+                std::thread::spawn(move || { let _ = p.send_event(Aviso::Conecta(a, conectar(a))); });
             },
-            #[cfg(windows)]
-            Toca::Conectar(_) => {}
             Toca::Agentes => if self.baul.abierto() { self.poner_al_dia_baul(); self.baul.vacios(Hoja::Agentes, 0); },
             Toca::Actividad => if self.baul.abierto() { self.poner_al_dia_baul(); self.baul.vacios(Hoja::Actividad, 0); },
             Toca::Filtro(f) => if self.baul.abierto() { (self.baul.filtro, self.baul.elegida) = (f, None); self.baul.vacios(Hoja::Lista, 1); },

@@ -207,7 +207,7 @@ impl App {
         let r = (x + bar + 1, y, w - bar - 1, h);
         match self.baul.hoja {
             Hoja::Ficha => self.pintar_ficha(l, g, r),
-            Hoja::Agentes if cfg!(unix) => self.pintar_union(l, g, r),
+            Hoja::Agentes => self.pintar_union(l, g, r),
             Hoja::Actividad if cfg!(unix) => self.pintar_actividad(l, g, r),
             _ => self.pintar_lista(l, g, r, ancha),
         }
@@ -260,12 +260,12 @@ impl App {
             fila(l, g, y, i, s, cuenta(q), en_lista && b.filtro == q, Toca::Filtro(q));
             y += hf + g.p(2.0);
         }
-        if cfg!(unix) {
+        // En Windows los agentes solo usan la memoria: no hay actividad del Baúl que contar.
+        if cfg!(unix) || !ancha {
             y += g.p(8.0);
             l.rect(r.0 + m, y, r.2 - 2 * m, 1, t.linea);
             y += g.p(9.0);
-            fila(l, g, y, Icono::Pulso, "Actividad", None, b.hoja == Hoja::Actividad, Toca::Actividad);
-            y += hf + g.p(2.0);
+            if cfg!(unix) { fila(l, g, y, Icono::Pulso, "Actividad", None, b.hoja == Hoja::Actividad, Toca::Actividad); y += hf + g.p(2.0); }
             if !ancha { fila(l, g, y, Icono::Enchufe, "", None, b.hoja == Hoja::Agentes, Toca::Agentes); y += hf; }
         }
         // Abajo: los agentes y lo que protege el Baúl.
@@ -275,7 +275,7 @@ impl App {
         if by > y { fila(l, g, by, Icono::Lapiz, "Cambiar la clave", None, false, Toca::Cambiar); }
         let hc = g.p(98.0);
         by -= hc + g.p(10.0);
-        if !cfg!(unix) || !ancha || by <= y { return; }
+        if !ancha || by <= y { return; }
         let z = (r.0 + m, by, r.2 - 2 * m, hc);
         let (en, act) = (g.zona(z, Accion::Baul(Toca::Agentes)), b.hoja == Hoja::Agentes);
         let f = mezclar(t.fondo, t.texto, if en { 34 } else { 22 });
@@ -286,7 +286,7 @@ impl App {
         for (i, (a, u)) in b.agentes.iter().take(7).enumerate().rev() { chapa(l, g, z.0 + (z.2 - (n - 1) * paso) / 2 + i as i32 * paso, z.1 + g.p(28.0), d, *a, *u != Union::Falta, f); }
         centro(l, g, "Conectar agentes", z.0 + z.2 / 2, z.1 + g.p(65.0), 13.0, t.texto, true);
         let c = b.agentes.iter().filter(|a| a.1 == Union::Hecha).count();
-        let s = match c { 0 => "Que usen tus claves, con permiso".to_string(), 1 => "1 conectado".into(), n => format!("{n} conectados") };
+        let s = match c { 0 => if cfg!(unix) { "Que usen tus claves, con permiso" } else { "Que usen tu memoria" }.to_string(), 1 => "1 conectado".into(), n => format!("{n} conectados") };
         centro(l, g, &s, z.0 + z.2 / 2, z.1 + g.p(83.0), 11.0, if c > 0 { t.verde } else { t.tenue }, false);
     }
 
@@ -476,7 +476,7 @@ impl App {
             cy = r.1 + g.p(178.0);
         }
         centro(l, g, "Conecta tus agentes", cx, cy, 18.0, t.texto, true);
-        centro(l, g, "Pídeles «entra a mi cuenta» y usarán lo que necesiten. Siempre te piden permiso.", cx, cy + g.p(22.0), 12.5, t.tenue, false);
+        centro(l, g, if cfg!(unix) { "Pídeles «entra a mi cuenta» y usarán lo que necesiten. Siempre te piden permiso." } else { "Tendrán tu memoria también en la terminal. Para guardar una nota, te piden permiso." }, cx, cy + g.p(22.0), 12.5, t.tenue, false);
         cy += g.p(42.0);
         let hueco = g.p(10.0);
         let an = (r.2 - 2 * m - hueco) / 2;

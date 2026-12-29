@@ -115,17 +115,13 @@ impl Tapa {
 }
 
 #[cfg(windows)]
-pub fn escuchar(_: crate::terminal::Proxy) {}
-#[cfg(windows)]
-pub fn cerrar() {}
+pub use crate::puente::{cerrar, correr, escuchar};
 #[cfg(windows)]
 pub fn registrar(_: &str, _: &str, _: &str, _: &str) {}
 #[cfg(windows)]
 pub fn actividad() -> Vec<Evento> { vec![] }
 #[cfg(windows)]
 pub fn registro() -> PathBuf { PathBuf::new() }
-#[cfg(windows)]
-pub fn correr(_: &[String]) -> i32 { eprintln!("El Baúl todavía no funciona con agentes en Windows"); 1 }
 #[cfg(unix)]
 pub use unix::*;
 

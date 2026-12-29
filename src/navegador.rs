@@ -4,10 +4,10 @@
 //! los procesos del agente: se escribe en una página recién abierta, en un solo paso y sin que él pueda meterse
 //! en medio, y al terminar se recarga para que no quede en la memoria de la página.
 use crate::agentes::AGENTES;
-use crate::baul::Union;
 use crate::boveda::{Secreto, servidor};
 use crate::memoria::{self, agentes as notas};
 use crate::charla::orquesta;
+use crate::enlazar::{propio, servidores, unido};
 use crate::pedidos::{self, Pide, Que, Respuesta, claro};
 use crate::terminal::{Aviso, Proxy};
 use parking_lot::Mutex;
@@ -66,36 +66,6 @@ fn navegador() -> Option<(Command, Value)> {
 }
 
 // ── Conectar los agentes ────────────────────────────────────────────────────────
-/// Servidores MCP que ya tiene cada agente. `None` si no se pudo leer o no se conecta así.
-fn servidores(a: &str) -> Option<serde_json::Map<String, Value>> {
-    let r = match a { "claude" => ".claude.json", "agy" => ".gemini/config/mcp_config.json", "gemini" => ".gemini/settings.json", _ => return None };
-    let b = std::fs::read(crate::config::home().join(r)).unwrap_or_default();
-    // Recién instalado, el archivo no existe o está vacío.
-    if b.iter().all(u8::is_ascii_whitespace) { return Some(Default::default()); }
-    Some(serde_json::from_slice::<Value>(&b).ok()?["mcpServers"].as_object().cloned().unwrap_or_default())
-}
-fn propio() -> Option<String> {
-    // Si se actualizó mientras corría, Linux le agrega esto a la ruta.
-    Some(std::env::current_exe().ok()?.to_str()?.trim_end_matches(" (deleted)").to_string())
-}
-fn unido(a: &str) -> bool {
-    let Some(p) = propio() else { return false };
-    let toml = |r: &str| std::fs::read_to_string(crate::config::home().join(r)).is_ok_and(|t| t.contains("[mcp_servers.baul]") && t.contains(&json!(p).to_string()));
-    if a == "codex" { return toml(".codex/config.toml"); }
-    // Grok usa además los servidores que ya tiene Claude Code.
-    if a == "grok" { return toml(".grok/config.toml") || unido("claude"); }
-    servidores(a).is_some_and(|s| s.values().any(|v| v["command"] == json!(p) && v["args"] == json!(["baul", "mcp"])))
-}
-/// Cómo está cada agente: primero los que tienes instalados.
-pub fn uniones() -> Vec<(u8, Union)> {
-    let hay = crate::agentes::instalados();
-    let mut v: Vec<(u8, Union)> = AGENTES.iter().enumerate().map(|(i, a)| {
-        let n = a.bins[0];
-        (i as u8, if !hay.contains(&(i as u8)) { Union::Falta } else if unido(n) { Union::Hecha } else if matches!(n, "claude" | "agy" | "codex" | "gemini" | "grok") { Union::Lista } else { Union::Guia })
-    }).collect();
-    v.sort_by_key(|x| x.1 == Union::Falta);
-    v
-}
 /// Le agrega el Baúl a un agente, con la propia orden del agente. Si Claude ya usaba Obscura, el Baúl ocupa su lugar
 /// y lo maneja desde aquí.
 pub fn conectar(a: u8) -> Result<(), String> {
