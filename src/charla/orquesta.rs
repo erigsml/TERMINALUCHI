@@ -170,7 +170,9 @@ impl App {
         // En una terminal cada sesión empieza con los permisos que la persona eligió para los chats nuevos.
         let (madre, casa, modo, suyo) = if let Some(m) = self.madre_terminal(panel) {
             let k = self.paneles[&panel].agente.as_ref().and_then(|a| motor::MOTORES.iter().find(|m| motor::agente(m.0) == a.agente)).map_or("claude", |m| m.0);
-            (m, self.cwd(panel), None, k.to_string())
+            // La carpeta del proceso, y no la que anuncia la terminal: esa la puede cambiar lo que se escriba en ella.
+            let casa = self.paneles[&panel].agente.as_ref().map(|a| crate::sistema::carpeta(a.pid)).filter(|d| d.is_dir()).ok_or("No se pudo saber en qué carpeta trabajas")?;
+            (m, casa, None, k.to_string())
         } else {
             let c = self.charla(panel).ok_or("Ese chat ya se cerró")?;
             // Las que abrió otro chat no abren más: así nunca se multiplican solas.
