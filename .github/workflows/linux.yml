@@ -74,6 +74,8 @@ jobs:
           mkdir casa && tar xzf $d.tar.gz -C casa
           HOME=$PWD/casa bash casa/$d/instalar.sh
           casa/.local/bin/terminaluchi --version
+      - name: Probar el comando de instalar en distros limpias
+        run: MOTOR=docker bash herramientas/probar-instalar.sh Terminaluchi-Linux
       - uses: actions/upload-artifact@v4
         with:
           name: Terminaluchi-Linux

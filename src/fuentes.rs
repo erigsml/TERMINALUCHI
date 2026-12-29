@@ -117,6 +117,8 @@ impl Fuentes {
             if self.emoji.is_none() {
                 // Si pones tu propia fuente de emojis en «Emoji.ttf», se usa en lugar de Noto.
                 let abrir = |n: &str| Cara::abrir(&crate::config::dir_datos().join(n).to_string_lossy(), 0, 400.0)
+                    // Con apt o dnf es de todo el equipo, no de cada usuario.
+                    .or_else(|| Cara::abrir(&std::path::Path::new("/usr/share/terminaluchi").join(n).to_string_lossy(), 0, 400.0).filter(|_| cfg!(unix)))
                     // En Windows no hay instalador: también vale al lado del programa.
                     .or_else(|| Cara::abrir(&std::env::current_exe().ok().filter(|_| cfg!(windows))?.with_file_name(n).to_string_lossy(), 0, 400.0));
                 self.emoji = Some(abrir("Emoji.ttf").or_else(|| abrir("NotoColorEmoji.ttf")).or_else(|| Cara::abrir(&buscar("Segoe UI Emoji", "sans-serif", 80, false, None).filter(|_| cfg!(windows))?.0, 0, 400.0)).map(|k| { self.caras.push(k); (self.caras.len() - 1) as u8 }));

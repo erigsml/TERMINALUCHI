@@ -26,7 +26,7 @@ jobs:
     uses: ./.github/workflows/linux.yml
   publicar:
     needs: [windows, linux]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
@@ -36,16 +36,55 @@ jobs:
           pattern: Terminaluchi-*
           merge-multiple: true
           path: descargas
-      - name: Notas y sumas
+      - name: Paquetes, firmas y repositorios
+        env:
+          FIRMA_PAQUETES: ${{ secrets.FIRMA_PAQUETES }}
+          FIRMA_DESCARGAS: ${{ secrets.FIRMA_DESCARGAS }}
         run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq apt-utils createrepo-c rpm
+          umask 077
+          export GNUPGHOME=$RUNNER_TEMP/gpg
+          mkdir "$GNUPGHOME"
+          pem=$RUNNER_TEMP/descargas.pem
+          if [[ -n $FIRMA_PAQUETES && -n $FIRMA_DESCARGAS ]]; then
+            gpg --batch --quiet --import <<< "$FIRMA_PAQUETES"
+            printf '%s\n' "$FIRMA_DESCARGAS" > "$pem"
+          elif [[ $GITHUB_REF_TYPE == tag ]]; then
+            echo "::error::Faltan las claves para firmar: bash herramientas/preparar-firma.sh"; exit 1
+          else
+            # Un ensayo sin claves firma con unas de usar y tirar.
+            gpg --batch --quiet --passphrase '' --quick-gen-key Ensayo rsa3072 sign never
+            openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$pem"
+          fi
+          umask 022
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test -s descargas/Terminaluchi-Instalador.exe && test -s descargas/Terminaluchi-Windows.zip
+          mkdir abierto && tar xzf descargas/Terminaluchi-Linux.tar.gz -C abierto
+          bash herramientas/paquetes.sh "$v" abierto/Terminaluchi-Linux descargas
+          bash herramientas/sitio.sh "$v" descargas sitio "$pem"
+          rm -rf "$GNUPGHOME" "$pem"
           (bash herramientas/notas.sh "$v"; echo; echo "Cómo instalarla: [README](https://github.com/$GITHUB_REPOSITORY#instalación).") > notas.md
-          cat notas.md
-          cd descargas
-          test -s Terminaluchi-Instalador.exe && test -s Terminaluchi-Windows.zip && test -s Terminaluchi-Linux.tar.gz
-          sha256sum Terminaluchi-* | tee SHA256SUMS.txt
+          cat notas.md descargas/SHA256SUMS.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: sitio
       - name: Publicar
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" descargas/* --verify-tag --title "Terminaluchi ${GITHUB_REF_NAME#v}" --notes-file notas.md
+  # Los comandos de instalar y los repositorios de apt y dnf. Va al final: apuntan a las descargas ya publicadas.
+  web:
+    needs: publicar
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.web.outputs.page_url }}
+    steps:
+      - id: web
+        uses: actions/deploy-pages@v4

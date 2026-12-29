@@ -48,6 +48,8 @@ jobs:
           exit $LASTEXITCODE
       - name: Probar el instalador
         run: ./herramientas/probar-instalador.ps1
+      - name: Probar el comando de instalar
+        run: ./herramientas/probar-instalar.ps1
       - name: Paquete para Microsoft Store
         run: |
           ./herramientas/tienda.ps1 $env:VERSION

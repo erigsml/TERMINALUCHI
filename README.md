@@ -110,14 +110,33 @@ Sin cuenta, sin nube y sin telemetría. Tu historial, tus sesiones y tus claves 
 
 ### Linux
 
-Baja `Terminaluchi-Linux.tar.gz` de [Releases](https://github.com/erigsml/TERMINALUCHI/releases/latest) y, en esa carpeta:
+```bash
+curl -fsSL https://erigsml.github.io/TERMINALUCHI/instalar.sh | bash
+```
+
+En Debian, Ubuntu, Fedora y openSUSE agrega su repositorio firmado, y después **se actualiza con el resto de tu sistema**: `sudo apt upgrade`, `sudo dnf upgrade` o `sudo zypper update`. En las demás queda solo para tu usuario, sin `sudo`; para actualizarla, repite el comando.
+
+Funciona en x86_64 con Ubuntu 22.04, Debian 12, Fedora 36 o más nuevos.
+
+<details>
+<summary><b>Sin sudo, o a mano</b></summary>
+
+<br>
+
+Solo para tu usuario, en cualquier distro:
+
+```bash
+curl -fsSL https://erigsml.github.io/TERMINALUCHI/instalar.sh | bash -s -- --usuario
+```
+
+O baja `Terminaluchi-Linux.tar.gz`, el `.deb` o el `.rpm` de [Releases](https://github.com/erigsml/TERMINALUCHI/releases/latest). El primero se instala así:
 
 ```bash
 tar xzf Terminaluchi-Linux.tar.gz
 bash Terminaluchi-Linux/instalar.sh
 ```
 
-Se instala solo para tu usuario, sin `sudo`. Funciona en x86_64 con Ubuntu 22.04, Debian 12, Fedora 36 o más nuevos.
+</details>
 
 <details>
 <summary><b>Compilar desde el código</b></summary>
@@ -143,7 +162,15 @@ bash instalar.sh
 
 ### Windows (en pruebas)
 
-Baja `Terminaluchi-Instalador.exe` de [Releases](https://github.com/erigsml/TERMINALUCHI/releases/latest) y ábrelo. No pide ser administrador. Como no está firmado, Windows puede avisarte.
+En PowerShell:
+
+```powershell
+irm https://erigsml.github.io/TERMINALUCHI/instalar.ps1 | iex
+```
+
+Comprueba la firma de la descarga y la instala solo para tu usuario. Para actualizarla, ciérrala y repite el comando.
+
+También puedes bajar `Terminaluchi-Instalador.exe` de [Releases](https://github.com/erigsml/TERMINALUCHI/releases/latest) y abrirlo. No pide ser administrador. Como no lleva un certificado de Windows, puede salirte un aviso.
 
 También está en [Microsoft Store](https://apps.microsoft.com/detail/9PBQ6D9SZJW9), donde las versiones nuevas llegan más tarde. Pide Windows 10 (1809) o más nuevo, y trae PowerShell, Git Bash y WSL.
 
