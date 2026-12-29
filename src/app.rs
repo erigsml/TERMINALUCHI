@@ -58,13 +58,16 @@ pub enum Orden {
     Dividir(bool), CerrarPanel, RenombrarPestana(u32), CrearGrupo(usize), AGrupo(usize, u32), SacarDeGrupo(usize), PorCarpeta, CerrarPestana(usize), CerrarOtras(usize), CerrarDerecha(usize),
     RenombrarGrupo(u32), NuevaEnGrupo(u32), Desagrupar(u32), CerrarGrupo(u32), Color(u32, u8), Espacio(usize), EspacioCon(usize, Con), EditarEspacio(usize), EditarGrupo(u32), NuevoProyecto, Reabrir, NuevaTerminal, NuevoChat, AjustesChat, Charla(u32, crate::charla::Boton), NuevaCon(Shell), NuevaSesion(u8),
     AbrirFuera(PathBuf), Editar(PathBuf), CopiarArchivo(Vec<PathBuf>), Insertar(Vec<PathBuf>), Duplicar(Vec<PathBuf>), Papelera(Vec<PathBuf>), PegarEn(PathBuf), Nuevo(PathBuf, bool), RenombrarArchivo(PathBuf), VerEnCarpeta(PathBuf), DeFondo(PathBuf), DuplicarPestana(usize), Pintar(u32, Option<u32>, Option<u32>), EscribirColor(u32, Option<u32>), Lado(u32, u32), Exportar(PathBuf, Option<u32>, crate::dibujo::Formato, bool), TerminalEn(PathBuf), Repetir(u32),
+    Memoria(crate::memoria::vista::Gesto),
 }
 /// Con qué se abre un proyecto cuando no es con lo suyo.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Con { Terminal, Chat, Agente(u8) }
 /// Lo que sale al lado de una fila del menú: las formas de abrir un proyecto o sus carpetas.
 pub struct Formas { /** La fila, en `items`. */ pub i: usize, pub zona: Rect, /** Cuándo cede el sitio si el ratón, camino a ellas, se quedó en otra fila. */ cede: Option<Instant> }
-pub enum Item { /** Una fila con más opciones al lado: el color de su carpeta, el nombre, una nota, si es la que está puesta y lo que hace al tocarla. */ Lado(u32, String, String, bool, Orden, Vec<(String, String, Orden, bool)>), Sep, /** Un proyecto: su índice en `espacios`. */ Proyecto(usize), Colores(u32), /** Colores para un SVG: en qué vista y cuál se cambia. */ Paleta(u32, Option<u32>), /** Debajo de la paleta. */ Rueda, /** Los modelos del chat: ocupa el menú entero. */ Modelos, /** Con explicación debajo, y si es la que está puesta. */ Detalle(crate::iconos::Icono, String, String, Orden, bool), Op(String, String, Orden, bool) }
+pub enum Item {
+    /** El color de una nota o de una carpeta de la memoria: su ruta y el que tiene. */ Tonos(String, Option<u32>),
+    /** Una fila con más opciones al lado: el color de su carpeta, el nombre, una nota, si es la que está puesta y lo que hace al tocarla. */ Lado(u32, String, String, bool, Orden, Vec<(String, String, Orden, bool)>), Sep, /** Un proyecto: su índice en `espacios`. */ Proyecto(usize), Colores(u32), /** Colores para un SVG: en qué vista y cuál se cambia. */ Paleta(u32, Option<u32>), /** Debajo de la paleta. */ Rueda, /** Los modelos del chat: ocupa el menú entero. */ Modelos, /** Con explicación debajo, y si es la que está puesta. */ Detalle(crate::iconos::Icono, String, String, Orden, bool), Op(String, String, Orden, bool) }
 pub struct Menu { pub x: f32, /** Negativa: se abre hacia arriba desde ahí. */ pub y: f32, pub items: Vec<Item>, pub panel: u32 }
 
 #[derive(Debug)]
@@ -190,7 +193,9 @@ impl Grupo {
 }
 pub const COLORES: [u32; 8] = [0x4cb4ff, 0x5fd07a, 0xf0c052, 0xff9d5c, 0xf0616d, 0xf08fc0, 0xb58af9, 0x8e8e98];
 #[derive(Clone, PartialEq)]
-pub enum Renombre { Pestana(u32), Grupo(u32), /** Y su extensión, que no se toca salvo que se pida. */ Archivo(PathBuf, String), /** En qué carpeta y si es otra carpeta. */ Nuevo(PathBuf, bool), /** El color de un SVG: en qué vista y cuál se cambia. */ Color(u32, Option<u32>) }
+pub enum Renombre {
+    /** Algo de la memoria por su ruta o, si es nuevo, la carpeta donde va. */ Memoria(String, crate::memoria::vista::Nombra),
+    Pestana(u32), Grupo(u32), /** Y su extensión, que no se toca salvo que se pida. */ Archivo(PathBuf, String), /** En qué carpeta y si es otra carpeta. */ Nuevo(PathBuf, bool), /** El color de un SVG: en qué vista y cuál se cambia. */ Color(u32, Option<u32>) }
 
 #[derive(Serialize, Deserialize)]
 enum GNodo { Hoja { cwd: PathBuf, #[serde(default)] shell: String, nombre: String, sesion: Option<(u8, String)>, #[serde(default)] archivo: Option<PathBuf>, #[serde(default)] charla: Option<String> }, Div { lado: bool, r: f32, a: Box<GNodo>, b: Box<GNodo> } }
@@ -204,7 +209,9 @@ pub enum Destino { Atajo(Atajo), Panel(u32), Sesion(String), Tema(usize), Comand
 /// Una fila de la paleta de comandos.
 pub struct Entrada { pub icono: Icono, pub color: Option<u32>, pub texto: String, pub detalle: String, pub destino: Destino }
 #[derive(PartialEq, Clone, Debug)]
-enum Arrastre { Nada, /** Seleccionando en el chat; `true`: en el campo de escribir. */ Charla(u32, bool), Seleccion(u32), Raton(u32, u8), Divisor(u32), Barra, Abajo, Vista(u32), /** La barra o la miniatura de un archivo. */ Carril(u32), /** La barra de una terminal, y a qué altura del asa se tomó. */ Rodar(u32, f32), Pestana(usize), Riel(&'static str, i32, i32), Rueda(Rect, bool), /** Un archivo y si al soltarlo sin mover se abre (`true`: es una carpeta). */ Archivo(PathBuf, Option<bool>), /** El grafo de la memoria. */ Memoria }
+enum Arrastre { Nada, /** Seleccionando en el chat; `true`: en el campo de escribir. */ Charla(u32, bool), Seleccion(u32), Raton(u32, u8), Divisor(u32), Barra, Abajo, Vista(u32), /** La barra o la miniatura de un archivo. */ Carril(u32), /** La barra de una terminal, y a qué altura del asa se tomó. */ Rodar(u32, f32), Pestana(usize), Riel(&'static str, i32, i32), Rueda(Rect, bool), /** Un archivo y si al soltarlo sin mover se abre (`true`: es una carpeta). */ Archivo(PathBuf, Option<bool>), /** El grafo de la memoria. */ Memoria,
+    /** El texto de una nota. */ Nota, /** Una fila de su árbol. */ Fila(crate::memoria::vista::Toque),
+}
 pub struct Busqueda { pub texto: String, regex: Option<RegexSearch>, pub hay: bool, nuevo: bool }
 
 pub struct Ventana {
@@ -529,6 +536,7 @@ impl App {
     }
     pub fn activar(&mut self, i: usize) {
         if i >= self.pestanas.len() { return; }
+        self.guardar_nota();
         self.activa = i;
         self.grabando = None;
         self.menu = None;
@@ -750,7 +758,7 @@ impl App {
     }
     fn quitar_panel(&mut self, id: u32, el: &ActiveEventLoop) {
         self.apuntar_hija(id);
-        match self.paneles.remove(&id).and_then(|p| p.propia) { Some(Propia::Uso) => self.uso = None, Some(Propia::Limites) => self.consumo.des = 0.0, Some(Propia::Sub) => self.sub = None, Some(Propia::Ajustes) => { self.temas = vec![]; self.grabando = None; } Some(Propia::Memoria) => self.mem = None, None => {} }
+        match self.paneles.remove(&id).and_then(|p| p.propia) { Some(Propia::Uso) => self.uso = None, Some(Propia::Limites) => self.consumo.des = 0.0, Some(Propia::Sub) => self.sub = None, Some(Propia::Ajustes) => { self.temas = vec![]; self.grabando = None; } Some(Propia::Memoria) => { self.cerrar_memoria(); self.mem = None; } None => {} }
         if let Some(i) = self.pestanas.iter().position(|p| p.todas().contains(&id)) {
             let mut p = self.pestanas.remove(i);
             if let Some(a) = &mut p.abajo {
@@ -884,6 +892,7 @@ impl App {
             Renombre::Grupo(g) => if let Some(g) = self.grupos.iter_mut().find(|x| x.id == g) { g.nombre = t; },
             Renombre::Archivo(p, ext) => { if !t.is_empty() { self.renombrar(p, &format!("{t}{ext}")); } return; }
             Renombre::Color(id, de) => { if let Some(c) = crate::tema::hex(&format!("#{}", t.trim_start_matches('#'))) { self.pintar_color(id, de, Some(c)); } return; }
+            Renombre::Memoria(r, que) => { self.nombrar_memoria(r, que, &t); return; }
             Renombre::Nuevo(d, dir) => { if !t.is_empty() { self.crear(d, dir, &t); } return; }
         }
         self.guardar();
@@ -915,6 +924,7 @@ impl App {
         for id in h { self.quitar_panel(id, el); }
     }
     pub fn salir(&mut self, el: &ActiveEventLoop) {
+        self.cerrar_memoria();
         avisos::cerrar_escritorio();
         self.olvidar_copiado();
         self.echar_llave();
@@ -1254,6 +1264,7 @@ impl App {
             }
             Orden::Insertar(v) => { let s = self.panel().map_or(crate::shell::preferida(), |x| x.shell); let t: String = v.iter().map(|p| format!("{} ", s.citar(&p.to_string_lossy()))).collect(); self.pegar_texto(&t) }
             Orden::IrASitio(id, s) => self.ir_a_sitio(id, s),
+            Orden::Memoria(g) => self.gesto_memoria(g),
             Orden::TerminalEn(p) => self.nueva_pestana(p, None),
         }
         self.repintar();
@@ -1531,7 +1542,7 @@ impl App {
             self.repintar();
             return;
         }
-        if self.campo == Campo::Ninguno && self.teclear_memoria(k, texto, ct, al) { return; }
+        if self.campo == Campo::Ninguno && self.teclear_memoria(k, texto, (ct, sh, al)) { return; }
         // En Ajustes, escribir busca.
         if self.campo == Campo::Ninguno && !ct && !al && self.panel().is_some_and(|p| p.propia == Some(Propia::Ajustes)) && texto.is_some_and(|t| !t.trim().is_empty() && !t.chars().any(|c| c.is_control())) { self.campo = Campo::Ajustes; }
         if self.campo != Campo::Ninguno {
@@ -1751,6 +1762,8 @@ impl App {
             Arrastre::Rueda(z, luz) => { self.girar_rueda(z, luz); return; }
             Arrastre::Riel(k, rx, rw) => { self.mover_riel(k, rx, rw); return; }
             Arrastre::Memoria => { self.mover_mapa(); return; }
+            Arrastre::Nota => { self.arrastrar_nota(); return; }
+            Arrastre::Fila(q) => { if (self.clics.1.0 - x).abs() + (self.clics.1.1 - y).abs() > 6.0 * s { self.arrastrar_fila(&q); } return; }
             Arrastre::Divisor(d) => {
                 let (mut v, mut dv) = (vec![], vec![]);
                 let z = self.pestanas[self.activa].zonas(self.g.as_ref().map(|g| g.contenido).unwrap_or_default()).0;
@@ -1813,6 +1826,8 @@ impl App {
                 (_, Some(Accion::Panel(_))) if palabra => CursorIcon::Pointer,
                 (_, Some(Accion::Panel(id))) => if self.modo(*id).intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() { CursorIcon::Default } else { CursorIcon::Text },
                 (_, Some(Accion::Buscador | Accion::BuscaAjustes)) => CursorIcon::Text,
+                (_, Some(Accion::Memoria(crate::memoria::vista::Toque::Escribe(_)))) => CursorIcon::Text,
+                (_, Some(Accion::Memoria(crate::memoria::vista::Toque::Fondo))) => CursorIcon::Default,
                 (_, Some(Accion::AnchoBarra)) => CursorIcon::EwResize,
                 (_, Some(Accion::Divisor(d))) => if self.g.as_ref().is_some_and(|g| g.divs.iter().any(|q| q.0 == *d && q.1)) { CursorIcon::EwResize } else { CursorIcon::NsResize },
                 (_, Some(Accion::Lupa(crate::lupa::Toca::Foto))) => CursorIcon::Grab,
@@ -1872,6 +1887,7 @@ impl App {
                 Arrastre::Seleccion(id) => self.soltar(id),
                 Arrastre::Charla(id, campo) => { if let Some(s) = self.soltar_charla(id, campo) { if let Some(c) = &mut self.primario { let _ = c.set_contents(s.clone()); } if self.cfg.copiar_al_seleccionar { self.copiar(s); } } self.repintar(); }
                 Arrastre::Memoria => self.soltar_mapa((self.clics.1.0 - x).abs() + (self.clics.1.1 - y).abs() < 6.0),
+                Arrastre::Fila(q) => if !self.soltar_fila() { self.accion(Accion::Memoria(q), el); },
                 Arrastre::Riel(k, ..) => config::guardar_clave(k, &self.cfg.escrito(k)),
                 Arrastre::Barra | Arrastre::Abajo | Arrastre::Divisor(_) => self.guardar(),
                 Arrastre::Archivo(p, Some(dir)) if matches!(self.zona_en(x, y), Some((Accion::Arbol(q, _), _)) if q == p) => { self.arbol.soltar_eleccion(&p); self.accion(Accion::Arbol(p, dir), el) }
@@ -1941,6 +1957,10 @@ impl App {
                 self.repintar();
             }
             (Some(Accion::Memoria(crate::memoria::vista::Toque::Mapa(p))), 0) => { self.arrastre = Arrastre::Memoria; self.tomar_mapa(p, k == 2); }
+            (Some(Accion::Memoria(crate::memoria::vista::Toque::Escribe(p))), 0) => { self.fin_renombre(true); let m = (self.mods.control_key(), self.mods.shift_key()); self.pulsar_nota(p, k, m); self.arrastre = Arrastre::Nota; }
+            // Se abre al soltar: si se mueve, es que va a otra carpeta.
+            (Some(Accion::Memoria(q @ (crate::memoria::vista::Toque::Ver(_) | crate::memoria::vista::Toque::Plegar(_)))), 0) => { self.fin_renombre(true); self.arrastre = Arrastre::Fila(q); }
+            (Some(Accion::Memoria(q)), 2) => { self.fin_renombre(true); self.menu_memoria(q, x, y); }
             (Some(Accion::Rodar(id)), n) => {
                 if self.foco() != id { self.pestanas[self.activa].foco = id; }
                 if n == 0 && let Some((a, al)) = self.asa(id) {
@@ -2288,6 +2308,9 @@ impl App {
                 "va_limites" => self.accion(Accion::Limites, el),
                 "va_ajustes" => { self.accion(Accion::VerAjustes, el); self.accion(Accion::Ajustes(r.parse().unwrap_or(0)), el); }
                 "baul_en" => { let z = self.g.as_ref().and_then(|g| g.zonas.iter().find(|z| matches!(&z.1, Accion::Baul(q) if format!("{q:?}") == r)).map(|z| z.0)); if let Some(z) = z { self.mover(z.0 as f32 + 5.0, z.1 as f32 + 5.0); self.boton(true, MouseButton::Left, el); self.boton(false, MouseButton::Left, el); } else { eprintln!("[baul_en] no está: {r}"); } }
+                // Con `der`, clic derecho. Entero, o cómo empieza si lleva algo: «Nueva», «Ver("Persona/».
+                "memoria" | "memoria_der" => { let z = self.g.as_ref().and_then(|g| g.zonas.iter().rev().find(|z| matches!(&z.1, Accion::Memoria(q) if { let q = format!("{q:?}"); q == r || r.contains('(') && q.starts_with(r) })).map(|z| z.0)); let b = if o == "memoria" { MouseButton::Left } else { MouseButton::Right }; if let Some(z) = z { self.mover(z.0 as f32 + 8.0, z.1 as f32 + 8.0); self.boton(true, b, el); self.boton(false, b, el); eprintln!("[memoria] {r} {z:?}"); } else { eprintln!("[memoria] no está: {r}"); } }
+                "ver_memoria" => self.abrir_memoria(),
                 "puertos" => self.accion(Accion::Puertos, el),
                 "cerrar" => self.pedir_cierre(if r == "todo" { Cierre::Todo } else { Cierre::Pestanas(vec![self.pestanas[r.parse::<usize>().unwrap()].foco]) }, el),
                 "campana" => { self.notas.abierta = true; self.repintar(); }
@@ -2307,13 +2330,15 @@ impl App {
                     let (m, k) = match r.strip_suffix("++") { Some(m) => (m, "+"), None => r.rsplit_once('+').unwrap_or(("", r)) };
                     let p: Vec<&str> = m.split('+').filter(|x| !x.is_empty()).collect();
                     self.mods = p.iter().fold(ModifiersState::empty(), |m, x| m | match *x { "ctrl" => ModifiersState::CONTROL, "shift" => ModifiersState::SHIFT, _ => ModifiersState::ALT });
-                    let k: Key = match k { "enter" => Key::Named(NamedKey::Enter), "esc" => Key::Named(NamedKey::Escape), "der" => Key::Named(NamedKey::ArrowRight), "izq" => Key::Named(NamedKey::ArrowLeft), "arriba" => Key::Named(NamedKey::ArrowUp), "abajo" => Key::Named(NamedKey::ArrowDown), "space" => Key::Named(NamedKey::Space), "fin" => Key::Named(NamedKey::End), "tab" => Key::Named(NamedKey::Tab), "borrar" => Key::Named(NamedKey::Backspace), k => Key::Character(k.into()) };
+                    let k: Key = match k { "enter" => Key::Named(NamedKey::Enter), "esc" => Key::Named(NamedKey::Escape), "der" => Key::Named(NamedKey::ArrowRight), "izq" => Key::Named(NamedKey::ArrowLeft), "arriba" => Key::Named(NamedKey::ArrowUp), "abajo" => Key::Named(NamedKey::ArrowDown), "space" => Key::Named(NamedKey::Space), "fin" => Key::Named(NamedKey::End), "f2" => Key::Named(NamedKey::F2), "supr" => Key::Named(NamedKey::Delete), "inicio" => Key::Named(NamedKey::Home), "tab" => Key::Named(NamedKey::Tab), "borrar" => Key::Named(NamedKey::Backspace), k => Key::Character(k.into()) };
                     let t = match &k { Key::Character(s) => Some(s.to_string()), _ => None };
                     self.tecla(&k, &k, t.as_deref(), el);
                     self.mods = ModifiersState::empty();
                 }
                 "mueve" => { let (x, y) = xy(r); self.mover(x, y) }
                 "clic" | "derecho" => { let (x, y) = xy(r); self.mover(x, y); let b = if o == "clic" { MouseButton::Left } else { MouseButton::Right }; self.boton(true, b, el); self.boton(false, b, el); }
+                "aprieta" => { let (x, y) = xy(r); self.mover(x, y); self.boton(true, MouseButton::Left, el); }
+                "suelta" => self.boton(false, MouseButton::Left, el),
                 "arrastra" => { let v: Vec<f32> = r.split(' ').filter_map(|v| v.parse().ok()).collect(); self.mover(v[0], v[1]); self.boton(true, MouseButton::Left, el); self.mover(v[2], v[3]); self.boton(false, MouseButton::Left, el); }
                 "control" => { self.mods = if r == "1" { ModifiersState::CONTROL } else { ModifiersState::empty() }; self.mirar_palabra(); }
                 "zoom" => { self.mods = winit::keyboard::ModifiersState::CONTROL; self.girar(r.parse().unwrap_or(0.0)); self.mods = Default::default(); }
@@ -2455,7 +2480,7 @@ impl ApplicationHandler<Aviso> for App {
         if self.formas.as_ref().and_then(|f| f.cede).is_some_and(|t| t <= ahora) { self.ceder_formas(); }
         if self.baul.proxima().is_some_and(|t| t <= ahora) { self.vigilar_baul(); }
         if self.vence_charla().is_some_and(|t| t <= ahora) { self.apagar_ociosos(); }
-        if self.vence_mapa().is_some_and(|t| t <= ahora) { self.animar_mapa(); }
+        if self.vence_memoria().is_some_and(|t| t <= ahora) { self.atender_memoria(); }
         if self.respiro.is_some_and(|t| t <= ahora) { self.respirar(); }
         if self.pedir_reserva.is_some_and(|t| t <= ahora) {
             self.pedir_reserva = None;
@@ -2468,7 +2493,7 @@ impl ApplicationHandler<Aviso> for App {
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         #[allow(unused_mut)]
-        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.vence_charla(), self.vence_mapa(), self.espera.as_ref().map(|e| e.cuando), self.formas.as_ref().and_then(|f| f.cede)].into_iter().flatten().min();
+        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.vence_charla(), self.vence_memoria(), self.espera.as_ref().map(|e| e.cuando), self.formas.as_ref().and_then(|f| f.cede)].into_iter().flatten().min();
         #[cfg(feature = "pruebas")]
         if !self.guion.0.is_empty() { t = Some(t.map_or(self.guion.1, |x| x.min(self.guion.1))); }
         el.set_control_flow(match t { Some(t) => ControlFlow::WaitUntil(t), None => ControlFlow::Wait });
@@ -2591,6 +2616,7 @@ impl ApplicationHandler<Aviso> for App {
                 if self.en_enlace.is_some() { if let Some(w) = &self.win { w.v.set_cursor(if self.mods.control_key() { CursorIcon::Pointer } else { CursorIcon::Text }); } self.repintar(); } }
             WindowEvent::Focused(f) => {
                 self.enfocada = f;
+                if !f { self.guardar_nota(); }
                 // Al volver de una suspensión, el reloj del programa no se enteró del rato que pasó.
                 self.vigilar_baul();
                 if f { self.instalados = agentes::instalados(); self.mirar_sistema(); self.puertos_en(300); self.mirar_git(); self.notas.de_vuelta(); self.mirar_externos(); self.al_enfocar(); }

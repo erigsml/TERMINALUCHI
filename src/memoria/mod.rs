@@ -1,6 +1,8 @@
 //! La memoria: lo que la persona le enseña a un agente y saben todos. Son notas `.md` en una carpeta suya, que también se abre en Obsidian.
 //! Aquí se guardan y se leen; nada de lo que diga una nota cambia los permisos de un chat.
 pub mod agentes;
+pub mod escribir;
+pub mod gestion;
 pub mod grafo;
 pub mod nota;
 pub mod secretos;
@@ -31,7 +33,7 @@ pub const TEXTO_SKILL: usize = 12_000;
 const CAMBIOS: usize = 200;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
-struct Estado { /** Lo que decía Ajustes, y la carpeta que salió de ahí. */ #[serde(default)] eleccion: String, #[serde(default)] raiz: Option<PathBuf>, /** Qué carpeta usa cada proyecto. */ #[serde(default)] proyectos: BTreeMap<String, String> }
+struct Estado { /** Lo que decía Ajustes, y la carpeta que salió de ahí. */ #[serde(default)] eleccion: String, #[serde(default)] raiz: Option<PathBuf>, /** Qué carpeta usa cada proyecto. */ #[serde(default)] proyectos: BTreeMap<String, String>, /** El que la persona le puso a una nota o a una carpeta. */ #[serde(default)] colores: BTreeMap<String, u32> }
 /// Lo que se guardó, y cómo estaba antes para poder deshacerlo.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Cambio { pub id: String, pub ruta: String, pub titulo: String, pub antes: Option<String>, pub version: String }
@@ -156,27 +158,32 @@ fn fecha(d: i64) -> String {
 // ── Leer y escribir ──────────────────────────────────────────────────────────────
 impl Almacen {
     /// Una ruta de dentro, sin salidas: ni `..`, ni absolutas, ni enlaces a otro sitio.
-    pub fn dentro(&self, r: &str) -> Result<PathBuf, String> {
-        let mal = || "Esa nota no está en la memoria".to_string();
+    pub fn dentro(&self, r: &str) -> Result<PathBuf, String> { if !r.to_lowercase().ends_with(".md") { return Err("Eso no es una nota".into()); } self.camino(r) }
+    /// Lo mismo, también para una carpeta.
+    fn camino(&self, r: &str) -> Result<PathBuf, String> {
+        let mal = || "Eso no está en la memoria".to_string();
         let v: Vec<&str> = r.split('/').collect();
-        if v.len() > HONDO + 1 || v.iter().any(|p| p.is_empty() || p.starts_with('.') || p.contains(['\\', '\0']) || cfg!(windows) && p.contains(':')) || !r.to_lowercase().ends_with(".md") { return Err(mal()); }
+        if v.len() > HONDO + 1 || v.iter().any(|p| p.is_empty() || p.starts_with('.') || p.contains(['\\', '\0']) || cfg!(windows) && p.contains(':')) { return Err(mal()); }
         let mut p = self.raiz.clone();
         for x in v { p.push(x); if enlace(&p) { return Err(mal()); } }
         Ok(p)
     }
-    /// Las notas que hay, sin seguir enlaces ni mirar lo oculto.
-    pub fn archivos(&self) -> Vec<String> {
-        let (mut v, mut cola) = (vec![], vec![(self.raiz.clone(), String::new(), 0)]);
+    pub fn archivos(&self) -> Vec<String> { self.recorrer().0 }
+    pub fn carpetas(&self) -> Vec<String> { self.recorrer().1 }
+    /// Las notas y las carpetas que hay, sin seguir enlaces ni mirar lo oculto.
+    fn recorrer(&self) -> (Vec<String>, Vec<String>) {
+        let (mut v, mut dirs, mut cola) = (vec![], vec![], vec![(self.raiz.clone(), String::new(), 0)]);
         while let Some((d, r, hondo)) = cola.pop() {
             for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
                 let (Ok(t), Ok(n)) = (e.file_type(), e.file_name().into_string()) else { continue };
                 if n.starts_with('.') || t.is_symlink() || enlace(&e.path()) || v.len() >= MUCHAS { continue; }
                 let r = if r.is_empty() { n.clone() } else { format!("{r}/{n}") };
-                if t.is_dir() { if hondo < HONDO { cola.push((e.path(), r, hondo + 1)); } } else if t.is_file() && n.to_lowercase().ends_with(".md") { v.push(r); }
+                if t.is_dir() { if hondo < HONDO { dirs.push(r.clone()); cola.push((e.path(), r, hondo + 1)); } } else if t.is_file() && n.to_lowercase().ends_with(".md") { v.push(r); }
             }
         }
         v.sort();
-        v
+        dirs.sort();
+        (v, dirs)
     }
     fn crudo(&self, r: &str) -> Result<(String, u64), String> {
         let p = self.dentro(r)?;
@@ -288,10 +295,10 @@ impl Almacen {
         let c = Cambio { id: crate::sistema::azar().map_err(|e| e.to_string())?, titulo: ya.map_or(titulo, |n| n.titulo.clone()), ruta, antes, version: nota::version(&nuevo) };
         let mut v = self.cambios();
         v.push(c.clone());
-        let sobra = v.len().saturating_sub(CAMBIOS);
-        crate::uso::guardar(&self.estado.join("memoria-cambios.json"), &serde_json::to_vec(&v[sobra..]).unwrap_or_default());
+        self.apuntar(&v);
         Ok(c)
     }
+    fn apuntar(&self, v: &[Cambio]) { crate::uso::guardar(&self.estado.join("memoria-cambios.json"), &serde_json::to_vec(&v[v.len().saturating_sub(CAMBIOS)..]).unwrap_or_default()); }
     fn cambios(&self) -> Vec<Cambio> { std::fs::read(self.estado.join("memoria-cambios.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
     /// Deja la nota como estaba. Si alguien la tocó después, no.
     pub fn deshacer(&self, id: &str) -> Result<(), String> {
@@ -311,15 +318,6 @@ impl Almacen {
         std::fs::create_dir_all(&m).and_then(|_| if m.join(DUENO).exists() { Ok(()) } else { std::fs::write(m.join(DUENO), nota::version(&q.clave)) }).map_err(|e| format!("No se pudo crear la carpeta del proyecto: {e}"))?;
         if e.proyectos.insert(q.clave.clone(), n.clone()).as_ref() != Some(&n) { e.guardar(&self.estado); }
         Ok(d)
-    }
-    /// Una nota en blanco para que la escriba la persona. Devuelve su ruta.
-    pub fn nueva(&self, t: &str, c: Clase, p: Option<&Proyecto>) -> Result<String, String> {
-        let t = nota::titulo(t)?;
-        let _c = candado(&self.estado)?;
-        let r = format!("{}/{t}.md", self.carpeta_para(c, p)?);
-        if self.archivos().iter().any(|x| llano(x) == llano(&r)) { return Err(format!("Ya hay una nota que se llama «{t}»")); }
-        self.crear(&r, &escrita("", "", "la persona"))?;
-        Ok(r)
     }
 }
 /// Una nota entera, como la lee un agente.
@@ -483,14 +481,6 @@ pub(crate) mod pruebas {
         std::fs::write(a.raiz.join("Proyectos/Web/Colores.md"), "azul").unwrap();
         assert_eq!(ve(proy("carpeta:/w/web", "web").as_ref()).len(), 2);
         assert_eq!(a.guardar(&Pedido { proyecto: proy("carpeta:/x", "../../fuera"), ..pide("Rara", Clase::Proyecto) }).unwrap().ruta, "Proyectos/fuera/Rara.md");
-        std::fs::remove_dir_all(d).unwrap();
-    }
-    #[test]
-    fn crea_la_persona() {
-        let d = carpeta("crea");
-        let a = abre(&d);
-        assert_eq!(a.nueva("Mis: pasos", Clase::Skill, None).unwrap(), "Skills/Mis pasos.md");
-        assert!(a.nueva("mis PASOS", Clase::Skill, None).is_err() && a.nueva("x", Clase::Proyecto, None).is_err() && a.nueva("../x", Clase::Persona, None).is_err());
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]

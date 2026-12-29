@@ -132,6 +132,38 @@ pub fn enlaces(t: &str) -> Vec<String> {
     }
     v
 }
+/// Cambia a qué notas lleva un texto, sin tocar nada más. `f` recibe cada nombre y dice el nuevo. `None`: no cambió nada.
+pub fn reenlazar(t: &str, f: &mut dyn FnMut(&str) -> Option<String>) -> Option<String> {
+    let (mut s, mut cerca, mut hecho) = (String::with_capacity(t.len()), false, false);
+    for l in t.split_inclusive('\n') {
+        let q = l.trim_start();
+        let marca = q.starts_with("```") || q.starts_with("~~~");
+        cerca ^= marca;
+        if cerca || marca { s += l; continue; }
+        let n = l.matches('`').count();
+        for (i, p) in l.split('`').enumerate() {
+            if i > 0 { s.push('`'); }
+            let mut r = p;
+            while i % 2 == 0 || i >= n {
+                let Some(i) = [r.find("[["), r.find("](")].into_iter().flatten().min() else { break };
+                let nuestro = r[i..].starts_with("[[");
+                s += &r[..i + 2];
+                r = &r[i + 2..];
+                let Some(fin) = r.find(if nuestro { "]]" } else { ")" }) else { continue };
+                let d = &r[..fin];
+                let (abre, d) = d.strip_prefix('<').filter(|_| !nuestro).map_or(("", d), |q| ("<", q));
+                let n = d.find(if nuestro { &['|', '#', '^'][..] } else { &['#', '>'] }).unwrap_or(d.len());
+                let n = d[..n].trim_end_matches('\\').len();
+                let nuevo = if nuestro { f(&una_linea(sin_md(d[..n].trim()))) }
+                    else if d[..n].contains(':') || !d[..n].to_lowercase().ends_with(".md") { None }
+                    else { f(&una_linea(sin_md(d[..n].replace("%20", " ").trim_start_matches("./")))).map(|x| format!("{abre}{}.md", if abre.is_empty() { x.replace(' ', "%20") } else { x })) };
+                if let Some(x) = nuevo { s += &x; s += &d[n..]; r = &r[fin..]; hecho = true; }
+            }
+            s += r;
+        }
+    }
+    hecho.then_some(s)
+}
 /// La nota a la que apunta un enlace, como lo decide Obsidian: por su nombre o por el final de su ruta. Si hay varias, la que esté menos adentro.
 pub fn resolver(v: &[Nota], d: &str) -> Option<usize> {
     let d = d.trim().trim_start_matches('/');
@@ -152,6 +184,8 @@ pub fn titulo(s: &str) -> Result<String, String> {
     if ["CON", "PRN", "AUX", "NUL"].contains(&base.as_str()) || base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base.ends_with(|c: char| c.is_ascii_digit()) { return Err(format!("«{t}» es un nombre reservado de Windows: usa otro título")); }
     Ok(t)
 }
+/// Como `titulo`, pero siempre da uno: por el nombre no se pierde una nota.
+pub fn titulo_libre(s: &str) -> String { titulo(&una_linea(&s.replace(['/', '\\'], " ").replace("..", " ")).trim_start_matches(['.', ' ']).chars().take(80).collect::<String>()).unwrap_or_else(|_| "Sin título".into()) }
 
 #[cfg(test)]
 mod pruebas {

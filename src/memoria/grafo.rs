@@ -144,8 +144,8 @@ impl Mapa {
     }
 
     // ── Dibujo ───────────────────────────────────────────────────────────────────
-    /// `sobre` es la nota que se señala fuera del grafo; `hay`, las que coinciden con lo que se busca.
-    pub fn pintar(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect, abierta: Option<usize>, sobre: Option<usize>, hay: Option<&HashSet<usize>>) {
+    /// `sobre` es la nota que se señala fuera del grafo; `hay`, las que coinciden con lo que se busca; `tono`, el color que la persona le puso a una ruta.
+    pub fn pintar(&mut self, l: &mut Lienzo, g: &mut Grafico, r: Rect, abierta: Option<usize>, sobre: Option<usize>, hay: Option<&HashSet<usize>>, tono: &dyn Fn(&str) -> Option<u32>) {
         let (t, s, v) = (g.t, g.s, &self.puntos);
         if v.is_empty() || r.2 <= 0 || r.3 <= 0 { return; }
         let corte = l.recortar(r.0, r.1, r.2, r.3);
@@ -185,7 +185,7 @@ impl Mapa {
             let (q, r) = (veo(p), radio(p));
             if !a_la_vista(q, r + 6.0 * s) { continue; }
             // El de una nota que todavía no existe va tenue.
-            let c = p.clase.map_or(mezclar(t.fondo, t.texto, 70), |c| color(&t, c));
+            let c = p.clase.map_or(mezclar(t.fondo, t.texto, 70), |c| tono(&p.clave).unwrap_or(color(&t, c)));
             l.circulo(q.0, q.1, r, if vivo(i) { c } else { mezclar(t.fondo, c, 46) });
             if abierta == Some(i) { anillo(l, q, r + 3.5 * s, 1.5 * s, t.texto); }
         }

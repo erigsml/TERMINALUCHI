@@ -1440,9 +1440,9 @@ impl App {
         let (hi, hs, pad) = (g.p(25.0), g.p(9.0), g.p(5.0));
         let mut w: f32 = 0.0;
         let mut h = 2 * pad;
-        for i in &m.items { match i { Item::Sep => h += hs, Item::Proyecto(i) => { h += hi; w = w.max(self.espacios.get(*i).map(|e| g.ancho(&e.nombre, 12.5)).unwrap_or(0.0) + 110.0 * g.s); } Item::Lado(_, n, d, ..) => { h += hi; w = w.max(g.ancho(n, 12.5) + g.ancho(d, 11.0) + 30.0 * g.s); } Item::Colores(_) => { h += g.p(30.0); w = w.max(130.0 * g.s); } Item::Paleta(..) => { h += g.p(60.0); w = w.max(170.0 * g.s); } Item::Modelos => {} Item::Detalle(_, n, d, ..) => { h += g.p(44.0); w = w.max(g.ancho(n, 12.5).max(g.ancho(d, 11.0)) + 26.0 * g.s); } Item::Rueda => { h += g.p(140.0); w = w.max(182.0 * g.s); } Item::Op(n, a, ..) => { h += hi; let k = g.ancho(n, 12.5) + g.ancho(a, 11.0); w = w.max(k); } } }
+        for i in &m.items { match i { Item::Tonos(..) => { h += g.p(30.0); w = w.max(170.0 * g.s); } Item::Sep => h += hs, Item::Proyecto(i) => { h += hi; w = w.max(self.espacios.get(*i).map(|e| g.ancho(&e.nombre, 12.5)).unwrap_or(0.0) + 110.0 * g.s); } Item::Lado(_, n, d, ..) => { h += hi; w = w.max(g.ancho(n, 12.5) + g.ancho(d, 11.0) + 30.0 * g.s); } Item::Colores(_) => { h += g.p(30.0); w = w.max(130.0 * g.s); } Item::Paleta(..) => { h += g.p(60.0); w = w.max(170.0 * g.s); } Item::Modelos => {} Item::Detalle(_, n, d, ..) => { h += g.p(44.0); w = w.max(g.ancho(n, 12.5).max(g.ancho(d, 11.0)) + 26.0 * g.s); } Item::Rueda => { h += g.p(140.0); w = w.max(182.0 * g.s); } Item::Op(n, a, ..) => { h += hi; let k = g.ancho(n, 12.5) + g.ancho(a, 11.0); w = w.max(k); } } }
         // Si alguna opción lleva icono, todos los textos se alinean con las que lo tienen.
-        let sangra = g.p(if m.items.iter().any(|i| matches!(i, Item::Detalle(..)) || matches!(i, Item::Op(_, _, o, _) if icono_menu(o, &t).is_some())) { 34.0 } else { 14.0 });
+        let sangra = g.p(if m.items.iter().any(|i| matches!(i, Item::Detalle(..) | Item::Lado(..)) || matches!(i, Item::Op(_, _, o, _) if icono_menu(o, &t).is_some())) { 34.0 } else { 14.0 });
         let w = w as i32 + g.p(48.0) + sangra;
         let x = (m.x as i32).min(l.w - w - g.p(4.0)).max(0);
         let y = if m.y < 0.0 || m.y as i32 + h > l.h { (m.y.abs() as i32 - h).max(g.p(4.0)).min(l.h - h).max(0) } else { m.y as i32 };
@@ -1472,6 +1472,17 @@ impl App {
                         let en = g.zona(((cx - paso / 2.0) as i32, yy, paso as i32, g.p(30.0)), Accion::Menu(Orden::Color(*q, i as u8)));
                         if act == Some(i as u8) || en { l.circulo(cx, cy, 9.0 * g.s, t.texto); l.circulo(cx, cy, 7.6 * g.s, mezclar(t.fondo, t.texto, 20)); }
                         l.circulo(cx, cy, 6.0 * g.s, *c);
+                    }
+                    yy += g.p(30.0);
+                }
+                Item::Tonos(r, act) => {
+                    // Los colores y, al final, volver al de siempre.
+                    let paso = (w - g.p(20.0)) as f32 / (COLORES.len() + 1) as f32;
+                    for (i, c) in COLORES.iter().copied().map(Some).chain([None]).enumerate() {
+                        let (cx, cy) = (x as f32 + g.p(10.0) as f32 + paso * (i as f32 + 0.5), (yy + g.p(15.0)) as f32);
+                        let en = g.zona(((cx - paso / 2.0) as i32, yy, paso as i32, g.p(30.0)), Accion::Menu(Orden::Memoria(crate::memoria::vista::Gesto::Color(r.clone(), c))));
+                        if *act == c || en { l.circulo(cx, cy, 9.0 * g.s, t.texto); l.circulo(cx, cy, 7.6 * g.s, mezclar(t.fondo, t.texto, 20)); }
+                        match c { Some(c) => l.circulo(cx, cy, 6.0 * g.s, c), None => g.icono(l, Icono::Restablecer, cx, cy, 12.0, t.tenue) }
                     }
                     yy += g.p(30.0);
                 }

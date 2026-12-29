@@ -42,7 +42,9 @@ impl Campo {
     pub fn poner_cursor(&mut self, i: usize, sel: bool) { let mut i = i.min(self.t.len()); while !self.t.is_char_boundary(i) { i -= 1; } self.cur = i; if !sel { self.ancla = i; } self.seguido = false; }
     pub fn elegir_palabra(&mut self) { let c = self.cur; self.ancla = self.t[..c].rfind(char::is_whitespace).map_or(0, |i| i + self.t[i..].chars().next().unwrap().len_utf8()); self.cur = self.t[c..].find(char::is_whitespace).map_or(self.t.len(), |i| c + i); }
     /// Reparte en renglones para ese ancho. `piezas`: lo que se ve como una sola cosa, de dónde a dónde y cuánto ocupa.
-    pub fn medir(&mut self, ancho: f32, px: f32, piezas: &[(usize, usize, f32)], m: Medir) {
+    pub fn medir(&mut self, ancho: f32, px: f32, piezas: &[(usize, usize, f32)], m: Medir) { self.medir_con(ancho, piezas, &mut |_, c| m(UI, px, c)) }
+    /// Igual, si cada letra puede medir distinto según dónde esté.
+    pub fn medir_con(&mut self, ancho: f32, piezas: &[(usize, usize, f32)], m: &mut dyn FnMut(usize, char) -> f32) {
         self.filas.clear();
         let mut f = vec![];
         let (mut x, mut esp) = (0.0, None);
@@ -51,7 +53,7 @@ impl Campo {
             if pieza.is_some_and(|q| q.0 < i) { continue; }
             f.push((i, x));
             if c == '\n' { self.filas.push(std::mem::take(&mut f)); (x, esp) = (0.0, None); continue; }
-            let a = if let Some(q) = pieza { q.2 } else if c == '\t' { 4.0 * m(UI, px, ' ') } else { m(UI, px, c) };
+            let a = if let Some(q) = pieza { q.2 } else if c == '\t' { 4.0 * m(i, ' ') } else { m(i, c) };
             if x + a > ancho && f.len() > 1 && c != ' ' {
                 let k = esp.unwrap_or(f.len() - 1);
                 let mut r = f.split_off(k);

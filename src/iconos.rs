@@ -8,7 +8,8 @@ pub enum Icono {
     Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode,
     Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso, Medidor,
     Historial, Globo, Derecha, Izquierda, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
-    Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Escudo, EscudoMitad, Cerradura, Ojo, OjoTapado, Ramas, EscudoNo, EscudoSi, Rejilla, Grafo, Papelera,
+    Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Escudo, EscudoMitad, Cerradura, Ojo, OjoTapado, Ramas, EscudoNo, EscudoSi, Rejilla, Grafo,
+    CarpetaNueva, PlegarTodo, Puntos,
 }
 use Icono::*;
 
@@ -30,6 +31,9 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         Barra => ("M5 4H19A2 2 0 0 1 21 6V18A2 2 0 0 1 19 20H5A2 2 0 0 1 3 18V6A2 2 0 0 1 5 4ZM9 4V20", false),
         Buscar => ("M11 4A7 7 0 1 0 11 18A7 7 0 1 0 11 4ZM16 16L21 21", false),
         Carpeta => ("M3 7A2 2 0 0 1 5 5H9L11.5 7.5H19A2 2 0 0 1 21 9.5V17A2 2 0 0 1 19 19H5A2 2 0 0 1 3 17Z", false),
+        CarpetaNueva => ("M20 12V9.5A2 2 0 0 0 18 7.5H11.5L9 5H5A2 2 0 0 0 3 7V17A2 2 0 0 0 5 19H12M18 14.5V21.5M14.5 18H21.5", false),
+        PlegarTodo => ("M7 10.5L12 5.5L17 10.5M7 18.5L12 13.5L17 18.5", false),
+        Puntos => ("M5 10.2A1.8 1.8 0 1 1 5 13.8A1.8 1.8 0 1 1 5 10.2ZM12 10.2A1.8 1.8 0 1 1 12 13.8A1.8 1.8 0 1 1 12 10.2ZM19 10.2A1.8 1.8 0 1 1 19 13.8A1.8 1.8 0 1 1 19 10.2Z", true),
         Archivo => ("M6 3H14L19 8V21H6ZM14 3V8H19", false),
         Chat => ("M5 4H19A2 2 0 0 1 21 6V15A2 2 0 0 1 19 17H11L6 21V17H5A2 2 0 0 1 3 15V6A2 2 0 0 1 5 4Z", false),
         Globo => ("M5 4H19A2 2 0 0 1 21 6V15A2 2 0 0 1 19 17H11L6 21V17H5A2 2 0 0 1 3 15V6A2 2 0 0 1 5 4Z", true),
@@ -68,7 +72,6 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         EscudoNo => ("M8 4.4L12 3L19 5.5V11.5C19 13.2 18.6 14.7 17.8 16M15.3 18.8C14.3 19.7 13.2 20.4 12 21C7.6 19 5 16 5 11.5V6.5M3.5 3.5L20.5 20.5", false),
         EscudoSi => ("M12 3L19 5.5V11.5C19 16 16.4 19 12 21C7.6 19 5 16 5 11.5V5.5ZM8.8 12L11.2 14.4L15.4 9.8", false),
         Rejilla => ("M4.5 4.5H10V10H4.5ZM14 4.5H19.5V10H14ZM4.5 14H10V19.5H4.5ZM14 14H19.5V19.5H14Z", false),
-        Papelera => ("M4.5 7H19.5M9 7V4.5H15V7M6.5 7L7.5 20H16.5L17.5 7M10.3 10.5V16.5M13.7 10.5V16.5", false),
         Grafo => ("M12 9.2A2.8 2.8 0 1 1 12 14.8A2.8 2.8 0 1 1 12 9.2ZM5 3.5A2 2 0 1 1 5 7.5A2 2 0 1 1 5 3.5ZM19 4.5A2 2 0 1 1 19 8.5A2 2 0 1 1 19 4.5ZM17 16.5A2 2 0 1 1 17 20.5A2 2 0 1 1 17 16.5ZM6.6 6.8L10 10M17.2 7.6L14.5 10.4M13.8 14.2L15.8 16.9", false),
         Encender => ("M12 3V11M7.5 6A8 8 0 1 0 16.5 6", false),
         Visto => ("M5 12.5L10 17.5L19 7", false),
