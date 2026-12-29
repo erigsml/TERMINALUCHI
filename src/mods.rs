@@ -12,10 +12,11 @@ macro_rules! archivos {
     ($m:literal: $($a:literal),*) => { [$(($a, include_bytes!(concat!("../mods/", $m, "/", $a)) as &[u8])),*] };
 }
 #[rustfmt::skip]
-static MODS: [Mod; 3] = [
+static MODS: [Mod; 4] = [
     Mod { nombre: "lectura-clara", archivos: &archivos!("lectura-clara": ".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/paletas.ts", "hooks/partes.ts", "hooks/register.tsx", "types/index.d.ts") },
     Mod { nombre: "image-preview", archivos: &archivos!("image-preview": ".claude-plugin/plugin.json", "LICENSE", "hooks/base64.d.ts", "hooks/chip.tsx", "hooks/hooks.json", "hooks/pixels.ts", "hooks/register.tsx", "hooks/window.ts", "types/index.d.ts") },
     Mod { nombre: "sub-meter", archivos: &archivos!("sub-meter": ".claude-plugin/plugin.json", "LICENSE", "hooks/hooks.json", "hooks/register.tsx", "types/index.d.ts") },
+    Mod { nombre: "context-meter", archivos: &archivos!("context-meter": ".claude-plugin/plugin.json", "LICENSE", "hooks/hooks.json", "hooks/register.tsx", "types/index.d.ts") },
 ];
 /// Los colores elegidos: el mod mira este archivo, así cambian también en lo que ya está abierto.
 const COLORES: &str = "colores.txt";
@@ -34,7 +35,7 @@ static PUESTOS: AtomicU8 = AtomicU8::new(0);
 
 /// Toma de los ajustes cuáles van y con qué colores. Lo primero vale para las terminales que se abran después.
 pub fn ajustar(c: &Config) {
-    let v = [c.mod_lectura, c.mod_fotos, c.mod_uso];
+    let v = [c.mod_lectura, c.mod_fotos, c.mod_uso, c.mod_contexto];
     PUESTOS.store(v.iter().enumerate().fold(0, |b, (i, si)| b | (*si as u8) << i), Relaxed);
     if !cfg!(test) { colorear(&dir(), &c.mod_colores); }
 }
@@ -79,11 +80,11 @@ mod pruebas {
     #[test]
     fn se_escriben_y_se_eligen() {
         let d = std::env::temp_dir().join(format!("tlu-mods-{}", std::process::id()));
-        assert_eq!(juntar(&d, 7), None, "sin escribir no hay nada que cargar");
+        assert_eq!(juntar(&d, 15), None, "sin escribir no hay nada que cargar");
         escribir(&d);
         for m in &MODS { for a in [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.tsx"] { assert!(d.join(m.nombre).join(a).is_file(), "{} {a}", m.nombre); } }
         let cuales = |b| juntar(&d, b).map(|s| std::env::split_paths(&s).map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>());
-        assert_eq!(cuales(7).unwrap(), ["lectura-clara", "image-preview", "sub-meter"]);
+        assert_eq!(cuales(15).unwrap(), ["lectura-clara", "image-preview", "sub-meter", "context-meter"]);
         assert_eq!(cuales(5).unwrap(), ["lectura-clara", "sub-meter"]);
         assert_eq!(cuales(0), None);
         for c in ["tokyo", "vscode"] { colorear(&d, c); assert_eq!(std::fs::read_to_string(d.join(COLORES)).unwrap(), c); }

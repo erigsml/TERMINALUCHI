@@ -60,6 +60,7 @@ pub struct Config {
     pub mod_colores: String,
     pub mod_fotos: bool,
     pub mod_uso: bool,
+    pub mod_contexto: bool,
     /// Las notas que comparten todos los agentes, y dónde están: `propia` o una ruta.
     pub memoria: bool,
     pub memoria_carpeta: String,
@@ -83,7 +84,7 @@ impl Default for Config {
             historial: 5000.0, rueda: 3.0, copiar_al_seleccionar: false, clic_central: true, shell: "powershell".into(),
             etiquetas: true, sugerencias: true, menu_flecha: true, menu_tab: true,
             nueva_pestana: "al_lado".into(), carpeta_nueva: "actual".into(), atenuar: true, foco_raton: false,
-            avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, chat_navegador: false, mod_lectura: true, mod_colores: "dracula".into(), mod_fotos: true, mod_uso: true, memoria: true, memoria_carpeta: "propia".into(), memoria_indice: 4000.0, restaurar: true, confirmar: true, baul_minutos: 10.0,
+            avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, chat_navegador: false, mod_lectura: true, mod_colores: "dracula".into(), mod_fotos: true, mod_uso: true, mod_contexto: true, memoria: true, memoria_carpeta: "propia".into(), memoria_indice: 4000.0, restaurar: true, confirmar: true, baul_minutos: 10.0,
             atajos: Default::default(), ancho_barra: 236.0, errores: vec![],
         }
     }
@@ -102,7 +103,7 @@ macro_rules! datos {
 datos!(zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
     fondo Txt, fondo_intensidad Num, fondo_desenfoque Num, fondo_contraste Si,
     historial Num, rueda Num, copiar_al_seleccionar Si, clic_central Si, shell Txt, etiquetas Si, sugerencias Si, menu_flecha Si, menu_tab Si, nueva_pestana Txt, carpeta_nueva Txt,
-    atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, chat_navegador Si, mod_lectura Si, mod_colores Txt, mod_fotos Si, mod_uso Si, memoria Si, memoria_carpeta Txt, memoria_indice Num, restaurar Si, confirmar Si, baul_minutos Num);
+    atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, chat_navegador Si, mod_lectura Si, mod_colores Txt, mod_fotos Si, mod_uso Si, mod_contexto Si, memoria Si, memoria_carpeta Txt, memoria_indice Num, restaurar Si, confirmar Si, baul_minutos Num);
 
 pub enum Tipo {
     Si,
@@ -189,6 +190,7 @@ pub static OPCIONES: &[Opcion] = &[
     op(5, "Mods", "mod_colores", "Colores", "Los de Lectura clara. Cambian al momento, sin reabrir nada", Tipo::Elige(&[("dracula", "Dracula"), ("vscode", "VS Code"), ("onedark", "One Dark"), ("monokai", "Monokai"), ("tokyo", "Tokyo Night"), ("suave", "Suave")])),
     op(5, "Mods", "mod_fotos", "Ver las fotos pegadas", "Pasa el ratón por [Image #1] y se abre. Pide la pantalla completa de Claude Code. De midudev", Tipo::Si),
     op(5, "Mods", "mod_uso", "Uso de tu suscripción", "Abajo a la derecha: lo gastado en 5 horas y en la semana. De midudev", Tipo::Si),
+    op(5, "Mods", "mod_contexto", "Contexto de la conversación", "Encima de donde escribes: cuánto va lleno. Amarillo desde 50 %, rojo desde 75 %. De midudev", Tipo::Si),
 ];
 /// Las que valen en este sistema.
 pub fn opciones() -> impl Iterator<Item = &'static Opcion> { OPCIONES.iter().filter(|o| cfg!(windows) || o.clave != "shell") }
