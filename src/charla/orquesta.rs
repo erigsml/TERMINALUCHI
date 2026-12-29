@@ -18,6 +18,17 @@ const RESUMEN: usize = 12_000;
 pub const GUIA_TERMINAL: &str = "Terminaluchi puede abrir otras sesiones de agentes (Claude Code, Grok, Antigravity, opencode) que la persona ve en su barra lateral, debajo de esta. Cuando pida levantar, lanzar o delegar algo en otro agente u otro modelo, usa `delegar` en vez de ejecutar `claude -p`, `grok -p`, `agy -p` u `opencode run`: ahí nadie puede pedirle permiso a la persona, y con `delegar` le llega a ella. No decidas tú esos permisos ni busques cómo saltártelos. Para enterarte de cuándo termina, ejecuta en segundo plano `terminaluchi baul esperar ID`, si puedes, o usa la herramienta `esperar`.";
 /// Con qué permisos empieza una delegada: fuera de la carpeta de quien la abre, pregunta. El acceso total ya vale en todas partes.
 fn permitido(m: Modo, de_la_casa: bool) -> Modo { if m == Modo::Todo || de_la_casa { m } else { Modo::Pregunta } }
+/// Solo abre sesiones el agente de la terminal: ni otro programa que corra ahí, ni los que él levantó con un comando.
+#[cfg(unix)]
+fn puede_abrir(pid: i32, agente: i32, padre: impl Fn(i32) -> Option<i32>, encargo: impl Fn(i32) -> bool) -> Result<(), String> {
+    let mut p = pid;
+    for _ in 0..64 {
+        if p == agente { return Ok(()); }
+        if encargo(p) { return Err("Una sesión delegada no puede abrir otras".into()); }
+        match padre(p) { Some(q) if q > 1 => p = q, _ => break }
+    }
+    Err("Solo puede pedirlo el agente abierto en esta terminal".into())
+}
 /// Las mismas herramientas del chat, contadas como son en una terminal.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn de_terminal() -> Vec<Value> {
@@ -246,10 +257,8 @@ impl App {
         // Recién abierto puede pedir antes de la siguiente revisión.
         if self.madre_terminal(panel).is_none() { if let Some(p) = self.paneles.get_mut(&panel) { p.revisar = p.revisar.max(1); } self.tic(); }
         let Some(suyo) = self.madre_terminal(panel).and(self.paneles[&panel].agente.as_ref()).map(|a| a.pid) else { return Err("Aquí no hay ningún agente abierto que pueda delegar".into()) };
-        // Los que él levantó con un comando no abren más.
         let arbol = crate::sistema::Arbol::leer();
-        let mut p = pid;
-        for _ in 0..64 { if p == suyo { break; } if crate::encargos::es(p) { return Err("Una sesión delegada no puede abrir otras".into()); } match arbol.padre(p) { Some((q, _)) if q > 1 => p = q, _ => break } }
+        puede_abrir(pid, suyo, |p| arbol.padre(p).map(|q| q.0), crate::encargos::es)?;
         self.orquestar(panel, nombre, a)
     }
     /// Abre la sesión y le envía lo que lleva escrito. Devuelve su título.
@@ -364,6 +373,16 @@ mod pruebas {
     fn fuera_de_la_carpeta_pregunta() {
         for m in [Modo::Pregunta, Modo::Cambios, Modo::Auto] { assert!(permitido(m, true) == m && permitido(m, false) == Modo::Pregunta); }
         assert!(permitido(Modo::Todo, false) == Modo::Todo);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn solo_abre_el_agente_de_la_terminal() {
+        // 10 es la shell; 20, el agente; 30, su servidor; 40, uno que levantó con un comando; 50, otro programa de la misma terminal.
+        let padre = |p: i32| Some(match p { 20 | 50 => 10, 30 | 40 => 20, 41 => 40, 10 => 1, _ => return None });
+        let r = |p: i32| puede_abrir(p, 20, padre, |p| p == 40);
+        assert!(r(20).is_ok() && r(30).is_ok());
+        assert!(r(41).unwrap_err().contains("delegada"));
+        assert!(r(50).is_err() && r(10).is_err() && r(99).is_err());
     }
     #[test]
     fn en_la_terminal_se_espera() {
