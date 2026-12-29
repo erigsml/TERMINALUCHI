@@ -16,6 +16,8 @@ const RESUMEN: usize = 12_000;
 /// A un agente de la terminal no se le puede escribir cuando la sesión termina: tiene que esperarla.
 #[cfg_attr(windows, allow(dead_code))]
 pub const GUIA_TERMINAL: &str = "Terminaluchi puede abrir otras sesiones de agentes (Claude Code, Grok, Antigravity, opencode) que la persona ve en su barra lateral, debajo de esta. Cuando pida levantar, lanzar o delegar algo en otro agente u otro modelo, usa `delegar` en vez de ejecutar `claude -p`, `grok -p`, `agy -p` u `opencode run`: ahí nadie puede pedirle permiso a la persona, y con `delegar` le llega a ella. No decidas tú esos permisos ni busques cómo saltártelos. Para enterarte de cuándo termina, ejecuta en segundo plano `terminaluchi baul esperar ID`, si puedes, o usa la herramienta `esperar`.";
+/// Con qué permisos empieza una delegada: fuera de la carpeta de quien la abre, pregunta. El acceso total ya vale en todas partes.
+fn permitido(m: Modo, de_la_casa: bool) -> Modo { if m == Modo::Todo || de_la_casa { m } else { Modo::Pregunta } }
 /// Las mismas herramientas del chat, contadas como son en una terminal.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn de_terminal() -> Vec<Value> {
@@ -218,7 +220,7 @@ impl App {
                 h.g.motor = k.clone();
                 if let Some(m) = modelo { h.g.memos.entry(k.clone()).or_default().modelo = Some(m); }
                 // Trabaja con el mismo permiso; pero lo que se aceptó para una carpeta no vale en otra.
-                if let Some(modo) = modo { h.g.modo = if modo == Modo::Todo || super::de_la_casa(&casa, &cwd) { modo } else { Modo::Pregunta }; }
+                h.g.modo = permitido(modo.unwrap_or(h.g.modo), super::de_la_casa(&casa, &cwd));
                 h.g.titulo = texto("titulo").unwrap_or_default().lines().next().unwrap_or_default().chars().take(60).collect();
                 h.g.madre = Some(madre);
                 let quiere = a["copia_aparte"] == true;
@@ -355,6 +357,11 @@ mod pruebas {
         let c = |q: &str| cual_modelo(&v, q);
         assert_eq!((c("Opus 5.5").as_deref(), c("opus").as_deref(), c("claude-opus-5-5").as_deref(), c("Claude Haiku").as_deref()), (Some("claude-opus-5-5"), Some("opus"), Some("claude-opus-5-5"), Some("haiku")));
         assert!(c("gpt").is_none() && c(" ").is_none());
+    }
+    #[test]
+    fn fuera_de_la_carpeta_pregunta() {
+        for m in [Modo::Pregunta, Modo::Cambios, Modo::Auto] { assert!(permitido(m, true) == m && permitido(m, false) == Modo::Pregunta); }
+        assert!(permitido(Modo::Todo, false) == Modo::Todo);
     }
     #[test]
     fn en_la_terminal_se_espera() {
