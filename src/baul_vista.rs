@@ -50,9 +50,10 @@ fn suelto(l: &mut Lienzo, g: &mut Grafico, cx: i32, cy: i32, a: u8) {
     let (t, a) = (g.t, &AGENTES[a as usize]);
     g.icono(l, a.icono, cx as f32, cy as f32, 20.0, tinte(&t, a.color));
 }
-/// Icono de un agente en su redondel.
-fn chapa(l: &mut Lienzo, g: &mut Grafico, cx: i32, cy: i32, d: i32, a: u8, viva: bool, borde: u32) {
-    let (t, a) = (g.t, &AGENTES[a as usize]);
+/// Icono de un agente en su redondel. El agente llega entero: con el número y si está instalado por separado,
+/// LLVM agota la memoria al compilar para Windows.
+fn chapa(l: &mut Lienzo, g: &mut Grafico, cx: i32, cy: i32, d: i32, &(a, u): &(u8, Union), borde: u32) {
+    let (t, a, viva) = (g.t, &AGENTES[a as usize], u != Union::Falta);
     let r = d as f32 / 2.0;
     let color = tinte(&t, a.color);
     l.circulo(cx as f32, cy as f32, r + 2.0 * g.s, borde);
@@ -283,7 +284,7 @@ impl App {
         l.borde(z.0, z.1, z.2, z.3, 11.0 * g.s, if act || en { t.acento } else { t.activo }, if act || en { 200 } else { 255 });
         let (d, paso) = (g.p(28.0), g.p(21.0));
         let n = b.agentes.len().min(7) as i32;
-        for (i, (a, u)) in b.agentes.iter().take(7).enumerate().rev() { chapa(l, g, z.0 + (z.2 - (n - 1) * paso) / 2 + i as i32 * paso, z.1 + g.p(28.0), d, *a, *u != Union::Falta, f); }
+        for (i, x) in b.agentes.iter().take(7).enumerate().rev() { chapa(l, g, z.0 + (z.2 - (n - 1) * paso) / 2 + i as i32 * paso, z.1 + g.p(28.0), d, x, f); }
         centro(l, g, "Conectar agentes", z.0 + z.2 / 2, z.1 + g.p(65.0), 13.0, t.texto, true);
         let c = b.agentes.iter().filter(|a| a.1 == Union::Hecha).count();
         let s = match c { 0 => if cfg!(unix) { "Que usen tus claves, con permiso" } else { "Que usen tu memoria" }.to_string(), 1 => "1 conectado".into(), n => format!("{n} conectados") };
@@ -470,7 +471,7 @@ impl App {
                 for p in 0..40 { let f = p as f32 / 40.0; l.circulo(cx as f32 + (ax - cx) as f32 * f, oy as f32 + (ay - oy) as f32 * f, if hecha { 1.4 } else { 0.8 } * g.s, if hecha { t.verde } else { t.activo }); }
             }
             let f = mezclar(t.fondo, t.texto, 18);
-            for (i, (a, u)) in b.agentes.iter().enumerate().take(8) { let (ax, ay) = sitio(g, i); chapa(l, g, ax, ay, g.p(44.0 - 3.0 * (i / 2) as f32), *a, *u != Union::Falta, if *u == Union::Hecha { t.verde } else { f }); }
+            for (i, x @ (_, u)) in b.agentes.iter().enumerate().take(8) { let (ax, ay) = sitio(g, i); chapa(l, g, ax, ay, g.p(44.0 - 3.0 * (i / 2) as f32), x, if *u == Union::Hecha { t.verde } else { f }); }
             l.circulo(cx as f32, oy as f32, 34.0 * g.s, f);
             emblema(l, g, cx, oy, g.p(62.0), false, t.acento);
             cy = r.1 + g.p(178.0);
@@ -480,7 +481,7 @@ impl App {
         cy += g.p(42.0);
         let hueco = g.p(10.0);
         let an = (r.2 - 2 * m - hueco) / 2;
-        for (n, (a, u)) in b.agentes.iter().enumerate() {
+        for (n, x @ (a, u)) in b.agentes.iter().enumerate() {
             let z = (r.0 + m + (n as i32 % 2) * (an + hueco), cy + (n as i32 / 2) * hf, an, hf - g.p(8.0));
             if z.1 + z.3 > r.1 + r.3 - g.p(8.0) { break; }
             let ag = &AGENTES[*a as usize];
@@ -488,7 +489,7 @@ impl App {
             l.redondo(z.0, z.1, z.2, z.3, 10.0 * g.s, f, 255);
             l.borde(z.0, z.1, z.2, z.3, 10.0 * g.s, if *u == Union::Hecha { mezclar(t.fondo, t.verde, 110) } else { t.linea }, 255);
             let oy = z.1 + z.3 / 2;
-            chapa(l, g, z.0 + g.p(29.0), oy, g.p(34.0), *a, *u != Union::Falta, f);
+            chapa(l, g, z.0 + g.p(29.0), oy, g.p(34.0), x, f);
             let hb = g.p(28.0);
             let fin = z.0 + z.2 - g.p(12.0);
             let bw = match u {
