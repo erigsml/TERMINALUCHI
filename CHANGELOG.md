@@ -2,6 +2,18 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.8] - 2026-12-28
+
+### Novedades
+
+- Encima de donde escribes en Claude Code se ve cuánto va lleno el contexto: amarillo desde 50 %, rojo desde 75 %. Se apaga en Ajustes → Claude Code → Contexto de la conversación. Es un mod de midudev.
+
+### Arreglos
+
+- Los enlaces dentro de un título o una negrita se pueden pulsar, y ya no salen con sus corchetes.
+- Los párrafos y el código que van dentro de una lista se quedan debajo de su viñeta.
+- Al cambiar Claude Code entre claro y oscuro, los colores cambian también en lo que ya está abierto.
+
 ## [0.8.7] - 2026-12-28
 
 ### Novedades
