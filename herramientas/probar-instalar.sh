@@ -26,6 +26,11 @@ $motor run --rm -v "$PWD:/r:ro,z" -v "$de:/de/Terminaluchi-Linux:ro,z" -v "$t/s:
     d=/s/$v/descargas
     bash /r/herramientas/sitio.sh $v $d /s/$v/web /root/k.pem $W/web $W/descargas
   done
+  # Los mismos repositorios, firmados por otro.
+  mkdir /s/otra; cp -r /s/9.0.0/web /s/otra/web; export GNUPGHOME=/root/g2; mkdir -m700 $GNUPGHOME
+  gpg --batch --quiet --passphrase "" --quick-gen-key Otro rsa3072 sign never
+  cd /s/otra/web/rpm; rm repodata/repomd.xml.asc; gpg --batch --armor --detach-sign repodata/repomd.xml
+  gpg --batch --armor --export > repodata/repomd.xml.key
   chmod -R a+rwX /s'
 # La web cambia de versión como en la vida real: la misma dirección, otro contenido.
 ln -sfn 9.0.0/web "$t/s/web"; ln -sfn 9.0.0/descargas "$t/s/descargas"
@@ -76,5 +81,11 @@ arch=$(limpia archlinux:latest)
 rechaza "descarga cambiada" "$arch" /mala/descargas
 (cd "$t/s/mala/descargas" && sha256sum Terminaluchi-Linux.tar.gz > SHA256SUMS.txt)
 rechaza "sumas cambiadas" "$arch" /mala/descargas
+for i in fedora:43 opensuse/leap:15.6; do
+  if en "$(limpia "$i")" bash -euc "eval \"\$I\" | sed 's#^baseurl=.*#baseurl=http://localhost:$puerto/otra/web/rpm#' | bash || true
+    cat /etc/yum.repos.d/terminaluchi.repo /etc/zypp/repos.d/terminaluchi.repo 2>/dev/null | grep -q /otra/ || exit 1
+    if rpm -q terminaluchi; then exit 1; fi" > "$t/otro.txt" 2>&1; then echo "== $i, repositorio de otro: bien, rechazado"; else echo "== $i, repositorio de otro: FALLA"; fallo=1; fi
+  sed 's/^/  /' "$t/otro.txt"
+done
 rechaza "sin fontconfig" archlinux:latest /descargas
 exit $fallo

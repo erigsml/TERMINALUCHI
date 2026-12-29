@@ -47,7 +47,8 @@ con_dnf() {
 }
 con_zypper() {
   repo_rpm /etc/zypp/repos.d
-  callado raiz zypper --non-interactive --gpg-auto-import-keys refresh terminaluchi || mal "zypper no pudo leer el repositorio."
+  # Solo vale la clave que se acaba de agregar: si el repositorio trae otra, no se acepta.
+  callado raiz zypper --non-interactive refresh terminaluchi || mal "zypper no pudo leer el repositorio."
   callado raiz zypper --non-interactive install terminaluchi || mal "zypper no pudo instalarla."
 }
 solo_para_ti() {

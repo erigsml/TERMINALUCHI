@@ -27,6 +27,8 @@ jobs:
   publicar:
     needs: [windows, linux]
     runs-on: ubuntu-22.04
+    # Las claves de verdad viven en un entorno que solo abre una etiqueta v*. Un ensayo no las ve.
+    environment: ${{ github.ref_type == 'tag' && 'firma' || '' }}
     permissions:
       contents: write
     steps:
@@ -38,8 +40,8 @@ jobs:
           path: descargas
       - name: Paquetes, firmas y repositorios
         env:
-          FIRMA_PAQUETES: ${{ secrets.FIRMA_PAQUETES }}
-          FIRMA_DESCARGAS: ${{ secrets.FIRMA_DESCARGAS }}
+          FIRMA_PAQUETES: ${{ github.ref_type == 'tag' && secrets.FIRMA_PAQUETES || '' }}
+          FIRMA_DESCARGAS: ${{ github.ref_type == 'tag' && secrets.FIRMA_DESCARGAS || '' }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq apt-utils createrepo-c rpm
@@ -53,7 +55,7 @@ jobs:
           elif [[ $GITHUB_REF_TYPE == tag ]]; then
             echo "::error::Faltan las claves para firmar: bash herramientas/preparar-firma.sh"; exit 1
           else
-            # Un ensayo sin claves firma con unas de usar y tirar.
+            # Un ensayo firma con unas de usar y tirar.
             gpg --batch --quiet --passphrase '' --quick-gen-key Ensayo rsa3072 sign never
             openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$pem"
           fi
