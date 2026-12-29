@@ -7,16 +7,15 @@ import { enMarcha, partir } from './partes'
 
 const GUARDADAS = 100
 
-/** Cada cuánto se mira si en Ajustes se eligieron otros colores. */
+/** Cada cuánto se mira si cambiaron los colores de Ajustes o el tema de Claude Code. */
 const CADA_MS = 1000
 const clave = atom({ plugin: 'lectura-clara', key: 'colores' } as const, '')
+const tema = atom({ plugin: 'lectura-clara', key: 'tema' } as const, '')
 /** Terminaluchi deja lo elegido junto a la carpeta del mod, no dentro: ahí Claude Code lo recargaría entero. */
 const elegida = ($: EngineInterface) => $.fs.read(`${$.plugin.root}/../colores.txt`).then(t => t.trim(), () => '').then(t => t || 'dracula')
-let tema: Promise<string> | undefined
-const colores = async ($: EngineInterface): Promise<Paleta> => {
-  tema ??= $.settings.read({ key: 'theme' }).then(String, () => '')
-  return elegir((await read($, clave)) || await elegida($), await tema)
-}
+const temaPuesto = ($: EngineInterface) => $.settings.read({ key: 'theme' }).then(String, () => '')
+const colores = async ($: EngineInterface): Promise<Paleta> =>
+  elegir((await read($, clave)) || await elegida($), (await read($, tema)) || await temaPuesto($))
 
 /** Las respuestas que cerraron un turno con trabajo, por su comienzo. */
 const finales = atom({ plugin: 'lectura-clara', key: 'finales' } as const, [])
@@ -27,9 +26,11 @@ export const register: Register = on => {
   // Al cambiar los colores se vuelve a pintar lo que ya está en pantalla.
   on('session.start', async ($, e, next) => {
     let puesta = ''
+    let puesto = ''
     const mirar = async () => {
-      const c = await elegida($)
+      const [c, t] = await Promise.all([elegida($), temaPuesto($)])
       if (c !== puesta) { puesta = c; await update($, clave, () => c) }
+      if (t !== puesto) { puesto = t; await update($, tema, () => t) }
     }
     await mirar()
     $.clock.every(CADA_MS, mirar)
@@ -63,7 +64,7 @@ export const register: Register = on => {
             {partir(e.props.text).map(p =>
               p.tipo === 'hueco' ? <Text> </Text>
               : p.tipo === 'titulo' ? <Text bold color={k.titulo}>{p.t}</Text>
-              : p.tipo === 'md' ? <Markdown text={p.t} />
+              : p.tipo === 'md' ? <Box paddingLeft={p.sangria}><Markdown text={p.t} /></Box>
               : <Box flexDirection="row" paddingLeft={p.sangria}>
                   {p.marca ? <Box flexShrink={0} marginRight={1}><Text color={k.marca}>{p.marca}</Text></Box> : null}
                   <Box flexShrink={1}><Text color={k.texto}>{p.trozos.map(q => q.tipo === 'fuerte' ? <Text bold color={k.fuerte}>{q.t}</Text> : q.tipo === 'codigo' ? <Text color={k.codigo}>{q.t}</Text> : q.t)}</Text></Box>

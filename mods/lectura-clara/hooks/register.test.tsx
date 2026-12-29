@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { PALETAS, elegir } from './paletas'
 import { partir } from './partes'
@@ -31,6 +31,40 @@ test('separa lo que se colorea de lo que dibuja Claude Code', () => {
   // Nada de texto se pierde.
   const p = partir('hola **b** y `c`')[0]!
   expect(p.tipo === 'linea' ? p.trozos.map(q => q.t).join('') : '').toBe('hola b y c')
+})
+
+test('un título con enlace lo dibuja Claude Code', () => {
+  for (const t of ['## [Guía](https://e.com)', '**[Guía](docs/a.md)**', '# Ver https://e.com', 'mira **[esto](https://e.com)**']) expect(partir(t)).toEqual([{ tipo: 'md', sangria: 0, t }])
+  expect(partir('## Uso de `src/a.rs`')).toEqual([{ tipo: 'titulo', t: 'Uso de src/a.rs' }])
+})
+
+test('lo que cuelga de una viñeta guarda su sangría', () => {
+  const s = (t: string) => partir(t).map(p => p.tipo === 'linea' || p.tipo === 'md' ? p.sangria : '-').join(' ')
+  expect(s('- a\n\n  sigue\n\nfuera\n  suelto')).toBe('0 - 2 - 0 0')
+  expect(s('1. a\n   en src/a.rs\n- b')).toBe('0 3 0')
+  // El código dentro de una lista va entero, con la sangría que tiene por dentro.
+  expect(partir('- a\n  ```rs\n  fn a() {\n    b\n  }\n  ```\nfin')).toMatchObject([{}, { tipo: 'md', sangria: 2, t: '```rs\nfn a() {\n  b\n}\n```' }, { tipo: 'linea', sangria: 0 }])
+  expect(partir('```\n  x\ny\n```')).toEqual([{ tipo: 'md', sangria: 0, t: '```\n  x\ny\n```' }])
+  expect(partir('hola:\n\n    a | b')[2]).toEqual({ tipo: 'md', sangria: 0, t: '    a | b' })
+})
+
+test('al cambiar el tema de Claude Code cambian los colores ya puestos', async ($, on) => {
+  let theme = 'dark'
+  const reloj = mock.clock(on, { now: 1_000 })
+  on('settings.read', () => ({ value: { theme } }))
+  on('fs.read', () => ({ value: 'dracula' }))
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('ui.render', ($, e) => { const { Text } = $.ui.resolve(e); return <Text>motor</Text> })
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  const props = { text: '# Uno', isFirstOfReply: true, isSummary: false }
+  const ui = await $.ui.mount({ plugin: 'lectura-clara', surface: 'terminal', requestId: 'm1', component: 'AssistantMessage', props } as any)
+  const color = async () => (await ui.find({ type: 'Text', text: 'Uno' }))?.props.color
+  expect(await color()).toBe(PALETAS.dracula!.titulo)
+  theme = 'light'
+  await reloj.advance(1000)
+  await reloj.settle()
+  expect(await color()).toBe('#0451a5')
+  await ui.unmount()
 })
 
 test('lo que corre lleva su título y el comando recortado', async ($, on) => {

@@ -4,10 +4,12 @@ export type Parte =
   | { tipo: 'titulo'; t: string }
   | { tipo: 'linea'; sangria: number; marca: string; trozos: Trozo[] }
   | { tipo: 'hueco' }
-  | { tipo: 'md'; t: string }
+  | { tipo: 'md'; sangria: number; t: string }
 
 /** Enlaces, rutas, tablas, citas, cursivas y HTML: mejor los dibuja Claude Code, que además los hace pulsables. */
 const AJENO = /\]\(|https?:|[\\|<>~]|\w\/|\/\w|^\s*(?:[-*_]\s*){3,}$|(?:^|[^*])\*(?!\*|\s)|(?:^|\s)_\S/
+/** También en un título o una negrita: aquí saldría sin pulsar. */
+const ENLACE = /\]\(|https?:/
 
 function trozos(t: string): Trozo[] | undefined {
   // Una negrita puede llevar código dentro: cada parte con su color.
@@ -18,22 +20,28 @@ function trozos(t: string): Trozo[] | undefined {
 
 export function partir(texto: string): Parte[] {
   const r: Parte[] = []
+  // Dentro de una lista, lo que va con sangría cuelga de su viñeta. Fuera, la sangría es cosa del Markdown.
+  let enLista = false
+  let valla = ''
   const md = (t: string) => {
     const u = r.at(-1)
-    if (u?.tipo === 'md') u.t += `\n${t}`
-    else r.push({ tipo: 'md', t })
+    const s = enLista ? t.search(/\S|$/) : 0
+    if (u?.tipo === 'md' && (valla !== '' || s >= u.sangria)) u.t += `\n${t.slice(Math.min(s, u.sangria))}`
+    else r.push({ tipo: 'md', sangria: s, t: t.slice(s) })
   }
-  let valla = ''
   for (const l of texto.trim().split('\n')) {
     const f = /^\s*(`{3,}|~{3,})/.exec(l)?.[1]
     if (valla) { md(l); if (f?.startsWith(valla)) valla = ''; continue }
-    if (f) { valla = f; md(l); continue }
+    if (l.trim() !== '' && !/^\s/.test(l)) enLista = false
+    if (f) { md(l); valla = f; continue }
     if (l.trim() === '') { if (r.at(-1)?.tipo !== 'hueco') r.push({ tipo: 'hueco' }); continue }
     const h = /^#{1,6}\s+(.+?)\s*#*$/.exec(l)?.[1] ?? /^\*\*([^*]{1,60}(?<!\.))\*\*:?$/.exec(l.trim())?.[1]
-    if (h) { r.push({ tipo: 'titulo', t: h.replace(/\*\*|`/g, '') }); continue }
+    if (h && !ENLACE.test(h)) { r.push({ tipo: 'titulo', t: h.replace(/\*\*|`/g, '') }); continue }
     const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(l)
-    const v = AJENO.test((m ? m[3]! : l).replace(/`[^`]+`/g, 'x').replace(/\*\*[^*]+\*\*/g, 'x')) ? undefined : trozos(m ? m[3]! : l.trim())
-    if (v) r.push({ tipo: 'linea', sangria: m ? m[1]!.length : 0, marca: m ? (/\d/.test(m[2]!) ? m[2]! : '•') : '', trozos: v })
+    if (m) enLista = true
+    const sinCodigo = (m ? m[3]! : l).replace(/`[^`]+`/g, 'x')
+    const v = ENLACE.test(sinCodigo) || AJENO.test(sinCodigo.replace(/\*\*[^*]+\*\*/g, 'x')) ? undefined : trozos(m ? m[3]! : l.trim())
+    if (v) r.push({ tipo: 'linea', sangria: m ? m[1]!.length : enLista ? l.search(/\S/) : 0, marca: m ? (/\d/.test(m[2]!) ? m[2]! : '•') : '', trozos: v })
     else md(l)
   }
   return r
