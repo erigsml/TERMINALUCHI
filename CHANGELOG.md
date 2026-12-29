@@ -2,6 +2,17 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Novedades
+
+- La memoria se gestiona como en Obsidian: escribes las notas ahí mismo, creas carpetas, mueves, renombras, copias y les pones color. Al mover o renombrar una nota, sus enlaces se corrigen solos.
+- Página «Agentes»: instala Claude Code, Antigravity, Grok, opencode, Codex y Copilot con un clic, en una terminal a la vista, y trae ejemplos de cómo pedirles trabajo. En Windows, opencode se instala con su guía.
+- En la terminal, los agentes que levanta otro agente salen debajo de su sesión, con lo que hacen y lo que contestaron.
+- En Linux, Claude Code puede abrir desde la terminal sesiones de otros agentes, y los permisos te los piden a ti. Fuera de su carpeta empiezan preguntando, salvo que en Ajustes → Chat hayas elegido «Total».
+- Terminaluchi se instala con un solo comando en Linux y en Windows, que comprueba la firma de lo que baja.
+- En Debian, Ubuntu, Fedora y openSUSE se actualiza con el resto del sistema: `apt upgrade`, `dnf upgrade` o `zypper update`.
+
 ## [0.8.8] - 2026-12-28
 
 ### Novedades
