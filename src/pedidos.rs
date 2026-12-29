@@ -428,7 +428,8 @@ mod unix {
             let (mut s, mut e) = (vec![], vec![]);
             let n = loop {
                 match recibir(&mut b).unwrap() {
-                    (LISTO, _) => { enviar(&mut b, ENTRA, entrada).unwrap(); enviar(&mut b, FIN_ENTRA, &[]).unwrap(); }
+                    // Un comando que no lee nada puede haber terminado ya: como el cliente de verdad, se sigue.
+                    (LISTO, _) => { let _ = enviar(&mut b, ENTRA, entrada).and_then(|_| enviar(&mut b, FIN_ENTRA, &[])); }
                     (SALE, x) => s.extend(x),
                     (ERROR, x) => e.extend(x),
                     (FIN, x) => break i32::from_le_bytes(x.try_into().unwrap()),

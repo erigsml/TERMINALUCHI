@@ -2417,7 +2417,7 @@ fn direccion(s: &str) -> Option<(usize, usize, String)> {
 }
 #[cfg(test)]
 mod pruebas_enlace {
-    use super::{Duration, Path, PathBuf, direccion};
+    use super::direccion;
     #[test]
     fn solo_lo_recien_arrastrado_es_propio() {
         use std::{path::{Path, PathBuf}, time::Duration};
