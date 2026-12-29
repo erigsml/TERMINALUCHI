@@ -390,7 +390,7 @@ fn entrega(f: &Ficha) -> Respuesta {
 }
 impl App {
     /// De qué terminal o chat salió un proceso, y qué agente lo lanzó. Se sigue la cadena de padres: el proceso no puede mentir.
-    fn de_quien(&self, pid: i32) -> Option<(u32, i32, Option<u8>)> {
+    pub fn de_quien(&self, pid: i32) -> Option<(u32, i32, Option<u8>)> {
         let arbol = crate::sistema::Arbol::leer();
         let mut cadena = vec![pid];
         while cadena.len() < 64 { match arbol.padre(cadena[cadena.len() - 1]) { Some((p, _)) if p > 1 => cadena.push(p), _ => break } }

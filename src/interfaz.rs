@@ -946,7 +946,7 @@ impl App {
                     v.push(Fila { es_chat: true, marca: self.proyecto_de(&c.g.casa()), proy: corta(&c.g.casa()), id, ag: c.agente(), nom: c.titulo(), det: String::new(), sit: c.situacion(), desde: c.desde(), fuera: false, madre: c.g.madre.clone(), chat: c.g.id.clone(), fondo: None });
                 }
                 if let Some(a) = self.paneles.get(&id).and_then(|p| p.agente.as_ref()) {
-                    v.push(Fila { es_chat: false, marca: p.grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g)).filter(|g| !g.carpetas.is_empty()).map(|g| (g.nombre.clone(), crate::proyectos::color_grupo(g))).or_else(|| self.proyecto_de(&self.cwd(id))), proy: corta(&self.cwd(id)), id, ag: a.agente, nom: if a.nombre.is_empty() { AGENTES[a.agente as usize].nombre.into() } else { a.nombre.clone() }, det: a.detalle.clone(), sit: a.sit, desde: a.desde, fuera: false, madre: None, chat: String::new(), fondo: None });
+                    v.push(Fila { es_chat: false, marca: p.grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g)).filter(|g| !g.carpetas.is_empty()).map(|g| (g.nombre.clone(), crate::proyectos::color_grupo(g))).or_else(|| self.proyecto_de(&self.cwd(id))), proy: corta(&self.cwd(id)), id, ag: a.agente, nom: if a.nombre.is_empty() { AGENTES[a.agente as usize].nombre.into() } else { a.nombre.clone() }, det: a.detalle.clone(), sit: a.a_la_vista(), desde: a.desde, fuera: false, madre: None, chat: self.madre_terminal(id).unwrap_or_default(), fondo: None });
                 }
             }
         }
@@ -1885,7 +1885,7 @@ fn icono_sesion(l: &mut Lienzo, g: &mut Grafico, (x, y): (f32, f32), agente: u8,
 fn marca(l: &mut Lienzo, g: &Grafico, y: i32, h: i32, c: u32) { l.redondo(g.p(1.0), y + g.p(9.0), g.p(3.0), h - g.p(18.0), 1.5 * g.s, c, 255); }
 /// Anillo que gira mientras se trabaja.
 pub fn giro(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32) { let f = g.t.fondo; punto_estado(l, g, x, y, Situacion::Trabajando, f); }
-fn punto_estado(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32, s: Situacion, fondo: u32) {
+pub fn punto_estado(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32, s: Situacion, fondo: u32) {
     l.circulo(x, y, 5.0 * g.s, fondo);
     if s == Situacion::Trabajando {
         let k = 4.35 * g.s + 0.5;

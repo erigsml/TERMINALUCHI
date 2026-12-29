@@ -7,6 +7,7 @@ use crate::agentes::AGENTES;
 use crate::baul::Union;
 use crate::boveda::{Secreto, servidor};
 use crate::memoria::{self, agentes as notas};
+use crate::charla::orquesta;
 use crate::pedidos::{self, Pide, Que, Respuesta, claro};
 use crate::terminal::{Aviso, Proxy};
 use parking_lot::Mutex;
@@ -238,6 +239,23 @@ pub fn servir(mut s: UnixStream, pid: i32, cwd: PathBuf, chat: bool, proxy: Prox
     for m in llega { if !x.atender(m) { break; } }
 }
 
+/// Se lo pide a la ventana, que sabe de qué terminal es este proceso.
+fn orquestar(px: &Proxy, pid: i32, que: &str, a: Value) -> Result<String, String> {
+    let (tx, rx) = mpsc::channel();
+    px.send_event(Aviso::OrquestaDe(pid, que.into(), a, tx)).map_err(|_| "Terminaluchi se está cerrando")?;
+    rx.recv_timeout(Duration::from_secs(30)).unwrap_or(Err("Terminaluchi no respondió".into()))
+}
+/// Hasta que la sesión termine, se acabe el plazo o quien pregunta se vaya.
+pub fn esperar(px: &Proxy, pid: i32, a: Value, plazo: Option<Duration>, sigue: &dyn Fn() -> bool) -> Result<String, String> {
+    let desde = Instant::now();
+    loop {
+        let t = orquestar(px, pid, "esperar", a.clone())?;
+        if !t.is_empty() { return Ok(t); }
+        if plazo.is_some_and(|p| desde.elapsed() > p) { return Ok(format!("Todavía no termina. {}", orquestar(px, pid, "estado", a)?)); }
+        for _ in 0..7 { if !sigue() { return Err("Cancelado".into()); } std::thread::sleep(Duration::from_millis(150)); }
+    }
+}
+
 impl Sesion {
     fn atender(&mut self, m: Value) -> bool {
         let id = m["id"].clone();
@@ -249,13 +267,14 @@ impl Sesion {
                 let version = p["protocolVersion"].clone();
                 self.saluda = p;
                 self.abrir_nav(&id);
-                Ok(json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "terminaluchi-baul", "version": env!("CARGO_PKG_VERSION")}, "instructions": if self.recuerda() { format!("{INSTRUCCIONES}\n\n{}", notas::GUIA_TERMINAL) } else { INSTRUCCIONES.into() }}))
+                Ok(json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "terminaluchi-baul", "version": env!("CARGO_PKG_VERSION")}, "instructions": if self.chat { INSTRUCCIONES.to_string() } else { format!("{INSTRUCCIONES}\n\n{}", orquesta::GUIA_TERMINAL) } + &if self.recuerda() { format!("\n\n{}", notas::GUIA_TERMINAL) } else { String::new() }}))
             }
             "ping" => Ok(json!({})),
             "tools/list" => {
                 let mut v = self.reenviar("tools/list", json!({}), &id).and_then(|r| r["result"]["tools"].as_array().cloned()).unwrap_or_default();
                 let mut t = herramientas(!v.is_empty());
                 if self.recuerda() { t.extend(de_memoria()); }
+                if !self.chat { t.extend(orquesta::de_terminal()); }
                 t.append(&mut v);
                 Ok(json!({"tools": t}))
             }
@@ -264,6 +283,8 @@ impl Sesion {
                 let txt = |k: &str| a[k].as_str().unwrap_or_default().to_string();
                 match n.as_str() {
                     "memoria_buscar" | "memoria_leer" | "memoria_guardar" if !self.recuerda() => Ok(dicho(Err("Aquí no están las herramientas de la memoria".into()))),
+                    "delegar" | "motores" | "estado" | "mensaje" | "detener" if !self.chat => Ok(dicho(orquestar(&self.proxy, self.pid, &n, a.clone()))),
+                    "esperar" if !self.chat => { let v = self.vida.clone(); Ok(dicho(esperar(&self.proxy, self.pid, a.clone(), Some(Duration::from_secs(240)), &|| v.sigue(&id)))) }
                     "baul_lista" => Ok(dicho(self.permiso(Que::Lista, &id).map(|r| match r { Respuesta::Lista(s) => s, _ => String::new() }))),
                     "baul_usar" => { let c = a["carpeta"].as_str().map_or_else(|| self.cwd.clone(), |c| self.cwd.join(c)); Ok(dicho(self.usar(txt("nombre"), txt("comando"), c, &id))) }
                     "baul_entrar" => Ok(dicho(self.entrar(txt("nombre"), txt("url"), &id))),

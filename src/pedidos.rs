@@ -21,6 +21,9 @@ const AYUDA: &str = "El Baúl de Terminaluchi: usa API keys guardadas sin verlas
       Ejecuta el comando con la llave en su variable de entorno, si la persona lo autoriza en la ventana.
       En la salida, la llave aparece tapada.
 
+  terminaluchi baul esperar ID
+      Espera a que termine una sesión que abrió este agente con «delegar» y muestra su respuesta.
+
   terminaluchi baul mcp
       Servidor MCP para agentes. Se configura solo desde «Conectar agentes», en el Baúl.
 
@@ -158,7 +161,7 @@ mod unix {
     pub(crate) const NO: u8 = 8;
 
     #[derive(Serialize, Deserialize)]
-    pub(crate) enum Pide { Lista, Usar { nombre: String, orden: Vec<String>, cwd: PathBuf }, Mcp { cwd: PathBuf, /** Lo abrió un agente del chat, que ya tiene la memoria por su lado. */ #[serde(default)] chat: bool } }
+    pub(crate) enum Pide { Lista, Usar { nombre: String, orden: Vec<String>, cwd: PathBuf }, Mcp { cwd: PathBuf, /** Lo abrió un agente del chat, que ya tiene la memoria por su lado. */ #[serde(default)] chat: bool }, /** Que termine una sesión delegada. */ Espera { id: String } }
     pub(crate) struct Orden { args: Vec<String>, programa: PathBuf, huella: Huella, cwd: PathBuf, path: String }
     type Huella = (u64, u64, u64, i64, i64);
     /// Cambia si alguien reemplaza o modifica el archivo.
@@ -246,6 +249,14 @@ mod unix {
         let Ok((PIDE, b)) = recibir(&mut s) else { return };
         let Ok(p) = serde_json::from_slice::<Pide>(&b) else { return };
         if let Pide::Mcp { cwd, chat } = p { return crate::navegador::servir(s, pid, cwd, chat, proxy); }
+        if let Pide::Espera { id } = p {
+            let _ = s.set_nonblocking(true);
+            let sigue = || !matches!((&s).read(&mut [0u8; 1]), Ok(0));
+            let r = crate::navegador::esperar(&proxy, pid, serde_json::json!({"id": id}), None, &sigue);
+            let _ = s.set_nonblocking(false);
+            let _ = match r { Ok(t) => enviar(&mut s, SALE, (t + "\n").as_bytes()).and_then(|_| enviar(&mut s, FIN, &0i32.to_le_bytes())), Err(e) => enviar(&mut s, NO, e.as_bytes()) };
+            return;
+        }
         let (que, orden) = match preparar(p) { Ok(x) => x, Err(e) => { let _ = enviar(&mut s, NO, e.as_bytes()); return; } };
         let (responde, r) = mpsc::channel();
         let id = nuevo_id();
@@ -363,6 +374,7 @@ mod unix {
         let p = match v[..] {
             ["mcp"] => return crate::navegador::puente(),
             ["lista"] => Pide::Lista,
+            ["esperar", id] => Pide::Espera { id: id.into() },
             ["usar", nombre, "--", ref orden @ ..] if !orden.is_empty() => {
                 let Ok(cwd) = std::env::current_dir() else { eprintln!("terminaluchi baul: esta carpeta ya no existe"); return 1 };
                 Pide::Usar { nombre: nombre.into(), orden: orden.iter().map(|s| s.to_string()).collect(), cwd }

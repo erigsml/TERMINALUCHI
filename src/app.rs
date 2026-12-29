@@ -146,7 +146,7 @@ pub struct Panel {
     pub bloque: Option<u32>,
     pub sin_ver: bool,
     pub ultima_tecla: u64,
-    revisar: u8,
+    pub revisar: u8,
     pub zona: Rect,
     pub error: Option<String>,
     /// Si está, el panel muestra un archivo en lugar de una terminal.
@@ -958,7 +958,7 @@ impl App {
     }
 
     /// Revisión periódica: solo corre mientras haya agentes abiertos o comandos recién lanzados.
-    fn tic(&mut self) {
+    pub fn tic(&mut self) {
         self.cuenta += 1;
         let visibles = self.pestanas.get(self.activa).map(|p| p.visibles()).unwrap_or_default();
         let (mut cambio, mut seguir, mut guardar, mut avisos) = (false, false, false, vec![]);
@@ -979,7 +979,11 @@ impl App {
             }
             if let Some(v) = &mut p.agente {
                 let (antes, ses) = (v.sit, v.sesion.clone());
+                let levanto = |v: &Vivo| v.subs.iter().filter(|s| s.de.is_some()).count();
+                let habia = levanto(v);
                 cambio |= v.refrescar(&titulo, t.comun.ultima_salida.load(Relaxed), p.ultima_tecla, t.comun.toque.load(Relaxed));
+                // Si levanta a otro agente se despliega solo, como en el chat.
+                if levanto(v) > habia { self.subs_ver.entry(*id).or_insert(false); }
                 guardar |= ses != v.sesion;
                 if antes == Situacion::Trabajando && v.sit != antes && !(self.enfocada && visibles.contains(id)) {
                     p.sin_ver = true;
@@ -2527,6 +2531,8 @@ impl ApplicationHandler<Aviso> for App {
             Aviso::Orden(id, cual, s, fin) => self.de_orden(id, &cual, &s, fin),
             Aviso::Tarea(id, h) => self.de_tarea(id, h),
             Aviso::CarpetaChat(id, mover, r) => match r { Ok(Some(d)) => if mover { self.mover_chat(id, d) } else { self.chat_en(id, d) }, Ok(None) => {} Err(e) => { if let Some(c) = self.charla(id) { c.pega = Some(e); } self.repintar(); } },
+            #[cfg(unix)]
+            Aviso::OrquestaDe(pid, n, a, tx) => { let _ = tx.send(self.orquestar_desde(pid, &n, &a)); }
             Aviso::Orquesta(id, n, a, tx) => { let _ = tx.send(self.orquestar(id, &n, &a)); }
             Aviso::Listado(id, v) => { if let Some(c) = self.charla(id) { c.listado(v); } self.repintar(); }
             Aviso::Consumo(k, r) => self.llega_consumo(k, r),

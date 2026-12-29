@@ -55,6 +55,9 @@ pub enum Aviso {
     CarpetaChat(u32, bool, Result<Option<std::path::PathBuf>, String>),
     /// El agente de un chat le pide algo a la app: abrir otra sesión, saber cómo va…
     Orquesta(u32, String, serde_json::Value, std::sync::mpsc::Sender<Result<String, String>>),
+    /// Lo mismo, pedido por un proceso de una terminal.
+    #[cfg(unix)]
+    OrquestaDe(i32, String, serde_json::Value, std::sync::mpsc::Sender<Result<String, String>>),
     /// Los archivos de la carpeta de un chat, para mencionarlos con «@».
     Listado(u32, Vec<String>),
     Consumo(&'static str, Result<crate::charla::consumo::Cuenta, String>),

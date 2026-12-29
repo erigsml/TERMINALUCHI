@@ -339,6 +339,8 @@ fn partir(s: &str) -> Vec<String> {
 pub fn existe(pid: i32) -> bool { abrir(pid, PROCESS_SYNCHRONIZE).is_some_and(|h| unsafe { WaitForSingleObject(h.0, 0) } == WAIT_TIMEOUT) }
 /// Windows no dice en qué carpeta está otro proceso.
 pub fn carpeta(_: i32) -> PathBuf { PathBuf::new() }
+/// Ni a qué archivo va lo que dice.
+pub fn salida(_: i32) -> Option<PathBuf> { None }
 pub fn terminar(pid: i32) { if let Some(h) = abrir(pid, PROCESS_TERMINATE) { unsafe { TerminateProcess(h.0, 1); } } }
 
 /// Árbol de procesos en este instante: de cada uno, su padre.
@@ -359,6 +361,8 @@ impl Arbol {
     }
     /// Aquí no hay sesiones como en Linux: la segunda parte es el mismo proceso.
     pub fn padre(&self, pid: i32) -> Option<(i32, i32)> { self.0.get(&pid).map(|p| (*p, pid)) }
+    /// Los que abrió directamente.
+    pub fn hijos(&self, pid: i32) -> Vec<i32> { self.0.iter().filter(|(h, p)| **p == pid && **h != pid).map(|(h, _)| *h).collect() }
     /// Todo lo que cuelga de `pid`, de lo más cercano a lo más lejano.
     pub fn descendientes(&self, pid: i32) -> Vec<i32> {
         let mut v = vec![pid];

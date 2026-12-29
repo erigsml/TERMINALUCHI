@@ -37,6 +37,7 @@ mod pty;
 mod shell;
 mod sistema;
 mod editar;
+mod encargos;
 mod parche;
 mod pedidos;
 mod subagentes;

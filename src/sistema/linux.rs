@@ -149,6 +149,8 @@ pub fn proceso(pid: i32) -> Option<(String, Vec<String>)> {
 }
 pub fn existe(pid: i32) -> bool { std::path::Path::new(&format!("/proc/{pid}")).exists() }
 pub fn carpeta(pid: i32) -> PathBuf { std::fs::read_link(format!("/proc/{pid}/cwd")).unwrap_or_default() }
+/// El archivo donde escribe lo que dice, si es uno.
+pub fn salida(pid: i32) -> Option<PathBuf> { std::fs::read_link(format!("/proc/{pid}/fd/1")).ok().filter(|p| p.is_file()) }
 pub fn terminar(pid: i32) { if pid > 1 { unsafe { libc::kill(pid, libc::SIGTERM); } } }
 
 /// Árbol de procesos: de cada uno, su padre y su sesión.
@@ -160,6 +162,10 @@ impl Arbol {
         let mut c = s.rsplit_once(')')?.1.split_whitespace().skip(1);
         let p = c.next()?.parse().ok()?;
         Some((p, c.nth(1)?.parse().ok()?))
+    }
+    /// Los que abrió directamente, desde cualquiera de sus hilos.
+    pub fn hijos(&self, pid: i32) -> Vec<i32> {
+        std::fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten().filter_map(|t| std::fs::read_to_string(t.path().join("children")).ok()).flat_map(|s| s.split_whitespace().filter_map(|p| p.parse().ok()).collect::<Vec<i32>>()).collect()
     }
 }
 

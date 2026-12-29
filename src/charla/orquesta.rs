@@ -13,6 +13,17 @@ pub const NOMBRE: &str = "terminaluchi";
 const A_LA_VEZ: usize = 4;
 /// Lo que se le cuenta a quien delegó. El resto lo puede leer la persona en su pestaña.
 const RESUMEN: usize = 12_000;
+/// A un agente de la terminal no se le puede escribir cuando la sesión termina: tiene que esperarla.
+#[cfg_attr(windows, allow(dead_code))]
+pub const GUIA_TERMINAL: &str = "Terminaluchi puede abrir otras sesiones de agentes (Claude Code, Grok, Antigravity, opencode) que la persona ve en su barra lateral, debajo de esta. Cuando pida levantar, lanzar o delegar algo en otro agente u otro modelo, usa `delegar` en vez de ejecutar `claude -p`, `grok -p`, `agy -p` u `opencode run`: ahí nadie puede pedirle permiso a la persona, y con `delegar` le llega a ella. No decidas tú esos permisos ni busques cómo saltártelos. Para enterarte de cuándo termina, ejecuta en segundo plano `terminaluchi baul esperar ID`, si puedes, o usa la herramienta `esperar`.";
+/// Las mismas herramientas del chat, contadas como son en una terminal.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn de_terminal() -> Vec<Value> {
+    let mut v = herramientas("sesiones").as_array().cloned().unwrap_or_default();
+    v[0]["description"] = "Abre otra sesión de agente que trabaja en paralelo; la persona la ve en su barra y es quien le da los permisos. No sabe nada de esta conversación: explica la tarea entera. Vuelve enseguida con un id; su resultado se recoge con `esperar`.".into();
+    v.push(json!({"name": "esperar", "description": "Espera a que termine una sesión delegada y devuelve su respuesta. Si tarda más de unos minutos, avisa de que sigue trabajando: llámala otra vez.", "inputSchema": {"type": "object", "properties": {"id": {"type": "string", "description": "El id que devolvió `delegar`"}}, "required": ["id"]}, "annotations": {"readOnlyHint": true}}));
+    v
+}
 
 static PUERTO: OnceLock<Option<u16>> = OnceLock::new();
 /// Cada agente encendido tiene su llave, que dice de qué chat es. Vale mientras siga encendido.
@@ -154,10 +165,16 @@ impl App {
     pub fn orquestar(&mut self, panel: u32, nombre: &str, a: &Value) -> Result<String, String> {
         if let Some(q) = nombre.strip_prefix("memoria_") { return self.memoria_de(panel, q, a); }
         let px = self.proxy.clone();
-        let c = self.charla(panel).ok_or("Ese chat ya se cerró")?;
-        // Las que abrió otro chat no abren más: así nunca se multiplican solas.
-        if c.g.madre.is_some() { return Err("Una sesión delegada no puede abrir otras".into()); }
-        let (madre, casa, modo, suyo) = (c.g.id.clone(), c.g.casa(), c.g.modo, c.turno.as_ref().map_or(c.g.motor.clone(), |t| t.motor.clone()));
+        // En una terminal cada sesión empieza con los permisos que la persona eligió para los chats nuevos.
+        let (madre, casa, modo, suyo) = if let Some(m) = self.madre_terminal(panel) {
+            let k = self.paneles[&panel].agente.as_ref().and_then(|a| motor::MOTORES.iter().find(|m| motor::agente(m.0) == a.agente)).map_or("claude", |m| m.0);
+            (m, self.cwd(panel), None, k.to_string())
+        } else {
+            let c = self.charla(panel).ok_or("Ese chat ya se cerró")?;
+            // Las que abrió otro chat no abren más: así nunca se multiplican solas.
+            if c.g.madre.is_some() { return Err("Una sesión delegada no puede abrir otras".into()); }
+            (c.g.id.clone(), c.g.casa(), Some(c.g.modo), c.turno.as_ref().map_or(c.g.motor.clone(), |t| t.motor.clone()))
+        };
         let hijas = self.hijas(&madre);
         let texto = |k: &str| a[k].as_str().map(str::trim).filter(|s| !s.is_empty());
         let una = |app: &Self| { let q = texto("id").ok_or("Falta el id")?; hijas.iter().copied().find(|i| app.paneles[i].charla.as_ref().is_some_and(|c| c.corto() == q || c.g.id == q)).ok_or("Esa sesión no es tuya o ya se cerró".to_string()) };
@@ -171,16 +188,18 @@ impl App {
                 let c = self.charla(i).unwrap();
                 c.encargo = true;
                 let m = Mensaje { texto: t, adj: vec![], motor: c.g.motor.clone(), sola: None };
-                let r = if c.fase == Fase::Libre && c.ocupada.is_none() { c.decir(m, i, &px); "Enviado. Su respuesta te llegará al terminar." } else {
+                let r = if c.fase == Fase::Libre && c.ocupada.is_none() { c.decir(m, i, &px); "Enviado." } else {
                     let puede = a["ya"] == true && c.fuerza(&m).is_some();
                     c.cola.push(m);
-                    if puede { c.forzar(c.cola.len() - 1, i, &px); "Enviado sin esperar a que termine. Su respuesta te llegará al terminar." }
+                    if puede { c.forzar(c.cola.len() - 1, i, &px); "Enviado sin esperar a que termine." }
                     else if a["ya"] == true { "Ahora mismo no se le puede interrumpir: queda en cola y lo recibirá al terminar lo que hace." }
                     else { "Está ocupada: queda en cola y lo recibirá al terminar lo que hace." }
                 };
                 self.repintar();
-                Ok(r.into())
+                Ok(format!("{r} {}", if modo.is_some() { "Su respuesta te llegará al terminar." } else { "Para recoger su respuesta, espérala otra vez con `terminaluchi baul esperar` o `esperar`." }))
             }
+            // Vacío: todavía no. Quien espera vuelve a preguntar.
+            "esperar" => { let i = una(self)?; let c = self.charla(i).unwrap(); Ok(if c.fase != Fase::Libre || c.turno.is_some() || c.ocupada.is_some() || !c.cola.is_empty() { String::new() } else { format!("{}\n\n{}", c.como_va(), c.ultima()) }) }
             "detener" => { let i = una(self)?; let c = self.charla(i).unwrap(); c.encargo = false; if c.turno.is_none() { c.devolver_cola(); } /* Con turno, la cola vuelve al campo al pararse: puede haber algo que escribió la persona. */ c.parar(i, &px); self.repintar(); Ok("Detenida".into()) }
             "delegar" => {
                 let tarea = texto("tarea").ok_or("Falta la tarea")?.to_string();
@@ -199,7 +218,7 @@ impl App {
                 h.g.motor = k.clone();
                 if let Some(m) = modelo { h.g.memos.entry(k.clone()).or_default().modelo = Some(m); }
                 // Trabaja con el mismo permiso; pero lo que se aceptó para una carpeta no vale en otra.
-                h.g.modo = if modo == Modo::Todo || super::de_la_casa(&casa, &cwd) { modo } else { Modo::Pregunta };
+                if let Some(modo) = modo { h.g.modo = if modo == Modo::Todo || super::de_la_casa(&casa, &cwd) { modo } else { Modo::Pregunta }; }
                 h.g.titulo = texto("titulo").unwrap_or_default().lines().next().unwrap_or_default().chars().take(60).collect();
                 h.g.madre = Some(madre);
                 let quiere = a["copia_aparte"] == true;
@@ -208,10 +227,26 @@ impl App {
                 h.encargo = true;
                 h.campo.poner(tarea);
                 let (corto, t) = (h.corto().to_string(), self.levantar(panel, h));
-                Ok(format!("Sesión {corto} abierta con {}: «{t}». La persona ya la ve en su barra. Cuando termine te llegará su resultado; mientras tanto puedes seguir o acabar tu respuesta.", nombre_motor(&k)))
+                let luego = if modo.is_some() { "Cuando termine te llegará su resultado; mientras tanto puedes seguir o acabar tu respuesta.".into() } else { format!("Para recoger su resultado, ejecuta en segundo plano «terminaluchi baul esperar {corto}» o llama a `esperar`. Si pide un permiso, lo contesta la persona.") };
+                Ok(format!("Sesión {corto} abierta con {}: «{t}». La persona ya la ve en su barra. {luego}", nombre_motor(&k)))
             }
             _ => Err("Esa herramienta no existe".into()),
         }
+    }
+    /// Con qué nombre se apuntan las sesiones que abre el agente de una terminal: son suyas mientras siga abierto.
+    pub fn madre_terminal(&self, panel: u32) -> Option<String> { let p = self.paneles.get(&panel)?; p.agente.as_ref().filter(|_| p.charla.is_none()).map(|a| format!("terminal:{panel}-{}", a.pid)) }
+    /// Lo pide un proceso de una terminal, por las herramientas del Baúl.
+    #[cfg(unix)]
+    pub fn orquestar_desde(&mut self, pid: i32, nombre: &str, a: &Value) -> Result<String, String> {
+        let panel = self.de_quien(pid).map(|q| q.0).ok_or("Solo se puede pedir desde una terminal de esta ventana")?;
+        // Recién abierto puede pedir antes de la siguiente revisión.
+        if self.madre_terminal(panel).is_none() { if let Some(p) = self.paneles.get_mut(&panel) { p.revisar = p.revisar.max(1); } self.tic(); }
+        let Some(suyo) = self.madre_terminal(panel).and(self.paneles[&panel].agente.as_ref()).map(|a| a.pid) else { return Err("Aquí no hay ningún agente abierto que pueda delegar".into()) };
+        // Los que él levantó con un comando no abren más.
+        let arbol = crate::sistema::Arbol::leer();
+        let mut p = pid;
+        for _ in 0..64 { if p == suyo { break; } if crate::encargos::es(p) { return Err("Una sesión delegada no puede abrir otras".into()); } match arbol.padre(p) { Some((q, _)) if q > 1 => p = q, _ => break } }
+        self.orquestar(panel, nombre, a)
     }
     /// Abre la sesión y le envía lo que lleva escrito. Devuelve su título.
     fn levantar(&mut self, panel: u32, mut h: Charla) -> String {
@@ -320,6 +355,13 @@ mod pruebas {
         let c = |q: &str| cual_modelo(&v, q);
         assert_eq!((c("Opus 5.5").as_deref(), c("opus").as_deref(), c("claude-opus-5-5").as_deref(), c("Claude Haiku").as_deref()), (Some("claude-opus-5-5"), Some("opus"), Some("claude-opus-5-5"), Some("haiku")));
         assert!(c("gpt").is_none() && c(" ").is_none());
+    }
+    #[test]
+    fn en_la_terminal_se_espera() {
+        let v = de_terminal();
+        assert_eq!(v.iter().map(|h| h["name"].as_str().unwrap()).collect::<Vec<_>>(), ["delegar", "motores", "estado", "mensaje", "detener", "esperar"]);
+        // Allí nada llega solo.
+        assert!(v[0]["description"].as_str().unwrap().contains("esperar") && !v[0]["description"].as_str().unwrap().contains("llega solo"));
     }
     #[test]
     fn habla_mcp() {

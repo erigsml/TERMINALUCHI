@@ -54,7 +54,7 @@ pub fn reconocer(pid: i32) -> Option<u8> {
     let (comm, args) = crate::sistema::proceso(pid)?;
     de_proceso(&comm, &args)
 }
-fn de_proceso(comm: &str, args: &[String]) -> Option<u8> {
+pub fn de_proceso(comm: &str, args: &[String]) -> Option<u8> {
     use crate::sistema::base;
     // Instalado con npm, el programa de Claude se llama `claude.exe` también en Linux.
     let comm = comm.trim_end_matches(".exe");
@@ -84,9 +84,11 @@ pub struct Vivo {
     pub detalle: String,
     pub sesion: Option<String>,
     pub desde: u64,
-    /// Los subagentes de esta sesión. Por ahora, solo los de Claude.
+    /// Los subagentes de Claude, y los agentes que cualquiera levantó con un comando.
     pub subs: Vec<crate::subagentes::Sub>,
     visto: u64,
+    /// Donde se abrió la sesión de Claude: con ella se encuentra su conversación.
+    carpeta: String,
     /// Con `claude attach`, el proceso que trabaja de verdad. `Some(None)`: ya se miró y no es el caso.
     pub fondo: Option<Option<i32>>,
 }
@@ -126,8 +128,10 @@ pub fn limpiar_titulo(t: &str) -> &str {
 
 impl Vivo {
     pub fn nuevo(agente: u8, pid: i32) -> Self {
-        Vivo { agente, pid, sit: Situacion::Listo, nombre: String::new(), detalle: String::new(), sesion: None, desde: crate::terminal::ahora_ms(), subs: vec![], visto: 0, fondo: None }
+        Vivo { agente, pid, sit: Situacion::Listo, nombre: String::new(), detalle: String::new(), sesion: None, desde: crate::terminal::ahora_ms(), subs: vec![], visto: 0, carpeta: String::new(), fondo: None }
     }
+    /// Mientras trabaje alguno que levantó, no ha terminado, aunque él ya esté esperando.
+    pub fn a_la_vista(&self) -> Situacion { if self.sit == Situacion::Listo && self.subs.iter().any(|s| s.vivo && s.de.is_some()) { Situacion::Trabajando } else { self.sit } }
     /// Actualiza el estado; devuelve `true` si algo cambió.
     pub fn refrescar(&mut self, titulo: &str, ultima_salida: u64, ultima_tecla: u64, toque: u64) -> bool {
         let antes = (self.sit, self.nombre.clone(), self.detalle.clone(), self.sesion.clone());
@@ -147,7 +151,7 @@ impl Vivo {
                     // Otra sesión en la misma terminal: los de antes ya no son suyos.
                     if self.sesion.as_ref().is_some_and(|s| *s != f.session_id) { self.subs.clear(); }
                     otros = crate::subagentes::mirar(&transcripciones(&f.cwd).join(&f.session_id).join("subagents"), &mut self.subs);
-                    self.sesion = Some(f.session_id);
+                    (self.sesion, self.carpeta) = (Some(f.session_id), f.cwd);
                 }
             }
         } else if matches!(self.agente, ANTIGRAVITY | GROK) && self.sesion.is_none() {
@@ -159,6 +163,8 @@ impl Vivo {
                 // Un chat en esta misma carpeta también usa a este agente, y esa no es la de la terminal.
                 .filter(|id| !crate::charla::recientes(usize::MAX).iter().any(|c| c.sesiones().any(|s| s == id))));
         }
+        let charla = self.sesion.as_ref().filter(|_| self.agente == CLAUDE).map(|s| transcripciones(&self.carpeta).join(format!("{s}.jsonl")));
+        otros |= crate::encargos::mirar(self.fondo.flatten().unwrap_or(self.pid), charla.as_deref(), &mut self.subs);
         // Los demás: si la pantalla se mueve sola (sin que tú escribas), está trabajando.
         let sit = sit.unwrap_or(if se_mueve_sola(ahora, ultima_salida, ultima_tecla, toque, self.sit == Situacion::Trabajando) { Situacion::Trabajando } else { Situacion::Listo });
         if sit != self.sit { if self.agente != CLAUDE { self.desde = ahora; } self.sit = sit; }

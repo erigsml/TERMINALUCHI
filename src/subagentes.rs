@@ -1,8 +1,9 @@
-//! Los subagentes que abre Claude: salen bajo su sesión, unidos por curvas, y cada uno se puede ver en una pestaña.
+//! Los subagentes que abre Claude, y los agentes que levanta con un comando (`encargos.rs`): salen bajo su sesión, unidos por curvas, y cada uno se puede ver en una pestaña.
 //! Claude deja un par de archivos por cada uno, `agent-ID.meta.json` y `agent-ID.jsonl`; aquí solo se leen.
 use crate::app::{Accion, App, Propia, Rect};
 use crate::fuentes::{MONO, UI_B};
-use crate::interfaz::Grafico;
+use crate::agentes::Situacion;
+use crate::interfaz::{Grafico, punto_estado};
 use crate::lienzo::{Lienzo, mezclar};
 use crate::uso::duracion;
 use serde_json::Value;
@@ -17,13 +18,17 @@ const ABANDONADO: u64 = 30 * 60 * 1000;
 const POCOS: usize = 3;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Sub { pub id: String, pub tarea: String, pub tipo: String, pub vivo: bool, pub desde: u64, pub fin: u64, ruta: PathBuf }
+pub struct Sub { pub id: String, pub tarea: String, pub tipo: String, pub vivo: bool, pub desde: u64, pub fin: u64, /** Donde queda lo que hace. */ pub ruta: PathBuf,
+    /// De los que se levantaron con un comando: qué agente es y su proceso.
+    pub de: Option<(u8, i32)>, pub encargo: String, /** El comando, en la conversación de quien lo llamó. */ pub llamada: Option<String>, pub charla: PathBuf }
+/// Los que trabajan, primero; después, lo último que terminó.
+pub fn ordenar(v: &mut [Sub]) { v.sort_by_key(|s| (!s.vivo, std::cmp::Reverse(if s.vivo { s.desde } else { s.fin }))); }
 
 fn ms(t: std::io::Result<SystemTime>) -> u64 { t.ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64) }
 
 /// Pone al día la lista; devuelve `true` si algo cambió. De los que ya terminaron no se vuelve a leer nada.
 pub fn mirar(carpeta: &Path, v: &mut Vec<Sub>) -> bool {
-    let Ok(d) = std::fs::read_dir(carpeta) else { return !std::mem::take(v).is_empty() };
+    let Ok(d) = std::fs::read_dir(carpeta) else { let n = v.len(); v.retain(|s| s.de.is_some()); return n != v.len() };
     let mut cambio = false;
     let ahora = crate::terminal::ahora_ms();
     for f in d.flatten() {
@@ -42,13 +47,12 @@ pub fn mirar(carpeta: &Path, v: &mut Vec<Sub>) -> bool {
             None => {
                 let t = |k: &str| m[k].as_str().unwrap_or_default().to_string();
                 let (tarea, tipo) = (t("description"), t("agentType"));
-                v.push(Sub { id: id.into(), tarea: if tarea.is_empty() { tipo.clone() } else { tarea }, tipo, vivo, desde: ms(a.created()).min(fin), fin, ruta });
+                v.push(Sub { id: id.into(), tarea: if tarea.is_empty() { tipo.clone() } else { tarea }, tipo, vivo, desde: ms(a.created()).min(fin), fin, ruta, de: None, encargo: String::new(), llamada: None, charla: PathBuf::new() });
                 cambio = true;
             }
         }
     }
-    // Los que trabajan, primero; después, lo último que terminó.
-    if cambio { v.sort_by_key(|s| (!s.vivo, std::cmp::Reverse(if s.vivo { s.desde } else { s.fin }))); }
+    if cambio { ordenar(v); }
     cambio
 }
 
@@ -61,10 +65,10 @@ type Renglon = (Vec<Tramo>, bool);
 enum Cosa { Texto(String), Paso { id: String, nombre: String, dato: String, res: Option<(Vec<String>, bool)> } }
 
 /// La conversación de un subagente, para verla como en Claude Code.
-pub struct Detalle { sub: Sub, encargo: String, cosas: Vec<Cosa>, leido: u64, desliza: f32, tope: f32, /** Sigue el final mientras llega más. */ pegado: bool, /** Recién abierto. */ nuevo: bool, filas: Vec<Renglon>, cols: usize, /** Renglón donde empieza la última respuesta. */ final_en: usize }
+pub struct Detalle { sub: Sub, encargo: String, cosas: Vec<Cosa>, leido: u64, desliza: f32, tope: f32, /** Sigue el final mientras llega más. */ pegado: bool, /** Recién abierto. */ nuevo: bool, filas: Vec<Renglon>, cols: usize, /** Renglón donde empieza la última respuesta. */ final_en: usize, /** Lo que medía la conversación la última vez que se buscó ahí el resultado. */ buscado: u64 }
 impl Detalle {
     pub fn nuevo(sub: Sub) -> Self {
-        let mut d = Detalle { sub, encargo: String::new(), cosas: vec![], leido: 0, desliza: 0.0, tope: 0.0, pegado: false, nuevo: true, filas: vec![], cols: 0, final_en: 0 };
+        let mut d = Detalle { encargo: sub.encargo.trim().into(), sub, buscado: 0, cosas: vec![], leido: 0, desliza: 0.0, tope: 0.0, pegado: false, nuevo: true, filas: vec![], cols: 0, final_en: 0 };
         d.leer();
         d
     }
@@ -72,6 +76,7 @@ impl Detalle {
     pub fn girar(&mut self, dy: f32) { self.desliza = (self.desliza + dy).clamp(0.0, self.tope); self.pegado = self.desliza >= self.tope; }
     /// Lee solo lo nuevo; devuelve `true` si había algo.
     pub fn leer(&mut self) -> bool {
+        if self.sub.de.is_some() { return self.leer_salida(); }
         let Ok(mut f) = std::fs::File::open(&self.sub.ruta) else { return false };
         if f.metadata().map_or(0, |m| m.len()) <= self.leido || f.seek(SeekFrom::Start(self.leido)).is_err() { return false; }
         let mut b = vec![];
@@ -81,6 +86,38 @@ impl Detalle {
         self.leido += n as u64 + 1;
         for l in b[..n].split(|c| *c == b'\n') { if let Ok(j) = serde_json::from_slice(l) { self.sumar(&j); } }
         self.cols = 0;
+        true
+    }
+    /// Lo que va escribiendo uno que se levantó con un comando. Puede reescribirse: se lee el final entero.
+    fn leer_salida(&mut self) -> bool {
+        let n = std::fs::metadata(&self.sub.ruta).map_or(0, |m| m.len());
+        if n > 0 && n != self.leido && let Ok(mut f) = std::fs::File::open(&self.sub.ruta) {
+            let mut b = vec![];
+            if f.seek(SeekFrom::Start(n.saturating_sub(256 << 10))).is_err() || f.take(256 << 10).read_to_end(&mut b).is_err() { return false; }
+            self.leido = n;
+            return self.mostrar(&String::from_utf8_lossy(&b));
+        }
+        // Sin archivo, lo que devolvió está en la conversación de quien lo llamó.
+        let Some(k) = self.sub.llamada.clone().filter(|_| self.leido == 0) else { return false };
+        let m = std::fs::metadata(&self.sub.charla).map_or(0, |m| m.len());
+        if m == self.buscado { return false; }
+        self.buscado = m;
+        match crate::encargos::resultado(&self.sub.charla, &k) {
+            Some(Ok(t)) => { self.leido = 1; self.mostrar(&t) }
+            Some(Err(p)) if p.is_file() && p != self.sub.ruta => { self.sub.ruta = p; self.leer_salida() }
+            _ => false,
+        }
+    }
+    fn mostrar(&mut self, t: &str) -> bool {
+        self.cosas.clear();
+        self.cols = 0;
+        // Con `--output-format stream-json`, cada renglón es un mensaje.
+        for j in t.lines().filter(|l| l.starts_with('{')).filter_map(|l| serde_json::from_str::<Value>(l).ok()) { self.sumar(&j); }
+        if self.cosas.is_empty() {
+            let t = crate::encargos::sin_adornos(t);
+            let sobra = t.chars().count().saturating_sub(20_000);
+            self.decir(t.chars().skip(sobra).collect());
+        }
         true
     }
     fn sumar(&mut self, j: &Value) {
@@ -147,11 +184,12 @@ impl Detalle {
             }
             v.extend(k.into_iter().map(|r| (r, false)));
         }
+        if !self.sub.vivo && self.cosas.is_empty() { v.extend([(vec![], false), (vec![("No dejó nada escrito".into(), Tinta::Apagado)], false)]); }
         if self.sub.vivo { v.extend([(vec![], false), (vec![("✻ Trabajando…".into(), Tinta::Claude)], false)]); }
     }
 }
 /// Un contenido puede venir como texto o en partes.
-fn texto(c: &Value) -> String {
+pub fn texto(c: &Value) -> String {
     match c {
         Value::String(s) => s.clone(),
         Value::Array(v) => v.iter().filter_map(|x| x["text"].as_str()).collect::<Vec<_>>().join("\n"),
@@ -235,7 +273,11 @@ impl App {
         let Some(d) = &mut self.sub else { return false };
         let nuevo = d.leer();
         let s = self.paneles.values().filter_map(|p| p.agente.as_ref()).flat_map(|a| &a.subs).find(|s| s.id == d.sub.id);
-        if let Some(s) = s.filter(|s| **s != d.sub) { (d.sub, d.cols) = (s.clone(), 0); return true; }
+        if let Some(s) = s.filter(|s| (s.vivo, s.fin, &s.tarea, &s.llamada) != (d.sub.vivo, d.sub.fin, &d.sub.tarea, &d.sub.llamada)) {
+            let ruta = if s.ruta.as_os_str().is_empty() { std::mem::take(&mut d.sub.ruta) } else { s.ruta.clone() };
+            (d.sub, d.cols) = (Sub { ruta, ..s.clone() }, 0);
+            return true;
+        }
         nuevo
     }
 
@@ -288,10 +330,21 @@ impl App {
             let act = abierto == Some(&s.id);
             if act || en { l.redondo(r.0, r.1 + 1, r.2, r.3 - 2, 6.0 * g.s, if act { t.activo } else { t.sobre }, 255); }
             let cy = medio(i) as f32;
-            l.circulo(x1 as f32, cy, 2.6 * g.s, if s.vivo { t.acento } else { mezclar(t.barra, t.texto, 90) });
+            let tx = match s.de {
+                // El de otra casa lleva su icono y cómo va, como en el chat.
+                Some((k, _)) => {
+                    let d = &crate::agentes::AGENTES[k as usize];
+                    let (cx, c) = ((x1 + g.p(5.0)) as f32, crate::agentes::visible(d.color, &t));
+                    let papel = if act { t.activo } else if en { t.sobre } else { t.barra };
+                    l.circulo(cx, cy, 9.0 * g.s, papel);
+                    g.icono(l, d.icono, cx, cy, 13.0, if s.vivo { c } else { mezclar(papel, c, 150) });
+                    if s.vivo { punto_estado(l, g, cx + 7.0 * g.s, cy - 6.0 * g.s, Situacion::Trabajando, papel); }
+                    cx + 13.0 * g.s
+                }
+                None => { l.circulo(x1 as f32, cy, 2.6 * g.s, if s.vivo { t.acento } else { mezclar(t.barra, t.texto, 90) }); (x1 + g.p(10.0)) as f32 }
+            };
             let by = cy + 4.0 * g.s;
             let w = if s.vivo { g.reloj(l, s.desde, der, by, 10.5, t.apagado) } else { g.der(l, &duracion(s.fin.saturating_sub(s.desde)), der, by, 10.5, t.apagado) };
-            let tx = (x1 + g.p(10.0)) as f32;
             g.txt_max(l, &s.tarea, tx, by, 12.0, der - tx - w - 8.0 * g.s, if act || en || s.vivo { t.texto } else { t.tenue });
         }
         let mut y = y + n as i32 * hf;
