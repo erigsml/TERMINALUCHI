@@ -391,14 +391,17 @@ pub fn escuchas() -> Vec<Escucha> {
     }
     v
 }
-/// El proceso que se conectó desde el puerto `cliente` a `servidor`, los dos en este equipo. Lo dice Windows, no él.
-pub fn dueno(cliente: u16, servidor: u16) -> Option<i32> {
+/// El proceso que se conectó desde `cliente` a 127.0.0.1:`servidor`. Lo dice Windows, no él. La dirección cuenta tanto como
+/// el puerto: desde 127.0.0.2 otro programa puede usar el mismo puerto que un agente y pasar por él.
+pub fn dueno(cliente: std::net::SocketAddr, servidor: u16) -> Option<i32> {
+    let std::net::SocketAddr::V4(cliente) = cliente else { return None };
     let b = tabla(AF_INET as u32, TCP_TABLE_OWNER_PID_CONNECTIONS)?;
     let t = b.as_ptr() as *const MIB_TCPTABLE_OWNER_PID;
     let puerto = |p: u32| u16::from_be(p as u16);
-    let local = |d: u32| d.to_ne_bytes()[0] == 127;
+    let es = |d: u32, p: u32, a: std::net::SocketAddrV4| d.to_ne_bytes() == a.ip().octets() && puerto(p) == a.port();
+    let servidor = std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, servidor);
     unsafe { std::slice::from_raw_parts((&raw const (*t).table).cast::<MIB_TCPROW_OWNER_PID>(), (*t).dwNumEntries as usize) }.iter()
-        .find(|f| puerto(f.dwLocalPort) == cliente && puerto(f.dwRemotePort) == servidor && local(f.dwLocalAddr) && local(f.dwRemoteAddr) && f.dwOwningPid > 4).map(|f| f.dwOwningPid as i32)
+        .find(|f| es(f.dwLocalAddr, f.dwLocalPort, cliente) && es(f.dwRemoteAddr, f.dwRemotePort, servidor) && f.dwOwningPid > 4).map(|f| f.dwOwningPid as i32)
 }
 /// Una tabla de conexiones. u64 por la alineación.
 fn tabla(familia: u32, clase: TCP_TABLE_CLASS) -> Option<Vec<u64>> {

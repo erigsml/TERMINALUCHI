@@ -47,7 +47,7 @@ fn desciende(pid: i32, raiz: i32, padre: impl Fn(i32) -> Option<i32>) -> bool {
     false
 }
 fn atender(mut s: TcpStream, puerto: u16, px: &Proxy) {
-    let Some(pid) = s.peer_addr().ok().and_then(|a| crate::sistema::dueno(a.port(), puerto)) else { return };
+    let Some(pid) = s.peer_addr().ok().and_then(|a| crate::sistema::dueno(a, puerto)) else { return };
     let arbol = crate::sistema::Arbol::leer();
     if !desciende(pid, std::process::id() as i32, |p| arbol.padre(p).map(|q| q.0)) { return; }
     // Quien se conecta y calla no ocupa un lugar para siempre.
@@ -189,9 +189,11 @@ mod pruebas {
     #[test]
     fn windows_dice_quien_se_conecta() {
         let (a, b, p) = par();
-        assert_eq!(crate::sistema::dueno(b.peer_addr().unwrap().port(), p), Some(std::process::id() as i32));
-        // Al revés no hay ninguna conexión así.
-        assert_eq!(crate::sistema::dueno(1, p), None);
+        assert_eq!(crate::sistema::dueno(b.peer_addr().unwrap(), p), Some(std::process::id() as i32));
+        // El mismo puerto desde otra dirección es otra conexión: no vale por esta.
+        let otra = std::net::SocketAddr::from(([127, 0, 0, 2], b.peer_addr().unwrap().port()));
+        assert_eq!(crate::sistema::dueno(otra, p), None);
+        assert_eq!(crate::sistema::dueno(([127, 0, 0, 1], 1).into(), p), None);
         drop(a);
     }
     #[test]
