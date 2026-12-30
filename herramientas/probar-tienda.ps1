@@ -30,5 +30,9 @@ foreach ($s in 'powershell', 'gitbash') {
     if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "$s no termina" }
     foreach ($f in 'hijo', 'nieto', 'integra') { Exigir "${s}: $f" (Test-Path "$env:LOCALAPPDATA\tlu-$f.txt") }
 }
+# Los agentes abren Terminaluchi por su alias, que no cambia al actualizar: la memoria tiene que funcionar igual por ahi.
+Remove-Item Env:TLU_GUION
+node herramientas/probar-memoria.mjs "$env:LOCALAPPDATA\Microsoft\WindowsApps\terminaluchi.exe" fotos\tienda
+Exigir 'la memoria funciona por el alias' ($LASTEXITCODE -eq 0)
 Get-AppxPackage Soerig.Terminaluchi | Remove-AppxPackage
 Exigir 'se desinstala' (-not (Get-AppxPackage Soerig.Terminaluchi))
