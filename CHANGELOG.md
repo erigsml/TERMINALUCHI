@@ -2,6 +2,13 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.2] - 2026-12-29
+
+### Arreglos
+
+- En Windows, otro programa del equipo ya no puede hacerse pasar por uno de tus agentes para leer tu memoria.
+- En la versión de Microsoft Store, los agentes siguen conectados a tu memoria después de una actualización. Si ya los habías conectado, vuelve a hacerlo una vez en Baúl → Conectar agentes.
+
 ## [0.9.1] - 2026-12-29
 
 ### Novedades
