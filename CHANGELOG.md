@@ -2,14 +2,14 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
-## Sin publicar
+## [0.10.0] - 2026-12-31
 
 ### Novedades
 
 - Varias terminales en mosaico: Ctrl+Mayús+Enter suma otra partiendo la más grande (a la cuarta quedan cuatro iguales), Alt+flechas te lleva a la de al lado y Alt+Mayús+flechas mueve su borde. La activa lleva un borde de color, que pasa de una a otra con un fundido, y con Ctrl+Mayús+X ocupa toda la pestaña hasta que la devuelves a su sitio. Las teclas se cambian en Ajustes → Atajos.
 - En el panel de abajo puedes ver varias terminales a la vez, una al lado de otra. Divide una, o haz clic derecho en la lista para juntarla con otra o separarla.
 - Dictado por voz, en beta y apagado de fábrica. Actívalo en Ajustes → General → Dictado por voz y sale un micrófono abajo, que vale para la terminal y para el chat, también con Ctrl+Mayús+S. Lo que dices va saliendo donde está el cursor, también en Claude Code y otros programas, y al terminar queda escrito; nunca lo envía ni lo ejecuta. Tu voz se procesa en tu equipo: solo se baja una vez el modelo, de unos 34 MB. Un idioma por dictado: las palabras en otro pueden salir mal. Usa TinyASR, el modelo de Telegram.
-- Modelos de dictado a elegir: en Ajustes hay ocho para bajar, usar o borrar, que cubren 22 idiomas, y puedes importar otros de TinyASR (`.tzf` o `.tzf.gz`). En Linux también se elige el micrófono.
+- Modelos de dictado a elegir: en Ajustes hay ocho para bajar, usar o borrar, que cubren 20 idiomas, y puedes importar otros de TinyASR (`.tzf` o `.tzf.gz`). En Linux también se elige el micrófono.
 - Pulir lo dictado con IA, opcional y apagado de fábrica: antes de escribirlo, un modelo de tu cuenta lo corrige, lo convierte en un prompt bien estructurado, lo traduce al inglés o hace lo que digas en tus propios modos. Funciona con Anthropic, OpenAI, Google Gemini, Groq, xAI, OpenRouter, Ollama en tu equipo o cualquier servicio compatible con OpenAI. La API key se queda en el Baúl y solo va al proveedor para el que la elegiste. Se envía el texto, no el audio, y si algo falla queda escrito lo que dictaste. Abres el Baúl una vez y esa llave queda lista hasta que cierres Terminaluchi, aunque el Baúl se cierre solo; si lo cierras a mano, se olvida.
 
 ### Cambios
