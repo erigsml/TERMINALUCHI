@@ -91,6 +91,16 @@ Pídelo con tus palabras: «levanta Grok y que revise los tests».
 
 Funciona en el chat y, en Linux, también con Claude Code en la terminal, si está conectado al Baúl.
 
+## Háblale y lo escribe
+
+<p align="center">
+  <img src="docs/readme/dictado.webp" alt="Habla. Aparece donde escribes. Cuatro terminales en mosaico y, en la de Claude Code, un pedido dictado por voz">
+</p>
+
+Pulsa <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>S</kbd> y habla. Lo transcribe en tu equipo [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), el modelo abierto de Telegram, y si quieres una IA lo pule antes de escribirlo.
+
+Está en beta: actívalo en **Ajustes → General → Dictado por voz**.
+
 ## Enséñaselo una vez
 
 <p align="center">
@@ -138,9 +148,9 @@ Guárdalas en **el Baúl**, cifradas en tu equipo. El agente pide usarlas, tú d
 </p>
 
 - **Historial, ramas y cambios de Git** sin salir del prompt.
-- **Paneles, proyectos, editor de archivos y puertos en uso.**
+- **Terminales en mosaico:** la pantalla se reparte sola y <kbd>Alt</kbd> con las flechas te lleva de una a otra.
+- **Proyectos, editor de archivos y puertos en uso.**
 - **Claude Code más claro:** colores a tu gusto y cuánto va lleno el contexto.
-- **Dictado por voz (beta),** en la terminal y en el chat. Tu voz se procesa en tu equipo, con el modelo que elijas o importes. Viene apagado: actívalo en Ajustes → General. Si quieres, un modelo de tu cuenta lo pule antes de escribirlo, con tu API key guardada en el Baúl.
 - **Todo sigue ahí** cuando la vuelves a abrir: pestañas y sesiones.
 
 ## Deja la RAM para lo demás
@@ -183,7 +193,8 @@ Sin cuenta, sin nube y sin telemetría. Los agentes que ejecutas sí se conectan
 | Empezar con Claude Code | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>N</kbd> |
 | Abrir tu memoria | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>M</kbd> |
 | Abrir el Baúl | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>A</kbd> |
-| Dividir la terminal | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>Enter</kbd> |
+| Dictar por voz | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>S</kbd> |
+| Sumar otra terminal | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>Enter</kbd> |
 | Ir a la terminal de al lado | <kbd>Alt</kbd> <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> |
 | Ampliar la terminal, y volver | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>X</kbd> |
 | Cambiar su tamaño | <kbd>Alt</kbd> <kbd>Mayús</kbd> <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> |
@@ -194,4 +205,4 @@ Sin cuenta, sin nube y sin telemetría. Los agentes que ejecutas sí se conectan
 
 ¿Algo falla o tienes una idea? [Abre un issue](https://github.com/erigsml/TERMINALUCHI/issues/new/choose). Para tocar el código, empieza por [CONTRIBUTING.md](CONTRIBUTING.md).
 
-<sub>[MIT](LICENSE) © 2026 Soerig. Inspirada en [midudev](https://midu.dev) y en [Warp](https://www.warp.dev). Usa [`alacritty_terminal`](https://github.com/alacritty/alacritty), iconos de [Simple Icons](https://simpleicons.org) y emojis de [Noto](https://github.com/googlefonts/noto-emoji) y tres mods de [better-claude](https://github.com/midudev/better-claude), de midudev. Los nombres y logos de otros productos son de sus dueños; este proyecto no está afiliado a ninguno. El fondo de la portada se hizo con Nano Banana. Las capturas usan proyectos de ejemplo.</sub>
+<sub>[MIT](LICENSE) © 2026 Soerig. Inspirada en [midudev](https://midu.dev) y en [Warp](https://www.warp.dev). Usa [`alacritty_terminal`](https://github.com/alacritty/alacritty), iconos de [Simple Icons](https://simpleicons.org) y emojis de [Noto](https://github.com/googlefonts/noto-emoji) y tres mods de [better-claude](https://github.com/midudev/better-claude), de midudev. El dictado usa [TinyASR](https://github.com/dkaraush/tinyasr) y [Silero VAD](https://github.com/snakers4/silero-vad). Los nombres y logos de otros productos son de sus dueños; este proyecto no está afiliado a ninguno. El fondo de la portada y del dictado se hizo con Nano Banana. Las capturas usan proyectos de ejemplo.</sub>
