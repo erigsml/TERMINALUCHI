@@ -2,6 +2,12 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Cambios
+
+- Los botones que solo tienen icono, arriba, en la barra lateral y abajo, dicen qué son al pasar el ratón, con su atajo.
+
 ## [0.10.0] - 2026-12-31
 
 ### Novedades

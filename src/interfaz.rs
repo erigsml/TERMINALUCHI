@@ -2,6 +2,7 @@
 //! si solo cambió texto de una terminal o avanzó una animación, `pintar` retoca nada más esa parte.
 use crate::agentes::{AGENTES, Situacion};
 use crate::app::{Accion, App, COLORES, Campo, Con, Grupo, Orden, Propia, Renombre, Item, Rect, corta, dentro};
+use crate::atajos::Atajo;
 use crate::config::{Config, home};
 use crate::fuentes::{Fuentes, MONO, UI, UI_B};
 use crate::iconos::{Icono, Iconos};
@@ -103,6 +104,8 @@ impl Grafico {
     }
     /// Si el ratón está ahí, al final del cuadro se dice qué significa.
     pub fn explica(&mut self, r: Rect, s: impl FnOnce() -> String) { if dentro(r, self.raton.0, self.raton.1) { self.globo = Some((r, s())); } }
+    /// Nombre de un botón que solo tiene icono, con su atajo si lo tiene.
+    pub fn rotula(&mut self, r: Rect, nombre: &str, atajo: &str) { self.explica(r, || if atajo.is_empty() { nombre.into() } else { format!("{nombre} · {atajo}") }); }
     fn pintar_globo(&mut self, l: &mut Lienzo) {
         let Some((r, s)) = self.globo.clone() else { return };
         let t = self.t;
@@ -654,9 +657,14 @@ impl App {
         let by = cy + 4.6 * g.s;
         // A la derecha, dividir la terminal.
         let mut x = z.0 + z.2 - g.p(6.0) - h;
-        for (i, a) in [(Icono::UnoSobreOtro, Accion::Dividir(false)), (Icono::LadoALado, Accion::Dividir(true))] { g.boton(l, i, (x, y, h, h), 14.0, false, a); x -= h + g.p(2.0); }
-        if self.aplica(crate::atajos::Atajo::Ampliar) {
-            let atajo = self.cfg.atajos.bonito(crate::atajos::Atajo::Ampliar);
+        for (i, a) in [(Icono::UnoSobreOtro, Accion::Dividir(false)), (Icono::LadoALado, Accion::Dividir(true))] {
+            let (s, k) = if i == Icono::LadoALado { ("Dividir a la derecha", Atajo::DividirLado) } else { ("Dividir abajo", Atajo::DividirAbajo) };
+            g.boton(l, i, (x, y, h, h), 14.0, false, a);
+            g.rotula((x, y, h, h), s, &self.cfg.atajos.bonito(k));
+            x -= h + g.p(2.0);
+        }
+        if self.aplica(Atajo::Ampliar) {
+            let atajo = self.cfg.atajos.bonito(Atajo::Ampliar);
             g.boton(l, Icono::Ampliar, (x, y, h, h), 13.0, p.amplia.is_some(), Accion::Ampliar);
             g.explica((x, y, h, h), || format!("{} · {atajo}", if p.amplia.is_some() { "Volver al mosaico" } else { "Ampliar esta" }));
             x -= h + g.p(2.0);
@@ -834,6 +842,7 @@ impl App {
         let t = g.t;
         l.barra(bx, 0, l.w - bx, alto, t.barra);
         g.zona((bx, 0, l.w - bx, alto), Accion::Mover);
+        let tecla = |a| self.cfg.atajos.bonito(a);
         let lado = g.p(26.0);
         let ty = (alto - lado) / 2;
         // Botones de la ventana, a la derecha.
@@ -844,20 +853,26 @@ impl App {
         }
         x -= g.p(8.0);
         g.boton(l, Icono::Campana, (x, ty, lado, lado), 16.0, self.notas.abierta, Accion::Campana);
+        if !self.notas.abierta { g.rotula((x, ty, lado, lado), "Notificaciones", ""); }
         let n = self.notas.sin_leer();
         g.numerito(l, n, x + lado, ty);
         x -= lado + g.p(2.0);
         g.boton(l, Icono::Ajustes, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Ajustes)), Accion::VerAjustes);
+        g.rotula((x, ty, lado, lado), "Ajustes", &tecla(Atajo::Ajustes));
         x -= lado + g.p(2.0);
         g.boton(l, Icono::Pulso, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Uso)), Accion::Uso);
+        g.rotula((x, ty, lado, lado), "Estadísticas", &tecla(Atajo::Uso));
         x -= lado + g.p(2.0);
         g.boton(l, Icono::Medidor, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Limites)), Accion::Limites);
+        g.rotula((x, ty, lado, lado), "Uso", "");
         x -= lado + g.p(2.0);
         g.boton(l, Icono::Grafo, (x, ty, lado, lado), 16.0, self.panel().is_some_and(|p| p.propia == Some(Propia::Memoria)), Accion::VerMemoria);
+        g.rotula((x, ty, lado, lado), "Memoria", &tecla(Atajo::Memoria));
         // Las pestañas llegan hasta donde quepan después el «+» y su flecha, con aire antes de los botones.
         let fin = self.pintar_espera(l, g, x - g.p(8.0), alto) - lado - g.p(38.0);
         let mut x = bx;
         g.boton(l, Icono::Barra, (x + g.p(8.0), ty, lado, lado), 16.0, false, Accion::AlternarBarra);
+        g.rotula((x + g.p(8.0), ty, lado, lado), if self.barra { "Ocultar la barra" } else { "Mostrar la barra" }, &tecla(Atajo::Barra));
         x += lado + g.p(16.0);
         // Un grupo plegado solo enseña la pestaña que estás usando.
         let grupo = |i: usize| self.pestanas[i].grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g));
@@ -928,7 +943,9 @@ impl App {
             x += an;
         }
         g.boton(l, Icono::Mas, (x + g.p(6.0), ty, lado, lado), 15.0, false, Accion::NuevaPestana);
+        g.rotula((x + g.p(6.0), ty, lado, lado), "Nueva pestaña", &self.cfg.atajos.bonito(Atajo::NuevaPestana));
         g.boton(l, Icono::Abajo, (x + g.p(6.0) + lado, ty, g.p(18.0), lado), 10.0, false, Accion::MenuNueva);
+        g.rotula((x + g.p(6.0) + lado, ty, g.p(18.0), lado), "Más para abrir", "");
         l.rect(bx, alto - 1, l.w - bx, 1, t.linea);
     }
 
@@ -945,10 +962,14 @@ impl App {
         g.boton(l, Icono::Carpeta, (m, y, lado, lado), 16.0, self.modo_archivos, Accion::Modo(true));
         let n = self.paneles.values().filter(|p| p.vista.as_ref().is_some_and(|v| v.sucio())).count();
         g.numerito(l, n, m + lado, y);
+        g.rotula((m, y, lado, lado), "Carpetas", "");
         if n > 0 { g.explica((m, y, lado, lado), || format!("{n} {} sin guardar", if n == 1 { "archivo" } else { "archivos" })); }
         g.boton(l, Icono::Chat, (m + lado + g.p(4.0), y, lado, lado), 16.0, !self.modo_archivos, Accion::Modo(false));
+        g.rotula((m + lado + g.p(4.0), y, lado, lado), "Sesiones", "");
         g.boton(l, Icono::Buscar, (m + 2 * (lado + g.p(4.0)), y, lado, lado), 15.0, false, Accion::Paleta);
+        g.rotula((m + 2 * (lado + g.p(4.0)), y, lado, lado), "Buscar", &self.cfg.atajos.bonito(Atajo::Paleta));
         g.boton(l, Icono::Cerrar, (bw - m - lado, y, lado, lado), 13.0, false, Accion::AlternarBarra);
+        g.rotula((bw - m - lado, y, lado, lado), "Ocultar la barra", &self.cfg.atajos.bonito(Atajo::Barra));
         if self.modo_archivos { self.pintar_arbol(l, g, bw, alto + hc); } else { self.pintar_agentes(l, g, bw, alto + hc); }
         let k = g.p(3.0);
         if g.zona((bw - k, alto, 2 * k, h - alto), Accion::AnchoBarra) { l.rect(bw - 1, alto, 1, h - alto, t.acento); }
@@ -976,6 +997,7 @@ impl App {
             if g.zona(rr, Accion::NuevaSesion(a)) { l.redondo(rr.0, rr.1, q, q, 5.0 * g.s, mezclar(t.activo, t.texto, 24), 255); }
             let d = &AGENTES[a as usize];
             g.icono(l, d.icono, (x + q / 2) as f32, (y + hb / 2) as f32, 13.5, d.color);
+            g.rotula(rr, &format!("Nueva sesión de {}", d.nombre), "");
         }
         y += hb + g.p(6.0);
         // Buscador
