@@ -50,7 +50,7 @@ pub enum Accion {
     Uso, Limites, MirarConsumo, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
     /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(u32), AbajoCerrar(u32), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, Lupa(crate::lupa::Toca), GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
-    Conectar(crate::conectar::Toca),
+    Conectar(crate::conectar::Toca), Dictado(crate::dictado::Toca), Pulir(crate::pulir::Toca),
     Arbol(PathBuf, bool), Menu(Orden), Charla(u32, crate::charla::Boton), BuscarOtro(bool), CerrarBusqueda, VerMemoria, Memoria(crate::memoria::vista::Toque),
 }
 /// Opciones de los menús.
@@ -61,7 +61,7 @@ pub enum Orden {
     RenombrarGrupo(u32), NuevaEnGrupo(u32), Desagrupar(u32), CerrarGrupo(u32), Color(u32, u8), Espacio(usize), EspacioCon(usize, Con), EditarEspacio(usize), EditarGrupo(u32), NuevoProyecto, Reabrir, NuevaTerminal, NuevoChat, AjustesChat, Charla(u32, crate::charla::Boton), NuevaCon(Shell), NuevaSesion(u8),
     AbrirFuera(PathBuf), Editar(PathBuf), CopiarArchivo(Vec<PathBuf>), Insertar(Vec<PathBuf>), Duplicar(Vec<PathBuf>), Papelera(Vec<PathBuf>), PegarEn(PathBuf), Nuevo(PathBuf, bool), RenombrarArchivo(PathBuf), VerEnCarpeta(PathBuf), DeFondo(PathBuf), DuplicarPestana(usize), Pintar(u32, Option<u32>, Option<u32>), EscribirColor(u32, Option<u32>), Lado(u32, u32), Exportar(PathBuf, Option<u32>, crate::dibujo::Formato, bool), TerminalEn(PathBuf), Repetir(u32),
     Memoria(crate::memoria::vista::Gesto),
-    /** La página de los agentes. */ Conectar,
+    /** La página de los agentes. */ Conectar, Dictado(crate::dictado::Toca), Pulir(crate::pulir::Toca),
 }
 /// Con qué se abre un proyecto cuando no es con lo suyo.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -251,6 +251,8 @@ pub struct App {
     pub marcas: std::collections::HashMap<String, u32>,
     pub confirma: Option<Confirma>,
     pub baul: crate::baul::Baul,
+    pub dictado: crate::dictado::Dictado,
+    pub pulir: crate::pulir::Pulir,
     /// Próximo cuadro del cursor que respira.
     pub respiro: Option<Instant>,
     /// Repositorio de la carpeta actual, para la barra de abajo.
@@ -315,7 +317,7 @@ impl App {
             arbol: Arbol::default(), lee_git: Default::default(), indice: Indice::default(), indexando: false, externos: vec![], conectar: Default::default(), elige: Default::default(), bienvenida: None, mem: None, repite: false, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
-            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, lupa: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
+            busca: None, dictado: Default::default(), pulir: Default::default(), enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, lupa: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
             #[cfg(feature = "pruebas")]
             guion: (std::env::var("TLU_GUION").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default().lines().map(String::from).collect(), inicio),
             #[cfg(feature = "pruebas")]
@@ -969,21 +971,21 @@ impl App {
         let Some(t) = c.as_mut().and_then(|c| c.get_contents().ok()).filter(|t| !t.is_empty()) else { return };
         self.pegar_texto(&t);
     }
-    fn pegar_texto(&mut self, t: &str) {
-        let f = self.foco();
+    pub fn pegar_texto(&mut self, t: &str) { self.texto_en(self.foco(), t) }
+    pub fn texto_en(&mut self, f: u32, t: &str) {
         if let Some(c) = self.charla(f) { c.con_campo(|c| c.insertar(t)); self.repintar(); return; }
         if let Some(v) = self.paneles.get_mut(&f).and_then(|p| p.vista.as_mut()) { v.insertar(t); v.tintar(f, &self.proxy); self.repintar(); return; }
-        if let Some(p) = self.panel().and_then(|p| p.viva.as_ref()) {
+        if let Some(p) = self.paneles.get(&f).and_then(|p| p.viva.as_ref()) {
             let corchetes = p.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
             // Ni escapes ni controles: un Ctrl+C escondido cortaría el pegado y el resto se ejecutaría.
             let t: String = t.replace("\r\n", "\n").replace('\r', "\n").chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
             let t = if corchetes { format!("\x1b[200~{t}\x1b[201~") } else { t.replace('\n', "\r") };
-            self.teclear(t.as_bytes());
+            self.teclear_en(f, t.as_bytes());
         }
     }
     /// Manda bytes al programa del panel enfocado, como si se hubieran escrito.
-    pub fn teclear(&mut self, b: &[u8]) {
-        let f = self.foco();
+    pub fn teclear(&mut self, b: &[u8]) { self.teclear_en(self.foco(), b) }
+    fn teclear_en(&mut self, f: u32, b: &[u8]) {
         let Some(p) = self.paneles.get_mut(&f) else { return };
         p.ultima_tecla = ahora_ms();
         p.bloque = None;
@@ -1131,6 +1133,8 @@ impl App {
             Orden::NuevaTerminal => { let c = self.carpeta_nueva(); self.nueva_pestana(c, None) }
             Orden::NuevoChat => self.nuevo_chat(),
             Orden::Charla(id, b) => self.boton_charla(id, b),
+            Orden::Dictado(q) => self.tocar_dictado(q),
+            Orden::Pulir(q) => self.tocar_pulir(q),
             Orden::AjustesChat => { self.accion(Accion::VerAjustes, el); self.ir_a_seccion(4); }
             Orden::Reabrir => self.reabrir(),
             Orden::Conectar => self.tocar_conectar(crate::conectar::Toca::Pagina),
@@ -1263,6 +1267,7 @@ impl App {
         let w = self.win.as_ref().map(|w| w.v.clone());
         self.fin_renombre(true);
         if !matches!(a, Accion::Buscador) && self.campo == Campo::Barra || !matches!(a, Accion::BuscaAjustes) && self.campo == Campo::Ajustes { self.campo = Campo::Ninguno; }
+        if !matches!(a, Accion::Pulir(_)) { self.pulir.soltar_campo(); }
         match a {
             Accion::Nada | Accion::Panel(_) | Accion::Rueda(..) => {}
             Accion::Mover => if let Some(w) = w {
@@ -1314,6 +1319,8 @@ impl App {
             Accion::Carpetas(id) => self.abrir_selector(id, false),
             Accion::Ramas(id) => self.abrir_selector(id, true),
             Accion::ElegirFila(i) => self.elegir_fila(i),
+            Accion::Dictado(q) => self.tocar_dictado(q),
+            Accion::Pulir(q) => self.tocar_pulir(q),
             Accion::Dividir(l) => { let f = self.foco(); self.ejecutar(Orden::Dividir(l), f, el) }
             Accion::VerCambios => {
                 let r = self.repo.0.join(crate::visor::CAMBIOS);
@@ -1421,6 +1428,8 @@ impl App {
         // Con la pregunta de cierre en pantalla, el teclado es solo para ella.
         if self.confirma.is_some() { if esc { self.responder_cierre(false, el); } else if *k == Key::Named(NamedKey::Enter) { if self.hay_sucios() { self.guardar_y_cerrar(el) } else { self.responder_cierre(true, el) } } return; }
         if self.bienvenida.is_some() { self.teclear_bienvenida(k); return; }
+        if self.teclear_pulir(k, texto, (ct, sh, al)) { return; }
+        if esc && self.dictado.a_la_vista() { self.tocar_dictado(crate::dictado::Toca::Cancelar); return; }
         if esc && self.puertos.abierto { self.puertos.abierto = false; self.repintar(); return; }
         if self.eligiendo() && !esc { self.teclear_modelos(k, texto, ct || al); return; }
         if self.menu.is_some() { self.menu = None; self.repintar(); if esc { return; } }
@@ -1612,6 +1621,7 @@ impl App {
             Atajo::Historial => { self.barra = true; self.modo_archivos = false; self.accion(Accion::Historial, el) }
             Atajo::Uso => self.accion(Accion::Uso, el),
             Atajo::Memoria => self.abrir_memoria(),
+            Atajo::Dictar => self.tocar_dictado(crate::dictado::Toca::Alternar),
             Atajo::Baul => self.ver_baul(),
             Atajo::Ajustes => self.accion(Accion::VerAjustes, el),
             Atajo::Mas => self.acercar(1),
@@ -2087,6 +2097,7 @@ impl App {
         if self.bienvenida.is_some() { return; }
         if self.eligiendo() { let s = self.g.as_ref().map_or(1.0, |g| g.s); self.girar_modelos(-lineas * 18.0 * s); return; }
         if self.baul.visible { self.girar_baul(lineas); return; }
+        if self.pulir.editando() { return; }
         if self.editor.is_some() { self.girar_editor(lineas); return; }
         if self.girar_pedido(lineas) { return; }
         let (x, y) = self.raton;
@@ -2232,6 +2243,9 @@ impl App {
                 "proyecto" => self.editar_proyecto(None, None),
                 "marca" => { let p = PathBuf::from(r); self.tocar_editor(Toque::Carpeta(p)) }
                 "baul" => self.ver_baul(),
+                "importa" => { let p = PathBuf::from(r); self.importar_modelo(move || Ok(Some(p))) }
+                // Como si se acabara de dictar eso.
+                "dicta" => self.terminar_dictado(r),
                 "va_uso" => self.accion(Accion::Uso, el),
                 "va_limites" => self.accion(Accion::Limites, el),
                 "va_ajustes" => { self.accion(Accion::VerAjustes, el); self.accion(Accion::Ajustes(r.parse().unwrap_or(0)), el); }
@@ -2422,6 +2436,7 @@ impl ApplicationHandler<Aviso> for App {
         if self.espera.as_ref().is_some_and(|e| e.cuando <= ahora) { self.fin_espera(); }
         if self.formas.as_ref().and_then(|f| f.cede).is_some_and(|t| t <= ahora) { self.ceder_formas(); }
         if self.baul.proxima().is_some_and(|t| t <= ahora) { self.vigilar_baul(); }
+        if self.pulir.proxima().is_some_and(|t| t <= ahora) { self.vencer_pulir(); }
         if self.vence_charla().is_some_and(|t| t <= ahora) { self.apagar_ociosos(); }
         if self.vence_memoria().is_some_and(|t| t <= ahora) { self.atender_memoria(); }
         if self.respiro.is_some_and(|t| t <= ahora) { self.respirar(); }
@@ -2436,7 +2451,7 @@ impl ApplicationHandler<Aviso> for App {
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         #[allow(unused_mut)]
-        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.vence_charla(), self.vence_memoria(), self.espera.as_ref().map(|e| e.cuando), self.formas.as_ref().and_then(|f| f.cede)].into_iter().flatten().min();
+        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.pulir.proxima(), self.vence_charla(), self.vence_memoria(), self.espera.as_ref().map(|e| e.cuando), self.formas.as_ref().and_then(|f| f.cede)].into_iter().flatten().min();
         #[cfg(feature = "pruebas")]
         if !self.guion.0.is_empty() { t = Some(t.map_or(self.guion.1, |x| x.min(self.guion.1))); }
         el.set_control_flow(match t { Some(t) => ControlFlow::WaitUntil(t), None => ControlFlow::Wait });
@@ -2449,6 +2464,12 @@ impl ApplicationHandler<Aviso> for App {
                 if self.reserva.as_ref().is_some_and(|r| r.comun.id.load(Relaxed) == id) { self.reserva = None; }
                 else if self.paneles.contains_key(&id) { self.cerrar_panel(id, el); }
             }
+            Aviso::Dictado(n, d) => self.llega_dictado(n, d),
+            Aviso::BajaDictado(b, fin) => self.llega_baja(b, fin),
+            Aviso::ImportaDictado(r) => self.llega_importado(r),
+            Aviso::Microfonos(v) => self.llegan_microfonos(v),
+            Aviso::Pulido(n, r) => self.llega_pulido(n, r),
+            Aviso::ModelosPulir(n, r) => self.llegan_modelos_pulir(n, r),
             Aviso::Pide(p) => self.llega_pedido(*p),
             Aviso::Charla(id, n, e) => self.de_charla(id, n, *e),
             Aviso::Orden(id, cual, s, fin) => self.de_orden(id, &cual, &s, fin),

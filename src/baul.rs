@@ -2,7 +2,7 @@
 use crate::agentes::AGENTES;
 use crate::app::{Accion, App, Rect, corta};
 use crate::avisos::Tipo as TipoAviso;
-use crate::boveda::{self, Boveda, Fallo, Ficha, MINIMO, Secreto, Tipo, sumar};
+use crate::boveda::{self, Boveda, Fallo, Ficha, MINIMO, Secreto, Tipo, Vinculo, sumar};
 use crate::fuentes::MONO;
 use crate::iconos::Icono;
 use crate::interfaz::{Grafico, contraste};
@@ -374,6 +374,21 @@ impl App {
         self.repintar();
     }
     pub fn girar_baul(&mut self, lineas: f32) { self.usar_baul(); self.baul.desliza = (self.baul.desliza - lineas.round() as i32).max(0); self.repintar(); }
+}
+
+// ── La llave para pulir el dictado ────────────────────────────────────────────
+impl App {
+    /// Las API keys guardadas; `None` si está cerrado.
+    pub fn llaves_baul(&self) -> Option<Vec<&str>> { self.baul.boveda.as_ref().map(|b| b.fichas.iter().filter(|f| f.tipo == Tipo::Llave).map(|f| f.nombre.as_str()).collect()) }
+    pub fn ligar_llave(&mut self, v: Vinculo) -> Result<(), &'static str> {
+        self.vigilar_baul();
+        self.usar_baul();
+        self.baul.boveda.as_mut().ok_or("El Baúl está cerrado")?.ligar(v).map_err(Fallo::texto)
+    }
+    /// La llave ligada a ese sitio. Pedirla no aplaza el cierre automático.
+    pub fn llave_ligada(&self, v: &Vinculo) -> Option<&Secreto> { self.baul.boveda.as_ref()?.ligada(v) }
+    /// Para abrirlo desde otra parte: al terminar se esconde solo.
+    pub fn pedir_baul(&mut self) { self.ver_baul(); self.baul.por_pedido = self.baul.hoja == Hoja::Entrar; }
 }
 
 // ── Lo que piden los agentes ──────────────────────────────────────────────────

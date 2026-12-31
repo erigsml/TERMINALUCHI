@@ -8,6 +8,9 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 
 - Varias terminales en mosaico: Ctrl+Mayús+Enter divide la activa por su lado más largo, Alt+flechas te lleva a la de al lado y Alt+Mayús+flechas mueve su borde. La activa lleva un borde de color. Las teclas se cambian en Ajustes → Atajos.
 - En el panel de abajo puedes ver varias terminales a la vez, una al lado de otra. Divide una, o haz clic derecho en la lista para juntarla con otra o separarla.
+- Dictado por voz, en beta y apagado de fábrica. Actívalo en Ajustes → General → Dictado por voz y sale un micrófono abajo, que vale para la terminal y para el chat, también con Ctrl+Mayús+S. Escribe lo que dices y nunca lo envía ni lo ejecuta. Tu voz se procesa en tu equipo: solo se baja una vez el modelo, de unos 34 MB. Un idioma por dictado: las palabras en otro pueden salir mal. Usa TinyASR, el modelo de Telegram.
+- Modelos de dictado a elegir: en Ajustes hay ocho para bajar, usar o borrar, que cubren 22 idiomas, y puedes importar otros de TinyASR (`.tzf` o `.tzf.gz`). En Linux también se elige el micrófono.
+- Pulir lo dictado con IA, opcional y apagado de fábrica: antes de escribirlo, un modelo de tu cuenta lo corrige, lo convierte en un prompt de ingeniería, lo traduce al inglés o hace lo que digas en tus propios modos. Funciona con Anthropic, OpenAI, Google Gemini, Groq, xAI, OpenRouter, Ollama en tu equipo o cualquier servicio compatible con OpenAI. La API key se queda en el Baúl y solo va al proveedor para el que la elegiste. Se envía el texto, no el audio, y si algo falla queda escrito lo que dictaste.
 
 ### Cambios
 

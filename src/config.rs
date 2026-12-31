@@ -65,6 +65,18 @@ pub struct Config {
     pub memoria: bool,
     pub memoria_carpeta: String,
     pub memoria_indice: f32,
+    /// Dictar con el micrófono: beta, apagado de fábrica.
+    pub dictado: bool,
+    pub dictado_idioma: String,
+    pub dictado_modelo: String,
+    pub dictado_microfono: String,
+    /// Pulir lo dictado con una IA: apagado de fábrica. La llave es solo el nombre de su ficha en el Baúl.
+    pub dictado_pulir: bool,
+    pub dictado_pulir_proveedor: String,
+    pub dictado_pulir_direccion: String,
+    pub dictado_pulir_llave: String,
+    pub dictado_pulir_modelo: String,
+    pub dictado_pulir_modo: String,
     pub restaurar: bool,
     pub confirmar: bool,
     /// Minutos sin usar el Baúl para que se cierre solo.
@@ -85,6 +97,8 @@ impl Default for Config {
             etiquetas: true, sugerencias: true, menu_flecha: true, menu_tab: true,
             nueva_pestana: "al_lado".into(), carpeta_nueva: "actual".into(), atenuar: true, foco_raton: false,
             avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, chat_navegador: false, mod_lectura: true, mod_colores: "dracula".into(), mod_fotos: true, mod_uso: true, mod_contexto: true, memoria: true, memoria_carpeta: "propia".into(), memoria_indice: 4000.0, restaurar: true, confirmar: true, baul_minutos: 10.0,
+            dictado: false, dictado_idioma: "es".into(), dictado_modelo: crate::dictado::POR_IDIOMA.into(), dictado_microfono: crate::dictado::DEL_SISTEMA.into(),
+            dictado_pulir: false, dictado_pulir_proveedor: String::new(), dictado_pulir_direccion: String::new(), dictado_pulir_llave: String::new(), dictado_pulir_modelo: String::new(), dictado_pulir_modo: "corregir".into(),
             atajos: Default::default(), ancho_barra: 236.0, errores: vec![],
         }
     }
@@ -100,7 +114,7 @@ macro_rules! datos {
         fn dato_mut(&mut self, k: &str) -> Option<DatoMut<'_>> { match k { $(stringify!($n) => Some(DatoMut::$t(&mut self.$n)),)* _ => None } }
     } }
 }
-datos!(zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
+datos!(dictado Si, dictado_idioma Txt, dictado_modelo Txt, dictado_microfono Txt, dictado_pulir Si, dictado_pulir_proveedor Txt, dictado_pulir_direccion Txt, dictado_pulir_llave Txt, dictado_pulir_modelo Txt, dictado_pulir_modo Txt, zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
     fondo Txt, fondo_intensidad Num, fondo_desenfoque Num, fondo_contraste Si,
     historial Num, rueda Num, copiar_al_seleccionar Si, clic_central Si, shell Txt, etiquetas Si, sugerencias Si, menu_flecha Si, menu_tab Si, nueva_pestana Txt, carpeta_nueva Txt,
     atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, chat_navegador Si, mod_lectura Si, mod_colores Txt, mod_fotos Si, mod_uso Si, mod_contexto Si, memoria Si, memoria_carpeta Txt, memoria_indice Num, restaurar Si, confirmar Si, baul_minutos Num);
@@ -116,6 +130,11 @@ pub enum Tipo {
     Tema,
     Foto,
     Carpeta,
+    Microfono,
+    Idioma,
+    Modelo,
+    /// No sale como fila: se cambia en la tarjeta de su grupo. Puede ir vacía.
+    Oculta,
 }
 pub struct Opcion { pub clave: &'static str, pub sec: u8, pub grupo: &'static str, pub nombre: &'static str, pub detalle: &'static str, pub tipo: Tipo }
 
@@ -159,6 +178,16 @@ pub static OPCIONES: &[Opcion] = &[
     op(1, "Al abrir y cerrar", "bienvenida", "Bienvenida al abrir", "Por dónde empezar y lo que puedes hacer. Si no, sale solo la primera vez", Tipo::Si),
     op(1, "Al abrir y cerrar", "restaurar", "Volver a abrir las pestañas", "Recupera pestañas, carpetas y sesiones de la última vez", Tipo::Si),
     op(1, "Al abrir y cerrar", "confirmar", "Preguntar antes de cerrar", "Si hay comandos o agentes en marcha, te los muestra", Tipo::Si),
+    op(1, "Dictado por voz (beta)", "dictado", "Dictar con el micrófono", "Aparece abajo, para la terminal y el chat. Escribe lo que dices, sin enviarlo", Tipo::Si),
+    op(1, "Dictado por voz (beta)", "dictado_idioma", "Idioma", "Uno por dictado. Las palabras en otro idioma pueden salir mal", Tipo::Idioma),
+    op(1, "Dictado por voz (beta)", "dictado_microfono", "Micrófono", "El que te va a escuchar", Tipo::Microfono),
+    op(1, "Dictado por voz (beta)", "dictado_pulir", "Pulir con IA", "Antes de escribirlo, un modelo de tu cuenta lo corrige o lo reescribe. Se le envía el texto, no el audio", Tipo::Si),
+    op(1, "Dictado por voz (beta)", "dictado_pulir_proveedor", "Proveedor para pulir", "", Tipo::Oculta),
+    op(1, "Dictado por voz (beta)", "dictado_pulir_direccion", "Dirección, si el proveedor es «otro»", "", Tipo::Oculta),
+    op(1, "Dictado por voz (beta)", "dictado_pulir_llave", "Nombre de la API key en el Baúl. Se elige en Ajustes", "", Tipo::Oculta),
+    op(1, "Dictado por voz (beta)", "dictado_pulir_modelo", "Modelo para pulir", "", Tipo::Oculta),
+    op(1, "Dictado por voz (beta)", "dictado_pulir_modo", "Modo de pulir", "", Tipo::Oculta),
+    op(1, "Dictado por voz (beta)", "dictado_modelo", "Modelos", "Se bajan una vez de Hugging Face y trabajan en esta PC: tu voz no se envía. Al dictar usan unos 100 MB de RAM", Tipo::Modelo),
     op(1, "Baúl", "baul_minutos", "Cerrar el Baúl después de", "Minutos sin usarlo. Para abrirlo otra vez pide la clave maestra", num(1.0, 120.0, 1.0, " min")),
     op(2, "Mientras escribes", "etiquetas", "Etiquetas en el prompt", "Node, carpeta, rama y cambios; clic en la carpeta para ir a otra", Tipo::Si),
     op(2, "Mientras escribes", "sugerencias", "Sugerencia en gris", "Completa con tu historial; se acepta con → o Tab", Tipo::Si),
@@ -273,7 +302,8 @@ impl Config {
                 if !v2.iter().any(|x| x.0 == v) { return Err(format!("«{k}» puede ser {}", v2.iter().map(|x| x.0).collect::<Vec<_>>().join(", "))); }
                 *d = v.into();
             }
-            (_, Some(DatoMut::Txt(d))) => { if v.is_empty() || v.contains(['"', '\n']) { return Err(format!("«{k}» está vacío o no es válido")); } *d = v.into(); }
+            (Tipo::Idioma, Some(_)) if !crate::dictado::es_idioma(v) => return Err(format!("«{k}» tiene que ser el código de un idioma, como es")),
+            (q, Some(DatoMut::Txt(d))) => { if v.is_empty() && !matches!(q, Tipo::Oculta) || v.contains(['"', '\n']) { return Err(format!("«{k}» está vacío o no es válido")); } *d = v.into(); }
             _ => return Err(format!("no se puede cambiar «{k}»")),
         }
         Ok(())
@@ -292,7 +322,7 @@ fn ejemplo(txt: &str) -> String {
     let mut sec = u8::MAX;
     for o in opciones().filter(|o| !tiene(o.clave)) {
         if sec != o.sec { sec = o.sec; if !r.ends_with('\n') { r.push('\n'); } r += &format!("\n# ── {} ──\n", SECCIONES[sec as usize].0); }
-        let vale = match &o.tipo { Tipo::Elige(v) => format!(": {}", v.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")), Tipo::Num { min, max, .. } | Tipo::Riel { min, max, .. } => format!(" ({min} a {max})"), Tipo::Foto => ": tema, ninguno o la ruta de una foto".into(), Tipo::Carpeta => ": propia o una ruta completa".into(), _ => String::new() };
+        let vale = match &o.tipo { Tipo::Elige(v) => format!(": {}", v.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")), Tipo::Num { min, max, .. } | Tipo::Riel { min, max, .. } => format!(" ({min} a {max})"), Tipo::Foto => ": tema, ninguno o la ruta de una foto".into(), Tipo::Carpeta => ": propia o una ruta completa".into(), Tipo::Idioma => ": es, en, fr…".into(), Tipo::Modelo => ": por_idioma o el archivo de uno".into(), _ => String::new() };
         r += &format!("{}{} = {}  # {}{vale}\n", if nuevo { "" } else { "# " }, o.clave, fabrica().escrito(o.clave), o.nombre);
     }
     r

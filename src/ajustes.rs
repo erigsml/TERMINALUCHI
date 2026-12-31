@@ -18,8 +18,8 @@ pub struct Hoja {
     max: f32,
     pub busca: String,
     /// Opción con su lista desplegada.
-    abierta: Option<&'static str>,
-    lista: Vec<String>,
+    pub abierta: Option<&'static str>,
+    pub lista: Vec<String>,
     /// Los colores de Claude Code que se señalan con el ratón: se enseñan antes de elegirlos.
     mira: Option<usize>,
 }
@@ -73,6 +73,8 @@ impl App {
         if k == "memoria_carpeta" { let px = self.proxy.clone(); std::thread::spawn(move || { let _ = px.send_event(Aviso::CarpetaMemoria(crate::sistema::elegir_carpeta())); }); return; }
         if self.hoja.abierta == Some(k) { self.hoja.abierta = None; return; }
         self.hoja.lista = match opcion(k).map(|o| &o.tipo) {
+            Some(Tipo::Microfono) => self.pedir_microfonos(),
+            Some(Tipo::Idioma) => self.idiomas_dictado(false),
             Some(Tipo::Tema) => self.temas.iter().map(|t| t.0.clone()).collect(),
             _ => { let mut v = crate::fuentes::familias(k == "fuente"); v.retain(|f| !f.is_empty() && !f.starts_with(['.', '@'])); v.sort_by_key(|f| f.to_lowercase()); v.dedup(); v }
         };
@@ -194,11 +196,11 @@ impl App {
         if q.is_empty() {
             if self.ajustes == ATAJOS { for i in 0..atajos::TODOS.len() { pon("", Cosa::Atajo(i)); } }
             // Los temas de día y de noche solo pintan algo si se sigue al sistema.
-            for o in opciones().filter(|o| o.sec == self.ajustes && (self.cfg.tema_sistema || !matches!(o.clave, "tema_claro" | "tema_oscuro")) && (self.mural.pedido.is_some() || !o.clave.starts_with("fondo_"))) { pon(o.grupo, cosa(o)); }
+            for o in opciones().filter(|o| o.sec == self.ajustes && (self.cfg.tema_sistema || !matches!(o.clave, "tema_claro" | "tema_oscuro")) && (self.mural.pedido.is_some() || !o.clave.starts_with("fondo_")) && (self.cfg.dictado || !o.clave.starts_with("dictado_")) && !matches!(o.tipo, Tipo::Oculta)) { pon(o.grupo, cosa(o)); }
             return v;
         }
         let va = |t: &str| { let t = llano(t); q.split_whitespace().all(|p| t.contains(p)) };
-        for o in opciones() { let s = SECCIONES[o.sec as usize].0; if va(&format!("{s} {} {} {} {}", o.grupo, o.nombre, o.detalle, o.clave)) { pon(s, cosa(o)); } }
+        for o in opciones().filter(|o| !matches!(o.tipo, Tipo::Oculta)) { let s = SECCIONES[o.sec as usize].0; if va(&format!("{s} {} {} {} {}", o.grupo, o.nombre, o.detalle, o.clave)) { pon(s, cosa(o)); } }
         for (i, a) in atajos::TODOS.iter().enumerate() { if va(&format!("atajos {} {}", a.2, atajos::bonito(&self.cfg.atajos.0[i]))) { pon("Atajos", Cosa::Atajo(i)); } }
         v
     }
@@ -347,17 +349,20 @@ impl App {
         let h = g.p(54.0);
         self.pintar_opcion(l, g, o, (x, y, w, h));
         if o.clave == "mod_colores" { return if self.cfg.mod_lectura { self.pintar_colores(l, g, o, x, y + h, w) + g.p(14.0) } else { y + h }; }
+        if o.clave == "dictado_modelo" { return self.pintar_modelo(l, g, x, y + h, w) + g.p(14.0); }
+        if o.clave == "dictado_pulir" && self.cfg.dictado_pulir { return self.pintar_ajustes_pulir(l, g, x, y + h, w) + g.p(8.0); }
         if self.hoja.abierta != Some(o.clave) { return y + h; }
-        let (f, alto) = flujo(g, &self.hoja.lista, w);
+        let ver: Vec<String> = if o.clave == "dictado_idioma" { self.hoja.lista.iter().map(|i| crate::dictado::nombre(i).into()).collect() } else { self.hoja.lista.clone() };
+        let (f, alto) = flujo(g, &ver, w);
         let act = match self.cfg.dato(o.clave) { Some(Dato::Txt(s)) => s.to_string(), _ => String::new() };
-        for (s, (fx, fy, an)) in self.hoja.lista.iter().zip(&f) {
+        for ((s, nom), (fx, fy, an)) in self.hoja.lista.iter().zip(&ver).zip(&f) {
             let r = (x + fx, y + h + fy, *an, g.p(28.0));
             // Una lista de letras puede ser larga: lo que no se ve, no se dibuja.
             if r.1 + r.3 < l.clip.1 || r.1 > l.clip.3 { continue; }
             let (en, si) = (g.zona(r, Accion::ValorOpcion(o.clave, s.clone())), *s == act);
             l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if en { t.activo } else { t.sobre }, 255);
             if si { l.borde(r.0, r.1, r.2, r.3, 6.0 * g.s, t.acento, 255); }
-            g.txt_max(l, s, (r.0 + g.p(11.0)) as f32, (r.1 + r.3 / 2) as f32 + 4.2 * g.s, 12.0, (r.2 - g.p(14.0)) as f32, if si || en { t.texto } else { t.tenue });
+            g.txt_max(l, nom, (r.0 + g.p(11.0)) as f32, (r.1 + r.3 / 2) as f32 + 4.2 * g.s, 12.0, (r.2 - g.p(14.0)) as f32, if si || en { t.texto } else { t.tenue });
         }
         y + h + alto + g.p(14.0)
     }
@@ -519,9 +524,10 @@ impl App {
                     bx += an[i];
                 }
             }
+            (Tipo::Modelo, _) => iz = self.pintar_importar(l, g, iz, by, hb),
             (q, Dato::Txt(s)) => {
                 let c = matches!(q, Tipo::Carpeta);
-                let s = &if c { crate::memoria::donde(s) } else { s.to_string() };
+                let s = &if c { crate::memoria::donde(s) } else if matches!(q, Tipo::Idioma) { crate::dictado::nombre(s).into() } else { s.to_string() };
                 let an = (g.ancho(s, 12.5) as i32 + g.p(40.0)).min(w / 2);
                 iz -= an;
                 let en = g.zona((iz, by, an, hb), Accion::AbrirOpcion(k));

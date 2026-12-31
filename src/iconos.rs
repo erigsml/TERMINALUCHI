@@ -5,11 +5,11 @@ use zeno::{Cap, Join, Mask, Stroke, Transform};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Icono {
-    Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode,
+    Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode, Ollama, OpenRouter,
     Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso, Medidor,
     Historial, Globo, Derecha, Izquierda, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
     Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Escudo, EscudoMitad, Cerradura, Ojo, OjoTapado, Ramas, EscudoNo, EscudoSi, Rejilla, Grafo,
-    CarpetaNueva, PlegarTodo, Puntos,
+    CarpetaNueva, PlegarTodo, Puntos, Micro,
 }
 use Icono::*;
 
@@ -22,6 +22,8 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         Gemini => (include_str!("../assets/icons/googlegemini.path"), true),
         Cursor => (include_str!("../assets/icons/cursor.path"), true),
         OpenCode => (include_str!("../assets/icons/opencode.path"), true),
+        Ollama => (include_str!("../assets/icons/ollama.path"), true),
+        OpenRouter => (include_str!("../assets/icons/openrouter.path"), true),
         Antigravity => ("M3 21C7 20 8.5 4 12 4C15.5 4 17 20 21 21C17 21.5 15.5 14 12 14C8.5 14 7 21.5 3 21Z", true),
         Grok => ("M12 4A8 8 0 1 0 20 12M20.5 3.5L8 16", false),
         Mas => ("M12 5V19M5 12H19", false),
@@ -34,6 +36,7 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         CarpetaNueva => ("M20 12V9.5A2 2 0 0 0 18 7.5H11.5L9 5H5A2 2 0 0 0 3 7V17A2 2 0 0 0 5 19H12M18 14.5V21.5M14.5 18H21.5", false),
         PlegarTodo => ("M7 10.5L12 5.5L17 10.5M7 18.5L12 13.5L17 18.5", false),
         Puntos => ("M5 10.2A1.8 1.8 0 1 1 5 13.8A1.8 1.8 0 1 1 5 10.2ZM12 10.2A1.8 1.8 0 1 1 12 13.8A1.8 1.8 0 1 1 12 10.2ZM19 10.2A1.8 1.8 0 1 1 19 13.8A1.8 1.8 0 1 1 19 10.2Z", true),
+        Micro => ("M12 3A3 3 0 0 1 15 6V11.5A3 3 0 0 1 9 11.5V6A3 3 0 0 1 12 3ZM5.5 11A6.5 6.5 0 0 0 18.5 11M12 17.5V21M8.5 21H15.5", false),
         Archivo => ("M6 3H14L19 8V21H6ZM14 3V8H19", false),
         Chat => ("M5 4H19A2 2 0 0 1 21 6V15A2 2 0 0 1 19 17H11L6 21V17H5A2 2 0 0 1 3 15V6A2 2 0 0 1 5 4Z", false),
         Globo => ("M5 4H19A2 2 0 0 1 21 6V15A2 2 0 0 1 19 17H11L6 21V17H5A2 2 0 0 1 3 15V6A2 2 0 0 1 5 4Z", true),
@@ -115,7 +118,7 @@ mod pruebas {
     #[test]
     fn marcas_completas() {
         // Si el trazo no se entiende, el dibujo se corta sin avisar: se nota en que casi no hay tinta.
-        for i in [Claude, Antigravity, Copilot, Codex, Gemini, Cursor, OpenCode] {
+        for i in [Claude, Antigravity, Copilot, Codex, Gemini, Cursor, OpenCode, Ollama, OpenRouter] {
             let (n, mut b) = (48u32, vec![0u8; 48 * 48]);
             let mut k = Mask::new(trazo(i).0.trim());
             k.size(n, n).transform(Some(Transform::scale(2.0, 2.0)));

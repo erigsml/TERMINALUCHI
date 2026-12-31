@@ -30,6 +30,8 @@ pub fn ver_en_carpeta(p: PathBuf) {
 pub fn raton(_: &winit::window::Window) -> Option<(f32, f32)> { None }
 pub fn soltar_memoria() { unsafe { libc::malloc_trim(0); } }
 pub fn datos_locales() -> Option<std::path::PathBuf> { None }
+/// Este proceso no podrá pedir más memoria que esa.
+pub fn limitar_memoria(bytes: usize) { let l = libc::rlimit { rlim_cur: bytes as _, rlim_max: bytes as _ }; unsafe { libc::setrlimit(libc::RLIMIT_AS, &l); } }
 pub fn sin_prisa() { unsafe { libc::nice(10); } }
 /// Con el Baúl abierto, ningún otro programa tuyo puede leer la memoria de Terminaluchi ni quedan volcados si falla.
 pub fn reservado(si: bool) {
@@ -87,17 +89,20 @@ pub fn vigilar(ruta: PathBuf, avisa: impl Fn() + Send + 'static) {
     });
 }
 /// Abre el diálogo del escritorio para elegir una foto. `Ok(None)` si se canceló.
-pub fn elegir_foto() -> Result<Option<PathBuf>, String> {
+pub fn elegir_foto() -> Result<Option<PathBuf>, String> { elegir("Elige una foto de fondo", "Fotos", "*.jpg *.jpeg *.png *.webp *.bmp *.JPG *.PNG").map_err(|e| format!("{e} También puedes soltar la foto aquí.")) }
+/// Diálogo para elegir un modelo de dictado.
+pub fn elegir_modelo() -> Result<Option<PathBuf>, String> { elegir("Elige un modelo de dictado", "Modelos de TinyASR", "*.tzf *.tzf.gz") }
+fn elegir(titulo: &str, tipo: &str, formas: &str) -> Result<Option<PathBuf>, String> {
     let desde = crate::config::home().join("");
-    let k = || { let mut c = Command::new("kdialog"); c.arg("--title").arg("Elige una foto de fondo").arg("--getopenfilename").arg(&desde).arg("Fotos (*.jpg *.jpeg *.png *.webp *.bmp)"); c };
-    let z = || { let mut c = Command::new("zenity"); c.args(["--file-selection", "--title=Elige una foto de fondo", "--file-filter=Fotos | *.jpg *.jpeg *.png *.webp *.bmp *.JPG *.PNG"]); c };
+    let k = || { let mut c = Command::new("kdialog"); c.args(["--title", titulo, "--getopenfilename"]).arg(&desde).arg(format!("{tipo} ({formas})")); c };
+    let z = || { let mut c = Command::new("zenity"); c.args(["--file-selection", &format!("--title={titulo}"), &format!("--file-filter={tipo} | {formas}")]); c };
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE"));
     for mut c in if kde { [k(), z()] } else { [z(), k()] } {
         let Ok(o) = c.output() else { continue };
         let s = String::from_utf8_lossy(&o.stdout).trim_end_matches('\n').to_string();
         return Ok((o.status.success() && !s.is_empty()).then(|| s.into()));
     }
-    Err("Para elegirla con una ventana hace falta kdialog o zenity. También puedes soltar la foto aquí.".into())
+    Err("Para elegir con una ventana hace falta kdialog o zenity.".into())
 }
 /// Diálogo para elegir una carpeta. `Ok(None)` si se canceló.
 pub fn elegir_carpeta() -> Result<Option<PathBuf>, String> {

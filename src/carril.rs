@@ -167,7 +167,7 @@ mod pruebas {
         let d = std::env::temp_dir().join(format!("tlu-carril-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("sub")).unwrap();
-        let g = |r: &Path, a: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(r).args(["-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"]).args(a).output().unwrap().status.success(), "{a:?}");
+        let g = |r: &Path, a: &[&str]| assert!(crate::sistema::orden("git").arg("-C").arg(r).args(["-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"]).args(a).output().unwrap().status.success(), "{a:?}");
         let (s, marca) = (d.join("sub"), d.join("ejecutado"));
         g(&s, &["init", "-q"]);
         std::fs::write(s.join("a.txt"), "uno\n").unwrap();
@@ -184,7 +184,7 @@ mod pruebas {
         std::fs::write(s.join("a.txt"), "dos\n").unwrap();
         std::fs::write(&f, "dos\n").unwrap();
         // Así, a secas, git sí entra en el submódulo y lo ejecuta…
-        let _ = std::process::Command::new("git").arg("-C").arg(&d).args(["diff", "HEAD", "--"]).arg(f.file_name().unwrap()).output();
+        let _ = crate::sistema::orden("git").arg("-C").arg(&d).args(["diff", "HEAD", "--"]).arg(f.file_name().unwrap()).output();
         assert!(marca.exists(), "la prueba no prueba nada");
         std::fs::remove_file(&marca).unwrap();
         // …y desde aquí no, pero la marca sale igual.

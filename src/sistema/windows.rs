@@ -229,11 +229,25 @@ pub fn abrir_fuera(que: &str) {
         windows_sys::Win32::UI::Shell::ShellExecuteW(std::ptr::null_mut(), ancho(verbo).as_ptr(), q.as_ptr(), std::ptr::null(), std::ptr::null(), windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
     });
 }
+/// Este proceso no podrá pedir más memoria que esa.
+pub fn limitar_memoria(bytes: usize) {
+    use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject};
+    // El trabajo dura lo que el proceso: no se cierra.
+    unsafe {
+        let mut l: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        (l.BasicLimitInformation.LimitFlags, l.ProcessMemoryLimit) = (JOB_OBJECT_LIMIT_PROCESS_MEMORY, bytes);
+        let j = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        SetInformationJobObject(j, JobObjectExtendedLimitInformation, (&raw const l).cast(), size_of_val(&l) as u32);
+        AssignProcessToJobObject(j, windows_sys::Win32::System::Threading::GetCurrentProcess());
+    }
+}
 /// Lo que hay en tu perfil ya es solo tuyo por los permisos de la carpeta.
 pub fn privado(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions { o }
 
 /// Abre el diálogo de Windows para elegir una foto. `Ok(None)` si se canceló.
 pub fn elegir_foto() -> Result<Option<PathBuf>, String> { Ok(elegir("Fotos\0*.jpg;*.jpeg;*.png;*.webp;*.bmp\0\0", 0).into_iter().next()) }
+/// Diálogo para elegir un modelo de dictado.
+pub fn elegir_modelo() -> Result<Option<PathBuf>, String> { Ok(elegir("Modelos de TinyASR\0*.tzf;*.tzf.gz\0\0", 0).into_iter().next()) }
 /// La carpeta de documentos, aunque esté en OneDrive o se haya movido.
 pub fn documentos() -> PathBuf {
     use std::os::windows::ffi::OsStringExt;

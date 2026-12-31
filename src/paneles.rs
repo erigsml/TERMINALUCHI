@@ -196,6 +196,7 @@ impl App {
             // Debajo de una terminal sin agente, otra terminal sobra: para eso está el mosaico.
             Atajo::Abajo => p.abajo.is_some() || p.raiz.lista().iter().any(|i| self.paneles.get(i).is_some_and(|p| !p.solo_terminal())),
             Atajo::Ir(_) | Atajo::Borde(_) => p.visibles().len() > 1,
+            Atajo::Dictar => self.cfg.dictado,
             _ => true,
         }
     }

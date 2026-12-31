@@ -8,7 +8,7 @@ pub enum Atajo {
     Paleta, Espacios, Abajo, Agrupar, PorCarpeta, NuevaPestana, NuevaSesion, CerrarPanel, Reabrir, Siguiente, Anterior, Dividir, DividirLado, DividirAbajo,
     /** Al panel que hay en esa dirección. */ Ir(Hacia), /** Corre el borde del panel. */ Borde(Hacia),
     Copiar, CopiarSalida, Pegar, Buscar, Limpiar, BloqueArriba, BloqueAbajo,
-    Barra, Archivos, Historial, Uso, Ajustes, Mas, Menos, TamanoNormal, Completa, Baul, Memoria,
+    Barra, Archivos, Historial, Uso, Ajustes, Mas, Menos, TamanoNormal, Completa, Baul, Memoria, Dictar,
 }
 use Atajo::*;
 #[rustfmt::skip]
@@ -47,6 +47,7 @@ pub const TODOS: &[(Atajo, &str, &str, &str)] = &[
     (Historial, "historial", "Historial de sesiones", "ctrl+shift+h"),
     (Uso, "estadisticas", "Estadísticas de uso", "ctrl+shift+u"),
     (Memoria, "memoria", "Memoria de los agentes", "ctrl+shift+m"),
+    (Dictar, "dictar", "Dictar con el micrófono", "ctrl+shift+s"),
     (Baul, "baul", "Baúl de claves", "ctrl+shift+a"),
     (Ajustes, "ajustes", "Ajustes", "ctrl+,"),
     (Mas, "texto_mas", "Agrandar todo", "ctrl++"),

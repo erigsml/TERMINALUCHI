@@ -125,6 +125,7 @@ fn frase(que: &str, t: &crate::tema::Tema) -> (&'static str, u32) {
         "permitido una vez" => ("Lo permitiste una vez", t.verde),
         "permitido 15 min" => ("Lo permitiste 15 minutos", t.verde),
         "permiso vigente" => ("Dentro de los 15 minutos", t.verde),
+        "dictado pulido" => ("Para pulir un dictado", t.verde),
         "negado" => ("Dijiste que no", t.rojo),
         "navegador aprobado" => ("Aprobaste el navegador", t.ambar),
         _ => ("No se entregó", t.ambar),
@@ -535,7 +536,7 @@ impl App {
             let a2 = g.der(l, &e.cuando, fin, (oy + g.p(14.0)) as f32, 11.0, t.apagado);
             let tx = (r.0 + m + g.p(36.0)) as f32;
             let max = fin - a1.max(a2) - 14.0 * g.s - tx;
-            g.fuentes.texto_max(l, UI_B, 13.0 * g.s, &format!("{} · {}", ag.map_or("Un comando", |a| AGENTES[a as usize].nombre), e.nombre), tx, (oy - g.p(3.0)) as f32, max, t.texto);
+            g.fuentes.texto_max(l, UI_B, 13.0 * g.s, &format!("{} · {}", ag.map_or(if e.quien == "Dictado" { "El dictado" } else { "Un comando" }, |a| AGENTES[a as usize].nombre), e.nombre), tx, (oy - g.p(3.0)) as f32, max, t.texto);
             g.txt_max(l, &e.detalle, tx, (oy + g.p(14.0)) as f32, 11.0, max, t.tenue);
         }
     }

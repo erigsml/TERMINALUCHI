@@ -140,7 +140,7 @@ mod pruebas {
         let _ = std::fs::remove_dir_all(&base);
         let d = base.join("casa");
         std::fs::create_dir_all(d.join("src/ñu")).unwrap();
-        let g = |a: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&d).args(["-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"]).args(a).output().unwrap().status.success(), "{a:?}");
+        let g = |a: &[&str]| assert!(crate::sistema::orden("git").arg("-C").arg(&d).args(["-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"]).args(a).output().unwrap().status.success(), "{a:?}");
         let pon = |p: &str, t: &str| std::fs::write(d.join(p), t).unwrap();
         g(&["init", "-q", "-b", "main"]);
         for f in ["igual", "src/viejo", "src/ñu/con espacio"] { pon(f, "uno\n"); }

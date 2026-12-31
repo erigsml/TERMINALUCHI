@@ -180,15 +180,17 @@ impl Caret {
 fn copia(b: &[u32], ancho: i32, r: Rect) -> Vec<u32> { (0..r.3).flat_map(|f| { let i = ((r.1 + f) * ancho + r.0) as usize; b[i..i + r.2 as usize].iter().copied() }).collect() }
 fn pega(b: &mut [u32], ancho: i32, r: Rect, d: &[u32]) { for (f, d) in d.chunks_exact(r.2 as usize).enumerate() { let i = ((r.1 + f as i32) * ancho + r.0) as usize; b[i..i + r.2 as usize].copy_from_slice(d); } }
 /// Anillo que gira, con lo que tiene debajo para poder moverlo sin redibujar nada más.
-/// `late`: en vez del anillo, el punto de «te espera»: desde cuándo y de qué color.
-struct Giro { r: Rect, x: f32, y: f32, fondo: u32, late: Option<(u64, u32)>, bajo: Vec<u32>, sobre: Vec<u32> }
+struct Giro { r: Rect, x: f32, y: f32, fondo: u32, que: Mueve, bajo: Vec<u32>, sobre: Vec<u32> }
+#[derive(Clone, Copy)]
+enum Mueve { Anillo, /** El punto de «te espera»: desde cuándo y de qué color. */ Late(u64, u32), /** El sonido del micrófono: se mueve cuando llega un nivel, no por tiempo. */ Voz }
 impl Giro {
-    fn poner(&self, l: &mut Lienzo, s: f32, tinta: u32, ms: u64) {
+    fn poner(&self, l: &mut Lienzo, s: f32, t: &Tema, ms: u64, voz: &Voz) {
         pega(l.buf, l.w, self.r, &self.bajo);
         let v = l.recortar(self.r.0, self.r.1, self.r.2, self.r.3);
-        match self.late {
-            Some((desde, c)) => punto_que_late(l, self.x, self.y, s, self.fondo, c, latido(ms.saturating_sub(desde)).0),
-            None => anillo(l, self.x, self.y, s, self.fondo, tinta, ms),
+        match self.que {
+            Mueve::Late(desde, c) => punto_que_late(l, self.x, self.y, s, self.fondo, c, latido(ms.saturating_sub(desde)).0),
+            Mueve::Anillo => anillo(l, self.x, self.y, s, self.fondo, t.texto, ms),
+            Mueve::Voz => barras_voz(l, self.x, self.y, s, t.rojo, voz),
         }
         l.clip = v;
     }
@@ -215,6 +217,15 @@ fn anillo(l: &mut Lienzo, x: f32, y: f32, s: f32, fondo: u32, tinta: u32, ms: u6
         let d = (fase - i as f32).rem_euclid(8.0);
         let a = if d > 7.0 { 80.0 + 175.0 * (d - 7.0) } else { 255.0 - 25.0 * d };
         l.circulo(x + cs * 3.5 * s, y + sn * 3.5 * s, 0.85 * s, mezclar(fondo, tinta, a as u32));
+    }
+}
+/// Los últimos niveles del micrófono, de 0 a 1; el más nuevo, al final.
+pub type Voz = [f32; 5];
+fn barras_voz(l: &mut Lienzo, x: f32, y: f32, s: f32, c: u32, v: &Voz) {
+    let (an, paso) = ((2.0 * s).round().max(1.0) as i32, (4.0 * s).round() as i32);
+    for (i, n) in v.iter().enumerate() {
+        let h = ((3.0 + 13.0 * n) * s).round() as i32;
+        l.redondo(x.round() as i32 + (i as i32 - 2) * paso - an / 2, y.round() as i32 - h / 2, an, h, an as f32 / 2.0, c, 255);
     }
 }
 /// Huella de una fila de píxeles, en cuatro carriles para que el procesador los haga a la vez.
@@ -281,7 +292,7 @@ impl App {
                         if f.0 < f.1 { self.retocar(&mut self.mural.lienzo(&mut b, an, al), &mut g, f, libre); }
                         if cambio.0 < cambio.1 { danos.push((0, cambio.0, an, cambio.1 - cambio.0)); }
                         let mut l = self.mural.lienzo(&mut b, an, al);
-                        for q in &g.giros { q.poner(&mut l, g.s, g.t.texto, g.ms); danos.push(q.r); }
+                        for q in &g.giros { q.poner(&mut l, g.s, &g.t, g.ms, &self.dictado.voz); danos.push(q.r); }
                         danos.extend(g.caret.as_ref().map(|c| c.r));
                         for d in &danos { for f in w.filas.iter_mut().skip(d.1 as usize).take(d.3 as usize) { *f = 0; } }
                         if !danos.is_empty() { w.danos.push_front(Some(cambio)); }
@@ -317,7 +328,7 @@ impl App {
                             for r in z.iter().filter(|r| (r.1..r.1 + r.3).contains(&(y as i32))) { cromo = huella(cromo, &f[x..(r.0.max(0) as usize).max(x)]); x = x.max((r.0 + r.2).clamp(0, an) as usize); }
                             cromo = huella(cromo, &f[x..]);
                         }
-                        { let mut l = self.mural.lienzo(&mut b, an, al); for q in &g.giros { q.poner(&mut l, g.s, g.t.texto, ms); } }
+                        { let mut l = self.mural.lienzo(&mut b, an, al); for q in &g.giros { q.poner(&mut l, g.s, &g.t, ms, &self.dictado.voz); } }
                         w.danos.push_front(if !todo && cromo == w.cromo { Some(NADA) } else { None });
                         w.cromo = cromo;
                         w.firma = self.firma(&g);
@@ -327,7 +338,7 @@ impl App {
                 let (alfa, prox) = g.caret.as_ref().filter(|_| self.cfg.respira && self.enfocada).map(|c| respiro(c.desde.elapsed().as_millis() as u64)).unwrap_or((255, None));
                 if let Some(c) = &g.caret { c.poner(&mut b, an, alfa); }
                 let lento = if self.enfocada { 33 } else { 66 };
-                let giro = g.giros.iter().map(|q| q.late.map_or(lento, |(d, _)| latido(g.ms.saturating_sub(d)).1.max(lento))).min();
+                let giro = g.giros.iter().filter_map(|q| match q.que { Mueve::Anillo => Some(lento), Mueve::Late(d, _) => Some(latido(g.ms.saturating_sub(d)).1.max(lento)), Mueve::Voz => None }).min();
                 self.respiro = prox.into_iter().chain(giro).min().map(|ms| Instant::now() + Duration::from_millis(ms));
                 #[cfg(feature = "pruebas")]
                 let t1 = Instant::now();
@@ -390,7 +401,7 @@ impl App {
 
     /// Hay algo dibujado encima de las terminales: retocar solo una franja lo borraría.
     fn tapado(&self) -> bool {
-        self.bienvenida.is_some() || self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.lupa.is_some() || self.editor.is_some() || self.baul.visible || self.baul.hay_pedidos() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista()
+        self.dictado.a_la_vista() || self.pulir.a_la_vista() || self.bienvenida.is_some() || self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.lupa.is_some() || self.editor.is_some() || self.baul.visible || self.baul.hay_pedidos() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista()
     }
     /// Franja de la ventana donde cambió el texto de alguna terminal; `None` si hay que redibujar todo.
     fn franja_nueva(&self, g: &mut Grafico) -> Option<Franja> {
@@ -547,6 +558,8 @@ impl App {
         self.pintar_enlace(l, g);
         self.pintar_lupa(l, g);
         self.pintar_asoma(l, g, h - pie);
+        self.pintar_dictado(l, g, g.contenido);
+        self.pintar_pulir(l, g, g.contenido);
         self.pintar_notas(l, g, alto);
         self.pintar_puertos(l, g, h - pie);
         self.pintar_pedido(l, g, alto, h - pie);
@@ -554,6 +567,7 @@ impl App {
         self.pintar_menu(l, g);
         self.pintar_paleta(l, g);
         self.pintar_editor(l, g);
+        self.pintar_editor_pulir(l, g);
         self.pintar_baul(l, g);
         self.pintar_bienvenida(l, g);
         self.pintar_confirma(l, g);
@@ -623,6 +637,7 @@ impl App {
         let ab = self.baul.abierto();
         g.icono(l, if ab { Icono::Abierto } else { Icono::Candado }, (x + g.p(13.0)) as f32, cy, 13.0, if ab { t.verde } else { t.tenue });
         g.txt(l, "Baúl", (x + g.p(24.0)) as f32, by, 11.5, if en { t.texto } else { t.tenue });
+        if self.cfg.dictado { x = self.pintar_micro(l, g, x - g.p(4.0), y, h); x = self.pintar_original(l, g, x, y, h); }
         let limite = x - g.p(8.0);
         // Terminales de abajo.
         let mut x = z.0 + g.p(6.0);
@@ -767,7 +782,7 @@ impl App {
         let bajo = copia(l.buf, l.w, z);
         punto_que_late(l, x, y, g.s, fondo, t.ambar, latido(g.ms.saturating_sub(desde)).0);
         let sobre = copia(l.buf, l.w, z);
-        g.giros.push(Giro { r: z, x, y, fondo, late: Some((desde, t.ambar)), bajo, sobre });
+        g.giros.push(Giro { r: z, x, y, fondo, que: Mueve::Late(desde, t.ambar), bajo, sobre });
         libre
     }
 
@@ -1881,6 +1896,7 @@ fn icono_menu(o: &Orden, t: &Tema) -> Option<(Icono, u32)> {
         Orden::NuevoProyecto => (Icono::Mas, t.tenue),
         Orden::Reabrir => (Icono::Restablecer, t.tenue),
         Orden::Conectar => (Icono::Enchufe, t.tenue),
+        Orden::Pulir(q) => return crate::pulir::icono(q, t),
         _ => return None,
     })
 }
@@ -1898,7 +1914,8 @@ fn icono_sesion(l: &mut Lienzo, g: &mut Grafico, (x, y): (f32, f32), agente: u8,
 /// Franja del color del proyecto, a la izquierda de cada sesión.
 fn marca(l: &mut Lienzo, g: &Grafico, y: i32, h: i32, c: u32) { l.redondo(g.p(1.0), y + g.p(9.0), g.p(3.0), h - g.p(18.0), 1.5 * g.s, c, 255); }
 /// Anillo que gira mientras se trabaja.
-pub fn giro(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32) { let f = g.t.fondo; punto_estado(l, g, x, y, Situacion::Trabajando, f); }
+pub fn giro(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32) { let f = g.t.fondo; giro_en(l, g, x, y, f); }
+pub fn giro_en(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32, fondo: u32) { punto_estado(l, g, x, y, Situacion::Trabajando, fondo); }
 pub fn punto_estado(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32, s: Situacion, fondo: u32) {
     l.circulo(x, y, 5.0 * g.s, fondo);
     if s == Situacion::Trabajando {
@@ -1909,8 +1926,18 @@ pub fn punto_estado(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32, s: Situacio
         let bajo = copia(l.buf, l.w, r);
         anillo(l, x, y, g.s, fondo, g.t.texto, g.ms);
         let sobre = copia(l.buf, l.w, r);
-        g.giros.push(Giro { r, x, y, fondo, late: None, bajo, sobre });
+        g.giros.push(Giro { r, x, y, fondo, que: Mueve::Anillo, bajo, sobre });
     } else { l.circulo(x, y, 3.0 * g.s, if s == Situacion::Espera { g.t.ambar } else { g.t.verde }); }
+}
+/// Lo que oye el micrófono, en unas barras que se mueven sin redibujar nada más.
+pub fn pintar_voz(l: &mut Lienzo, g: &mut Grafico, x: f32, y: f32, fondo: u32, v: &Voz) {
+    let (a, h) = (11.0 * g.s, 9.0 * g.s);
+    let r = ((x - a) as i32, (y - h) as i32, (2.0 * a) as i32 + 1, (2.0 * h) as i32 + 1);
+    if r.0 < 0 || r.1 < 0 || r.0 + r.2 > l.w || r.1 + r.3 > l.h { return; }
+    let bajo = copia(l.buf, l.w, r);
+    barras_voz(l, x, y, g.s, g.t.rojo, v);
+    let sobre = copia(l.buf, l.w, r);
+    g.giros.push(Giro { r, x, y, fondo, que: Mueve::Voz, bajo, sobre });
 }
 fn titulo(l: &mut Lienzo, g: &mut Grafico, a: &str, b: &str, x: i32, y: i32, w: i32, k: f32) {
     let (t, e, base) = (g.t, k / g.s, y as f32 + 4.0 * k);

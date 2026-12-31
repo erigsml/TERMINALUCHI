@@ -299,7 +299,7 @@ mod pruebas_abrir {
         let d = std::env::temp_dir().join(format!("tlu-git-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let g = |a: &[&str]| assert!(Command::new("git").arg("-C").arg(&d).args(["-c", "user.name=x", "-c", "user.email=x@x"]).args(a).output().unwrap().status.success(), "{a:?}");
+        let g = |a: &[&str]| assert!(crate::sistema::orden("git").arg("-C").arg(&d).args(["-c", "user.name=x", "-c", "user.email=x@x"]).args(a).output().unwrap().status.success(), "{a:?}");
         let marca = d.join("ejecutado");
         g(&["init", "-q"]);
         std::fs::write(d.join("a.txt"), "uno\n").unwrap();
@@ -310,7 +310,7 @@ mod pruebas_abrir {
         g(&["config", "filter.x=y.z.required", "true"]);
         std::fs::write(d.join("a.txt"), "dos\n").unwrap();
         // Así, a secas, git sí lo ejecuta…
-        let _ = Command::new("git").arg("-C").arg(&d).args(["diff", "HEAD"]).output();
+        let _ = crate::sistema::orden("git").arg("-C").arg(&d).args(["diff", "HEAD"]).output();
         assert!(marca.exists(), "la prueba no prueba nada");
         std::fs::remove_file(&marca).unwrap();
         // …y desde aquí no, pero los cambios se ven igual.

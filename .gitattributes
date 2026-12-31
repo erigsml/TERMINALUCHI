@@ -4,3 +4,5 @@
 *.ps1 text eol=lf
 # Se incrustan tal cual en el programa.
 mods/** text eol=lf
+# Copias de otros proyectos, tal cual.
+terceros/** -text linguist-vendored
