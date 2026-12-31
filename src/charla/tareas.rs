@@ -374,7 +374,7 @@ mod pruebas {
         write(r.join(".git/config"), conf).unwrap();
         write(r.join(".git/otra"), format!("[filter \"y\"]\n\tclean = \"{0}; cat\"\n\tsmudge = \"{0}; cat\"\n[hook \"rama\"]\n\tevent = post-index-change\n\tcommand = \"{0}\"\n", toca("rama"))).unwrap();
         // A secas, git sí lo ejecuta todo.
-        assert!(std::process::Command::new("git").arg("-C").arg(&r).args(["worktree", "add", "-q", "-b", "tarea/cebo"]).arg(z.0.join("cebo")).output().unwrap().status.success());
+        assert!(crate::sistema::orden("git").arg("-C").arg(&r).args(["worktree", "add", "-q", "-b", "tarea/cebo"]).arg(z.0.join("cebo")).output().unwrap().status.success());
         let hubo = read_to_string(&marca).unwrap();
         for q in ["smudge", "post-checkout", "reference-transaction", "rama"] { assert!(hubo.contains(q), "la prueba no prueba {q}: {hubo}"); }
         std::fs::remove_file(&marca).unwrap();
@@ -421,7 +421,7 @@ mod pruebas {
         let t = crear(&r, "x", &c).unwrap();
         arma(&t.dir.join("mod [1]"));
         write(t.dir.join("a.txt"), "tres\n").unwrap();
-        let _ = std::process::Command::new("git").arg("-C").arg(&t.dir).args(["status"]).output();
+        let _ = crate::sistema::orden("git").arg("-C").arg(&t.dir).args(["status"]).output();
         assert!(marca.exists(), "la prueba no prueba nada");
         std::fs::remove_file(&marca).unwrap();
         assert_eq!(t.mirar().unwrap().archivos, 1);

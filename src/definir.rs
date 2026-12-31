@@ -198,7 +198,7 @@ mod pruebas {
         let d = std::env::temp_dir().join(format!("tlu-definir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("src")).unwrap();
-        assert!(std::process::Command::new("git").arg("-C").arg(&d).args(["init", "-q"]).status().unwrap().success());
+        assert!(crate::sistema::orden("git").arg("-C").arg(&d).args(["init", "-q"]).status().unwrap().success());
         std::fs::write(d.join("src/otro.rs"), "\nimpl A {\n    pub fn leer(&self) {}\n    pub fn propio(&self) {}\n}\n").unwrap();
         std::fs::write(d.join("src/tres.rs"), "pub fn leer() {}\n").unwrap();
         std::fs::write(d.join("x.js"), "function leer() {}\n").unwrap();
