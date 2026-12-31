@@ -18,7 +18,8 @@ Decidido con el autor:
 
 | Archivo | Qué hace |
 |---|---|
-| `src/dictado/mod.rs` | Estado, eventos y dibujo: micrófono, recuadro con el texto en vivo y lista de modelos de Ajustes |
+| `src/dictado/mod.rs` | Estado, eventos y dibujo: micrófono, controles de la barra y lista de modelos de Ajustes |
+| `src/dictado/previa.rs` | El texto en vivo, dibujado en el cursor; el programa no lo recibe hasta el final |
 | `src/dictado/proceso.rs` | `terminaluchi dictar <modelo> <idioma> <micrófono>`: el proceso aparte que oye y transcribe |
 | `src/dictado/motor.rs` | El trait `Motor` y el de TinyASR |
 | `src/dictado/modelos.rs` | Tabla `MODELOS`, descarga con `curl`, comprobación BLAKE2b, importación y borrado |

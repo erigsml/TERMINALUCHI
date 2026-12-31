@@ -3,6 +3,7 @@
 mod microfono;
 mod modelos;
 mod motor;
+pub mod previa;
 mod proceso;
 
 use crate::app::{Accion, App, Item, Menu, Orden, Rect};
@@ -34,7 +35,7 @@ const IDIOMAS: &[(&str, &str)] = &[
 pub fn nombre(idioma: &str) -> &str { IDIOMAS.iter().find(|q| q.0 == idioma).map_or(idioma, |q| q.1) }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Toca { Alternar, Cancelar, /** El menú de idiomas. */ Idiomas, Idioma(String), Ajustes, Usar(String), Bajar(&'static str), NoBajar, Borrar(String), Importar }
+pub enum Toca { Alternar, Cancelar, /** El menú de idiomas. */ Idiomas, Idioma(String), Ajustes, Usar(String), Bajar(&'static str), NoBajar, Borrar(String), Importar, /** La página de TinyASR. */ Pagina }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Fase { #[default] Quieto, /** Abriendo el modelo; el micrófono ya oye. */ Abre, Oye, /** Falta el texto definitivo. */ Cierra }
 
@@ -104,6 +105,7 @@ impl App {
                 self.dictado.propios = None;
                 if self.cfg.dictado_modelo == a { self.poner_opcion("dictado_modelo", POR_IDIOMA); }
             }
+            Toca::Pagina => crate::sistema::abrir_fuera(modelos::PAGINA),
             Toca::Importar => self.importar_modelo(crate::sistema::elegir_modelo),
         }
         self.repintar();
@@ -126,7 +128,7 @@ impl App {
     }
     fn empezar_dictado(&mut self) {
         let Some(modelo) = self.modelo_dictado().filter(|m| modelos::esta(m, &modelos::carpeta())) else { self.tocar_dictado(Toca::Ajustes); return };
-        self.dejar_original();
+        self.preparar_pulir();
         self.dictado.parar();
         let n = self.dictado.n;
         let r = crate::sistema::orden(&crate::charla::orquesta::programa()).args(["dictar", &modelo, &self.cfg.dictado_idioma, &self.cfg.dictado_microfono]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
@@ -185,7 +187,9 @@ impl App {
             return self.texto_en(f, &if pegado { format!(" {t}") } else { t.into() });
         }
         let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-        if self.paneles.get(&f).is_some_and(|p| p.viva.is_some() || p.vista.is_some()) { return self.texto_en(f, &(t + " ")); }
+        if self.paneles.get(&f).is_some_and(|p| p.vista.is_some()) { return self.texto_en(f, &(t + " ")); }
+        // El espacio va aparte: las shells dejan marcado lo pegado hasta la siguiente tecla.
+        if self.paneles.get(&f).is_some_and(|p| p.viva.is_some()) { self.texto_en(f, &t); return self.teclear_en(f, b" "); }
         self.copiar(t);
         self.dictado.pega = Some("Aquí no se puede escribir: lo dictado quedó copiado".into());
     }
@@ -266,19 +270,39 @@ impl App {
         g.txt(l, &cod, (r.0 + g.p(6.0)) as f32, by, 10.5, if en { t.texto } else { t.apagado });
         x
     }
-    /// Lo que se va oyendo, encima de la barra de abajo.
+    /// Lo dictado se ve en el cursor: los controles van en la barra de abajo, donde no lo tapan. Si no caben, en la caja.
+    pub fn dicta_en_barra(&self, g: &Grafico) -> bool {
+        let d = &self.dictado;
+        d.activo() && d.pega.is_none() && !d.mudo && g.contenido.2 >= g.p(640.0) && self.se_ve_en(self.foco())
+    }
+    /// Los controles, a la izquierda del micrófono. Devuelve dónde empiezan.
+    pub fn pintar_controles(&self, l: &mut Lienzo, g: &mut Grafico, fin: i32, y: i32, h: i32) -> i32 {
+        let t = g.t;
+        let (d, cy) = (&self.dictado, (y + h / 2) as f32);
+        let s = match d.fase { Fase::Cierra => "Terminando…", Fase::Abre => "Ya puedes hablar", _ => "Te escucho" };
+        let mut x = fin - g.p(4.0) - h;
+        g.boton(l, Icono::Cerrar, (x, y, h, h), 10.0, false, Accion::Dictado(Toca::Cancelar));
+        g.explica((x, y, h, h), || "Descartar · Esc".into());
+        if d.fase != Fase::Cierra {
+            x -= h;
+            let atajo = self.cfg.atajos.bonito(Atajo::Dictar);
+            g.boton(l, Icono::Visto, (x, y, h, h), 13.0, false, Accion::Dictado(Toca::Alternar));
+            g.explica((x, y, h, h), || format!("Escribir lo dicho · {atajo}"));
+        }
+        x = self.pintar_modo(l, g, x, y, h) - g.p(10.0);
+        x -= g.der(l, s, x as f32, cy + 4.1 * g.s, 11.5, if d.fase == Fase::Oye { t.texto } else { t.tenue }) as i32 + g.p(18.0);
+        if d.fase == Fase::Oye { pintar_voz(l, g, x as f32, cy, t.barra, &d.voz) } else { giro_en(l, g, x as f32, cy, t.barra) }
+        x - g.p(14.0)
+    }
+    /// Cómo va, encima de la barra de abajo. Lo que se oye se ve en el cursor; aquí, solo si ahí no se puede.
     pub fn pintar_dictado(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect) {
-        if !self.dictado.a_la_vista() { return; }
+        if !self.dictado.a_la_vista() || self.dicta_en_barra(g) { return; }
         let t = g.t;
         let d = &self.dictado;
-        let (w, h) = (g.p(620.0).min(z.2 - g.p(24.0)), g.p(42.0));
-        let (x, y) = (z.0 + (z.2 - w) / 2, z.1 + z.3 - h - g.p(12.0));
-        let (rad, fondo) = (12.0 * g.s, mezclar(t.fondo, t.texto, 18));
-        for i in 1..=8 { l.redondo(x - i, y - i + g.p(4.0), w + 2 * i, h + 2 * i, rad + i as f32, 0, 5); }
-        l.redondo(x, y, w, h, rad, fondo, 255);
         let oye = d.fase == Fase::Oye;
-        l.borde(x, y, w, h, rad, if d.pega.is_some() || oye && !d.mudo { mezclar(t.fondo, t.rojo, 85) } else if oye { mezclar(t.fondo, t.ambar, 130) } else { t.activo }, 255);
-        g.zona((x, y, w, h), Accion::Nada);
+        let borde = if d.pega.is_some() || oye && !d.mudo { mezclar(t.fondo, t.rojo, 85) } else if oye { mezclar(t.fondo, t.ambar, 130) } else { t.activo };
+        let corto = d.pega.is_none() && !d.mudo && self.se_ve_en(self.foco());
+        let ((x, y, w, h), fondo) = recuadro(l, g, z, false, corto, borde);
         let (cy, by, q) = ((y + h / 2) as f32, (y + h / 2) as f32 + 4.6 * g.s, g.p(28.0));
         let ix = (x + g.p(22.0)) as f32;
         match d.fase {
@@ -300,7 +324,7 @@ impl App {
         if d.activo() { fin = self.pintar_modo(l, g, fin, y, h); }
         let tx = (x + g.p(42.0)) as f32;
         let max = fin as f32 - tx - 10.0 * g.s;
-        if d.pega.is_none() && !d.va.is_empty() {
+        if d.pega.is_none() && !corto && !d.va.is_empty() {
             // Si no cabe, interesa lo último que dijiste.
             let s = cola(&d.va, max, |s| g.ancho(s, 13.0));
             let (firme, resto) = partir(&s, d.va.chars().count().saturating_sub(d.firme));
@@ -312,6 +336,8 @@ impl App {
             (Some(e), _) => (e.clone(), t.texto),
             (_, Fase::Cierra) => ("Terminando…".into(), t.tenue),
             _ if d.mudo => ("No llega sonido. ¿Es este tu micrófono? Se cambia en Ajustes".into(), t.texto),
+            (_, Fase::Abre) if corto => ("Ya puedes hablar".into(), t.tenue),
+            (_, Fase::Oye) if corto => ("Te escucho".into(), t.texto),
             (_, Fase::Abre) => ("Abriendo el modelo. Ya puedes hablar".into(), t.tenue),
             _ => (format!("Te escucho en {}", nombre(&self.cfg.dictado_idioma).to_lowercase()), t.tenue),
         };
@@ -370,7 +396,23 @@ impl App {
             let max = (fin - tx - pad) as f32;
             g.txt_max(l, &nom, tx as f32, (y + g.p(21.0)) as f32, 13.0, max, if falta == 0 || usa || baja.is_some() { t.texto } else { mezclar(t.fondo, t.texto, 200) });
             let pega = self.dictado.pega_modelo.as_ref().filter(|p| p.0 == archivo);
-            g.txt_max(l, pega.map_or(&nota, |p| &p.1), tx as f32, (y + g.p(38.0)) as f32, 11.5, max, if pega.is_some() { t.rojo } else { t.tenue });
+            // El que se usa dice de quién es, con enlace a su página.
+            let (mut tx, mut max) = (tx, max);
+            if usa && falta == 0 && m.is_some() && pega.is_none() {
+                let (s, ny) = ("TinyASR, de Telegram", y + g.p(38.0));
+                let an = g.ancho(s, 11.5) as i32 + g.p(17.0);
+                if (an as f32) < max {
+                    let r = (tx, ny - g.p(12.0), an, g.p(16.0));
+                    let en = g.zona(r, Accion::Dictado(Toca::Pagina));
+                    g.explica(r, || "Ver su página en Hugging Face".into());
+                    g.icono(l, Icono::Telegram, (tx + g.p(6.0)) as f32, ny as f32 - 4.0 * g.s, 12.0, 0x26a5e4);
+                    g.txt(l, s, (tx + g.p(17.0)) as f32, ny as f32, 11.5, if en { t.acento } else { t.texto });
+                    (tx, max) = (tx + an, max - an as f32);
+                    g.txt_max(l, &format!("  ·  {nota}"), tx as f32, ny as f32, 11.5, max, t.tenue);
+                    max = 0.0;
+                }
+            }
+            if max > 0.0 { g.txt_max(l, pega.map_or(&nota, |p| &p.1), tx as f32, (y + g.p(38.0)) as f32, 11.5, max, if pega.is_some() { t.rojo } else { t.tenue }); }
             if let Some((a, b)) = baja {
                 let r = (tx, y + h - g.p(6.0), max as i32, g.p(3.0));
                 l.redondo(r.0, r.1, r.2, r.3, 1.5 * g.s, t.activo, 255);
@@ -380,6 +422,17 @@ impl App {
         }
         y
     }
+}
+/// La caja del dictado, sobre la barra de abajo; `encima`, para cuando ya hay otra, y `corto`, si solo lleva los controles. Devuelve dónde va y su fondo.
+pub fn recuadro(l: &mut Lienzo, g: &mut Grafico, z: Rect, encima: bool, corto: bool, borde: u32) -> (Rect, u32) {
+    let (w, h) = (g.p(if corto { 400.0 } else { 620.0 }).min(z.2 - g.p(24.0)), g.p(42.0));
+    let (x, y) = (z.0 + (z.2 - w) / 2, z.1 + z.3 - h - g.p(12.0) - if encima { h + g.p(8.0) } else { 0 });
+    let (rad, fondo) = (12.0 * g.s, mezclar(g.t.fondo, g.t.texto, 18));
+    for i in 1..=8 { l.redondo(x - i, y - i + g.p(4.0), w + 2 * i, h + 2 * i, rad + i as f32, 0, 5); }
+    l.redondo(x, y, w, h, rad, fondo, 255);
+    l.borde(x, y, w, h, rad, borde, 255);
+    g.zona((x, y, w, h), Accion::Nada);
+    ((x, y, w, h), fondo)
 }
 /// Un botón que termina en `fin`. Devuelve dónde empieza.
 fn boton(l: &mut Lienzo, g: &mut Grafico, s: &str, fin: i32, y: i32, h: i32, fuerte: bool, que: Toca) -> i32 {

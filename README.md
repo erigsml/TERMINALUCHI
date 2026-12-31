@@ -185,6 +185,7 @@ Sin cuenta, sin nube y sin telemetría. Los agentes que ejecutas sí se conectan
 | Abrir el Baúl | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>A</kbd> |
 | Dividir la terminal | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>Enter</kbd> |
 | Ir a la terminal de al lado | <kbd>Alt</kbd> <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> |
+| Ampliar la terminal, y volver | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>X</kbd> |
 | Cambiar su tamaño | <kbd>Alt</kbd> <kbd>Mayús</kbd> <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> |
 | Recuperar una pestaña cerrada | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>Z</kbd> |
 | Ver y cambiar los demás | <kbd>Ctrl</kbd> <kbd>,</kbd> |

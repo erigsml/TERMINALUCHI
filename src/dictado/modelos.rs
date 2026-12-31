@@ -29,6 +29,7 @@ pub struct Modelo { pub nombre: &'static str, pub idiomas: &'static [&'static st
 pub struct Propio { pub archivo: String, pub idiomas: Vec<String>, pub ocupa: u64 }
 
 /// Siempre la misma versión: lo que se publique después no llega solo.
+pub const PAGINA: &str = "https://huggingface.co/TelegramMessenger/TinyASR";
 const TINYASR: &str = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/";
 /// Distingue la voz del silencio. Lo usan todos los de TinyASR.
 static SILERO: Archivo = Archivo { nombre: "silero_vad.onnx", baja: 1_936_861, abierto: 2_204_103, huella: "4b333806742970f7e23e023a05728d6dca53e156518c1de0706168ef9e85e08cd08df8535e7545003773c3fd2cfcc6159522dbe5b2e592a1e063120084880e9e" };

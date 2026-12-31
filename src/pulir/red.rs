@@ -16,17 +16,17 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cable { Anthropic, OpenAi }
-pub struct Proveedor { pub id: &'static str, pub nombre: &'static str, pub icono: Icono, pub color: u32, pub cable: Cable, /** Vacía: la escribe la persona. */ pub base: &'static str }
+pub struct Proveedor { pub id: &'static str, pub nombre: &'static str, pub icono: Icono, pub color: u32, pub cable: Cable, /** Vacía: la escribe la persona. */ pub base: &'static str, /** El modelo con que se empieza; vacío: lo elige la persona. */ pub modelo: &'static str }
 #[rustfmt::skip]
 pub static PROVEEDORES: &[Proveedor] = &[
-    Proveedor { id: "anthropic", nombre: "Anthropic", icono: Icono::Claude, color: 0xd97757, cable: Cable::Anthropic, base: "https://api.anthropic.com/v1" },
-    Proveedor { id: "openai", nombre: "OpenAI", icono: Icono::Codex, color: 0xe8e8ea, cable: Cable::OpenAi, base: "https://api.openai.com/v1" },
-    Proveedor { id: "gemini", nombre: "Google Gemini", icono: Icono::Gemini, color: 0x7aa7ff, cable: Cable::OpenAi, base: "https://generativelanguage.googleapis.com/v1beta/openai" },
-    Proveedor { id: "groq", nombre: "Groq", icono: Icono::Pulso, color: 0xf55036, cable: Cable::OpenAi, base: "https://api.groq.com/openai/v1" },
-    Proveedor { id: "xai", nombre: "xAI", icono: Icono::Grok, color: 0xe8e8ea, cable: Cable::OpenAi, base: "https://api.grok.com/v1" },
-    Proveedor { id: "openrouter", nombre: "OpenRouter", icono: Icono::OpenRouter, color: 0x94a3b8, cable: Cable::OpenAi, base: "https://openrouter.ai/api/v1" },
-    Proveedor { id: "ollama", nombre: "Ollama", icono: Icono::Ollama, color: 0xe8e8ea, cable: Cable::OpenAi, base: "http://localhost:11434/v1" },
-    Proveedor { id: "otro", nombre: "Otro", icono: Icono::Enchufe, color: 0xc9c9cf, cable: Cable::OpenAi, base: "" },
+    Proveedor { id: "anthropic", nombre: "Anthropic", icono: Icono::Claude, color: 0xd97757, cable: Cable::Anthropic, base: "https://api.anthropic.com/v1", modelo: "claude-haiku-5-5" },
+    Proveedor { id: "openai", nombre: "OpenAI", icono: Icono::Codex, color: 0xe8e8ea, cable: Cable::OpenAi, base: "https://api.openai.com/v1", modelo: "" },
+    Proveedor { id: "gemini", nombre: "Google Gemini", icono: Icono::Gemini, color: 0x7aa7ff, cable: Cable::OpenAi, base: "https://generativelanguage.googleapis.com/v1beta/openai", modelo: "" },
+    Proveedor { id: "groq", nombre: "Groq", icono: Icono::Pulso, color: 0xf55036, cable: Cable::OpenAi, base: "https://api.groq.com/openai/v1", modelo: "" },
+    Proveedor { id: "xai", nombre: "xAI", icono: Icono::Grok, color: 0xe8e8ea, cable: Cable::OpenAi, base: "https://api.grok.com/v1", modelo: "" },
+    Proveedor { id: "openrouter", nombre: "OpenRouter", icono: Icono::OpenRouter, color: 0x94a3b8, cable: Cable::OpenAi, base: "https://openrouter.ai/api/v1", modelo: "" },
+    Proveedor { id: "ollama", nombre: "Ollama", icono: Icono::Ollama, color: 0xe8e8ea, cable: Cable::OpenAi, base: "http://localhost:11434/v1", modelo: "" },
+    Proveedor { id: "otro", nombre: "Otro", icono: Icono::Enchufe, color: 0xc9c9cf, cable: Cable::OpenAi, base: "", modelo: "" },
 ];
 const VERSION_ANTHROPIC: &str = "2026-10-21";
 /// Lo más que puede escribir el modelo, contando lo que piense. El formato de Anthropic obliga a decirlo.

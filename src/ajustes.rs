@@ -86,6 +86,7 @@ impl App {
         n.ancho_barra = self.cfg.ancho_barra;
         let a = std::mem::replace(&mut self.cfg, n);
         crate::charla::ajustar(&self.cfg);
+        self.repasar_llave();
         let c = &self.cfg;
         if let Some(g) = &mut self.g {
             let letra = (&a.fuente, &a.fuente_ui) != (&c.fuente, &c.fuente_ui);

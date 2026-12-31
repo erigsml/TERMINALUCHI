@@ -5,9 +5,9 @@ use zeno::{Cap, Join, Mask, Stroke, Transform};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Icono {
-    Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode, Ollama, OpenRouter,
+    Claude, Antigravity, Copilot, Codex, Gemini, Grok, Cursor, OpenCode, Ollama, OpenRouter, Telegram,
     Mas, Cerrar, Minimizar, Maximizar, Barra, Buscar, Carpeta, Archivo, Chat, Pulso, Medidor,
-    Historial, Globo, Derecha, Izquierda, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro,
+    Historial, Globo, Derecha, Izquierda, Abajo, Copiar, Nuevo, Terminal, Volver, Ajustes, Restablecer, Persona, Codigo, Rama, Campana, Enchufe, Mundo, Visto, Lapiz, LadoALado, UnoSobreOtro, Ampliar,
     Contraste, Teclado, Info, Encender, Subir, Node, Cambios, PowerShell, GitBash, Linux, Candado, Abierto, Llave, Escudo, EscudoMitad, Cerradura, Ojo, OjoTapado, Ramas, EscudoNo, EscudoSi, Rejilla, Grafo,
     CarpetaNueva, PlegarTodo, Puntos, Micro,
 }
@@ -24,6 +24,7 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         OpenCode => (include_str!("../assets/icons/opencode.path"), true),
         Ollama => (include_str!("../assets/icons/ollama.path"), true),
         OpenRouter => (include_str!("../assets/icons/openrouter.path"), true),
+        Telegram => (include_str!("../assets/icons/telegram.path"), true),
         Antigravity => ("M3 21C7 20 8.5 4 12 4C15.5 4 17 20 21 21C17 21.5 15.5 14 12 14C8.5 14 7 21.5 3 21Z", true),
         Grok => ("M12 4A8 8 0 1 0 20 12M20.5 3.5L8 16", false),
         Mas => ("M12 5V19M5 12H19", false),
@@ -52,6 +53,7 @@ fn trazo(i: Icono) -> (&'static str, bool) {
         Ajustes => ("M4 7H12M17 7H20M4 17H7M12 17H20M14.5 4.5A2.5 2.5 0 1 1 14.5 9.5A2.5 2.5 0 1 1 14.5 4.5ZM9.5 14.5A2.5 2.5 0 1 1 9.5 19.5A2.5 2.5 0 1 1 9.5 14.5Z", false),
         Persona => ("M12 4A3.7 3.7 0 1 1 12 11.4A3.7 3.7 0 1 1 12 4ZM4.5 20C4.5 16.5 7.5 14.6 12 14.6C16.5 14.6 19.5 16.5 19.5 20", false),
         Codigo => ("M8 7L3 12L8 17M16 7L21 12L16 17", false),
+        Ampliar => ("M14 4H20V10M20 4L13.5 10.5M10 20H4V14M4 20L10.5 13.5", false),
         LadoALado => ("M4 5H20V19H4ZM12 5V19", false),
         UnoSobreOtro => ("M4 5H20V19H4ZM4 12H20", false),
         Contraste => ("M12 3A9 9 0 1 1 12 21A9 9 0 1 1 12 3ZM12 3V21M12 8H19.5M12 12H21M12 16H19.5", false),
@@ -118,7 +120,7 @@ mod pruebas {
     #[test]
     fn marcas_completas() {
         // Si el trazo no se entiende, el dibujo se corta sin avisar: se nota en que casi no hay tinta.
-        for i in [Claude, Antigravity, Copilot, Codex, Gemini, Cursor, OpenCode, Ollama, OpenRouter] {
+        for i in [Claude, Antigravity, Copilot, Codex, Gemini, Cursor, OpenCode, Ollama, OpenRouter, Telegram] {
             let (n, mut b) = (48u32, vec![0u8; 48 * 48]);
             let mut k = Mask::new(trazo(i).0.trim());
             k.size(n, n).transform(Some(Transform::scale(2.0, 2.0)));

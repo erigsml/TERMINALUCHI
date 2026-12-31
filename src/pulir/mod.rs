@@ -5,7 +5,7 @@ mod red;
 mod vista;
 
 use crate::app::{App, Item, Menu, Orden, Propia};
-use crate::boveda::Vinculo;
+use crate::boveda::{Secreto, Vinculo};
 use crate::charla::campo::Campo;
 use crate::config::Config;
 use crate::pedidos::claro;
@@ -26,12 +26,15 @@ const OFERTA: Duration = Duration::from_secs(30);
 pub enum Casilla { Direccion, Modelo }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Toca {
-    /** Dejar el original sin esperar. */ Dejar, Callar, Original,
+    /** Dejar el original sin esperar. */ Dejar, Callar, Original, Ajustes,
     /** Los menús para elegir. */ Modos, Proveedores, Llaves,
     Modo(String), Editar, Nuevo, Proveedor(&'static str), /** Vacía: ninguna. */ Llave(String), AbrirBaul, Casilla(Casilla), Usar, PedirModelos, Modelo(String),
     /** En el editor de un modo. */ Foco(bool), Cursor, Guardar, Cerrar, Quitar,
 }
 
+/// Cómo se arregla lo que impidió pulir.
+#[derive(Clone, Debug, PartialEq)]
+enum Arreglo { Baul, /** Usar esta API key. */ Llave(String), Ajustes }
 /// Lo que se está puliendo, y dónde va a quedar.
 struct Trabajo { panel: u32, texto: String, corta: Arc<AtomicBool> }
 struct Editor { id: String, nombre: String, texto: Campo, /** Se escribe en las instrucciones, no en el nombre. */ abajo: bool, fila: usize, zona: crate::app::Rect, pega: Option<&'static str>, seguro: bool }
@@ -42,8 +45,8 @@ pub struct Pulir {
     /// Qué encargo es: lo que llegue de otro anterior no cuenta.
     n: u64,
     va: Option<Trabajo>,
-    /// Por qué no se pudo, y si se arregla abriendo el Baúl.
-    pega: Option<(String, bool, Instant)>,
+    /// Por qué no se pudo, y qué lo arregla.
+    pega: Option<(String, Option<Arreglo>, Instant)>,
     /// Lo último que se dictó antes de pulirlo, y hasta cuándo se ofrece abajo.
     original: Option<(String, Option<Instant>)>,
     modos: Vec<Modo>,
@@ -51,8 +54,12 @@ pub struct Pulir {
     casilla: Option<(Casilla, String)>,
     nota: Option<String>,
     editor: Option<Editor>,
+    /// La API key de pulir cuando el Baúl se cerró solo: sigue lista hasta salir de la app o echarle llave a mano.
+    llave: Option<(Vinculo, Secreto)>,
 }
 impl Pulir {
+    pub fn con_llave(&self) -> bool { self.llave.is_some() }
+    pub fn olvidar_llave(&mut self) { self.llave = None; }
     pub fn a_la_vista(&self) -> bool { self.va.is_some() || self.pega.is_some() }
     pub fn editando(&self) -> bool { self.editor.is_some() }
     pub fn soltar_campo(&mut self) { self.casilla = None; }
@@ -91,8 +98,8 @@ impl App {
         self.pulir.modos = modos::todos();
         let Some(modo) = self.modo_de_pulir().cloned() else { return self.escribir_dictado(t) };
         let modelo = self.cfg.dictado_pulir_modelo.clone();
-        let r = self.destino_pulir().and_then(|d| if modelo.is_empty() { Err(("Falta elegir el modelo en Ajustes".into(), false)) } else { Ok(d) });
-        let d = match r { Ok(d) => d, Err((e, baul)) => { self.escribir_dictado(t); self.pulir.pega = Some((e, baul, Instant::now() + AVISO)); return; } };
+        let r = self.destino_pulir().and_then(|d| if modelo.is_empty() { Err(("Falta elegir el modelo".into(), Some(Arreglo::Ajustes))) } else { Ok(d) });
+        let d = match r { Ok(d) => d, Err((e, como)) => { self.escribir_dictado(t); self.pulir.pega = Some((e, como, Instant::now() + AVISO)); return; } };
         if d.llave.is_some() { crate::pedidos::registrar("dictado pulido", &self.cfg.dictado_pulir_llave, "Dictado", &claro(&format!("{} · {modelo}", d.base))); }
         let corta = Arc::new(AtomicBool::new(false));
         self.pulir.n += 1;
@@ -109,9 +116,14 @@ impl App {
         let Some(v) = self.pulir.va.take() else { return };
         match r {
             Ok(t) => { self.escribir_en(v.panel, &t); self.pulir.original = Some((v.texto, Some(Instant::now() + OFERTA))); }
-            Err(e) => { self.escribir_en(v.panel, &v.texto); self.pulir.pega = Some((e, false, Instant::now() + AVISO)); }
+            Err(e) => { self.escribir_en(v.panel, &v.texto); self.pulir.pega = Some((e, None, Instant::now() + AVISO)); }
         }
         self.repintar();
+    }
+    /// Empieza otro dictado: lo pendiente queda como se dictó, y el recuadro dice desde ya qué modo se usará.
+    pub fn preparar_pulir(&mut self) {
+        self.dejar_original();
+        if self.cfg.dictado_pulir { self.pulir.modos = modos::todos(); }
     }
     /// Si se estaba puliendo algo, se deja como se dictó.
     pub fn dejar_original(&mut self) {
@@ -120,17 +132,46 @@ impl App {
         self.escribir_en(v.panel, &v.texto);
         self.repintar();
     }
-    /// Adónde mandarlo, con su llave. Si no se puede, por qué y si es por el Baúl cerrado.
-    fn destino_pulir(&mut self) -> Result<Destino, (String, bool)> {
+    /// La llave para ese sitio: del Baúl si está abierto, y si no, la que se conservó al cerrarse solo.
+    fn llave_pulir(&self, v: &Vinculo) -> Option<&Secreto> {
+        if self.baul.abierto() { return self.llave_ligada(v); }
+        self.pulir.llave.as_ref().filter(|l| l.0 == *v).map(|l| &l.1)
+    }
+    /// El sitio que está elegido ahora, si se pule y necesita llave.
+    fn sitio_pulir(&self) -> Option<Vinculo> {
+        let p = proveedor(&self.cfg).filter(|_| self.cfg.dictado_pulir)?;
+        vinculo(&self.cfg, p, &base(&self.cfg, p).ok()?).filter(|v| !v.ficha.is_empty())
+    }
+    /// Justo antes de que el Baúl se cierre solo: de todo lo que hay, solo se queda la llave de pulir.
+    pub fn conservar_llave(&mut self) { self.pulir.llave = self.sitio_pulir().and_then(|v| self.llave_ligada(&v).cloned().map(|s| (v, s))); }
+    /// Si ya no se pule, o se cambió de sitio, la llave que se conservaba no sirve para nada.
+    pub fn repasar_llave(&mut self) {
+        if self.pulir.llave.is_none() || self.sitio_pulir() == self.pulir.llave.as_ref().map(|l| l.0.clone()) { return; }
+        self.pulir.olvidar_llave();
+        crate::sistema::reservado(self.baul.abierto());
+    }
+    /// Lo que se está puliendo para un panel.
+    pub fn puliendo_en(&self, id: u32) -> Option<String> { self.pulir.va.as_ref().filter(|v| v.panel == id).map(|v| v.texto.split_whitespace().collect::<Vec<_>>().join(" ")) }
+    /// La única API key del Baúl que es de ese proveedor, por su variable.
+    fn llave_de(&self, p: &Proveedor) -> Option<String> {
+        let de = format!("{}_", p.id.to_uppercase());
+        let mut v = self.baul.fichas()?.iter().filter(|f| f.tipo == crate::boveda::Tipo::Llave && f.lugar.starts_with(&de));
+        v.next().filter(|_| v.next().is_none()).map(|f| f.nombre.clone())
+    }
+    /// Adónde mandarlo, con su llave. Si no se puede, por qué y qué lo arregla.
+    fn destino_pulir(&mut self) -> Result<Destino, (String, Option<Arreglo>)> {
         self.vigilar_baul();
-        let no = |s: &str| (s.to_string(), false);
-        let p = proveedor(&self.cfg).ok_or_else(|| no("Falta elegir el proveedor en Ajustes"))?;
+        let no = |s: &str| (s.to_string(), Some(Arreglo::Ajustes));
+        let p = proveedor(&self.cfg).ok_or_else(|| no("Falta elegir el proveedor"))?;
         let base = base(&self.cfg, p).map_err(no)?;
         let llave = match vinculo(&self.cfg, p, &base) {
             None => None,
-            Some(v) if v.ficha.is_empty() => return Err(no("Falta elegir la API key en Ajustes")),
-            Some(_) if !self.baul.abierto() => return Err(("Para pulir, abre el Baúl".into(), true)),
-            Some(v) => Some(self.llave_ligada(&v).ok_or_else(|| no("Elige otra vez la API key en Ajustes"))?.clone()),
+            Some(v) if v.ficha.is_empty() => return Err(match self.llave_de(p).filter(|_| !p.base.is_empty()) {
+                Some(n) => (format!("¿Uso tu API key «{n}»?"), Some(Arreglo::Llave(n))),
+                None => no("Falta elegir la API key"),
+            }),
+            Some(v) if !self.baul.abierto() && self.llave_pulir(&v).is_none() => return Err(("Para pulir, abre el Baúl".into(), Some(Arreglo::Baul))),
+            Some(v) => Some(self.llave_pulir(&v).ok_or_else(|| no("Elige otra vez la API key"))?.clone()),
         };
         Ok(Destino { cable: p.cable, base, llave })
     }
@@ -159,6 +200,7 @@ impl App {
         match q {
             Toca::Dejar => self.dejar_original(),
             Toca::Callar => self.pulir.pega = None,
+            Toca::Ajustes => { self.pulir.pega = None; self.tocar_dictado(crate::dictado::Toca::Ajustes); self.hoja.busca = "pulir".into(); }
             Toca::Original => if let Some((t, hasta)) = &mut self.pulir.original { *hasta = None; let t = t.clone(); self.copiar(t); },
             Toca::Modos => { let mut items = self.menu_pulir(); items.remove(0); self.abrir_menu_pulir(items); }
             Toca::Proveedores => {
@@ -186,7 +228,12 @@ impl App {
                 c.dictado_pulir_llave = n.clone();
                 let v = proveedor(&c).and_then(|p| base(&c, p).ok().map(|b| vinculo(&c, p, &b)));
                 self.pulir.nota = v.flatten().and_then(|v| self.ligar_llave(v).err()).map(String::from);
-                if self.pulir.nota.is_none() { self.poner_opcion("dictado_pulir_llave", &n); self.pulir.sin_modelos(); }
+                if self.pulir.nota.is_none() {
+                    self.pulir.pega = None;
+                    self.poner_opcion("dictado_pulir_llave", &n);
+                    self.pulir.sin_modelos();
+                    if let Some(p) = proveedor(&self.cfg).filter(|p| self.cfg.dictado_pulir_modelo.is_empty() && !p.modelo.is_empty()) { self.poner_opcion("dictado_pulir_modelo", p.modelo); }
+                }
             }
             Toca::AbrirBaul => { self.pulir.pega = None; if self.baul.abierto() { self.ver_baul() } else { self.pedir_baul() } }
             Toca::Casilla(c) => { self.pulir.modelos.abierta = c == Casilla::Modelo; self.pulir.casilla = Some((c, match c { Casilla::Direccion => self.cfg.dictado_pulir_direccion.clone(), Casilla::Modelo => String::new() })); }

@@ -41,8 +41,11 @@ pub struct Vista {
     area: Rect,
     /// Dónde empieza la columna: va centrada, así que casi nunca es el borde del área.
     x0: i32,
-    alto_campo: Rect,
+    /** Lo que se está dictando en el campo: desde dónde, hasta dónde es seguro y hasta dónde llega. */ pub dicta: Option<(usize, usize, usize)>, alto_campo: Rect,
     campo_y: f32,
+    /// Cuánto se puede bajar en el campo, y el largo del texto y el cursor de la última vez: si cambian, se vuelve a él.
+    tope_campo: f32,
+    campo_visto: (usize, usize),
     /// La escala con la que se pintó: la de la ventana por el tamaño del chat.
     s: f32,
     abiertos: HashSet<usize>,
@@ -414,7 +417,9 @@ impl App {
     pub fn girar_charla(&mut self, id: u32, dy: f32) {
         let r = self.raton;
         let Some(c) = self.charla(id) else { return };
-        if c.permiso.is_some() && dentro(c.v.zona_permiso, r.0, r.1) { c.v.permiso = (c.v.permiso + dy).clamp(0.0, c.v.tope_permiso); } else { c.v.girar(dy); }
+        if c.permiso.is_some() && dentro(c.v.zona_permiso, r.0, r.1) { c.v.permiso = (c.v.permiso + dy).clamp(0.0, c.v.tope_permiso); }
+        else if c.v.tope_campo > 0.0 && dentro(c.v.alto_campo, r.0, r.1) { c.v.campo_y = (c.v.campo_y + dy).clamp(0.0, c.v.tope_campo); }
+        else { c.v.girar(dy); }
     }
 
     pub fn pintar_charla(&mut self, l: &mut Lienzo, g: &mut Grafico, id: u32, r: Rect, foco: bool) {
@@ -479,10 +484,12 @@ impl App {
         let z = (x0 + pad, y + pad + ha, col - 2 * pad, hf);
         c.v.alto_campo = (z.0, z.1 - g.p(6.0), z.2, z.3 + g.p(10.0));
         let (fc, xc) = c.campo.donde(c.campo.cur);
-        // El renglón donde se escribe siempre está a la vista.
-        let ve = (c.v.campo_y / hl as f32).round() as usize;
-        let ve = ve.min(n.saturating_sub(max)).clamp((fc + 1).saturating_sub(max), fc);
-        c.v.campo_y = (ve as i32 * hl) as f32;
+        // Al escribir o mover el cursor, su renglón queda a la vista. Con la rueda se mira lo demás.
+        c.v.tope_campo = (n.saturating_sub(max) as i32 * hl) as f32;
+        let visto = (c.campo.t.len(), c.campo.cur);
+        if std::mem::replace(&mut c.v.campo_visto, visto) != visto { c.v.campo_y = c.v.campo_y.clamp(((fc + 1).saturating_sub(max) as i32 * hl) as f32, (fc as i32 * hl) as f32); }
+        c.v.campo_y = c.v.campo_y.clamp(0.0, c.v.tope_campo).round();
+        let (ve, dy) = ((c.v.campo_y as i32 / hl) as usize, c.v.campo_y as i32);
         c.v.alto_campo = (z.0, z.1, z.2, z.3);
         g.zona((x0, y + pad + ha - g.p(4.0), col, hf + g.p(8.0)), Accion::Panel(id));
         let v = l.recortar(z.0 - 2, z.1, z.2 + 4, z.3);
@@ -492,8 +499,8 @@ impl App {
         }
         let (sa, sb) = c.campo.rango();
         let azul = super::fotos::vistos(&c.campo.t, &c.adj);
-        for (k, f) in c.campo.filas.iter().enumerate().skip(ve).take(max) {
-            let fy = z.1 + (k - ve) as i32 * hl;
+        for (k, f) in c.campo.filas.iter().enumerate().skip(ve).take(max + 1) {
+            let fy = z.1 + k as i32 * hl - dy;
             let (ini, fin) = (f[0].0, c.campo.filas.get(k + 1).map_or(c.campo.t.len(), |f| f[0].0));
             if sa < fin.max(ini + 1) && sb > ini && sa != sb {
                 let xs = |i: usize| f.iter().rev().find(|q| q.0 <= i).map_or(0.0, |q| q.1);
@@ -507,11 +514,28 @@ impl App {
                 let x = f.iter().find(|q| q.0 >= i).map_or(0.0, |q| q.1);
                 g.txt(l, &txt, z.0 as f32 + x, fy as f32 + 14.5 * s, LETRA, color);
             };
-            for (a, b, ve) in azul.iter().filter(|q| q.0 >= ini && q.1 <= fin) { pinta(i, &c.campo.t[i..*a], t.texto); pinta(*a, ve, t.base[4]); i = *b; }
-            pinta(i, &c.campo.t[i..fin], t.texto);
+            // De lo que se dicta, lo que aún puede cambiar va más apagado.
+            let normal = |pinta: &mut dyn FnMut(usize, &str, u32), i: usize, j: usize| {
+                let (p, q) = c.v.dicta.map_or((j, j), |d| (d.1.clamp(i, j), d.2.clamp(i, j)));
+                for (a, b, color) in [(i, p, t.texto), (p, q, t.tenue), (q, j, t.texto)] { if a < b { pinta(a, &c.campo.t[a..b], color); } }
+            };
+            for (a, b, ve) in azul.iter().filter(|q| q.0 >= ini && q.1 <= fin) { normal(&mut pinta, i, *a); pinta(*a, ve, t.base[4]); i = *b; }
+            normal(&mut pinta, i, fin);
+            if let Some((a, _, b)) = c.v.dicta.filter(|d| d.0 < fin && d.2 > ini) {
+                let xs = |i: usize| f.iter().rev().find(|q| q.0 <= i).map_or(0.0, |q| q.1);
+                let (a, b) = (xs(a.max(ini)), xs(b.min(fin.saturating_sub(1).max(ini)).max(ini)).max(if b >= fin && k + 1 == n { xc } else { 0.0 }));
+                l.rect(z.0 + a as i32, fy + hl - g.p(1.0).max(1), (b - a) as i32, g.p(1.0).max(1), mezclar(caja, t.acento, 130));
+            }
         }
         l.clip = v;
-        if activo { g.fijar_caret(l, id, z.0 + xc as i32, z.1 + (fc - ve) as i32 * hl + (hl - g.celda.1) / 2); }
+        let yc = fc as i32 * hl - dy;
+        if activo && yc >= 0 && yc + hl <= hf { g.fijar_caret(l, id, z.0 + xc as i32, z.1 + yc + (hl - g.celda.1) / 2); }
+        if n > max {
+            let (total, an) = ((n as i32 * hl) as f32, g.p(4.0));
+            let alto = (hf as f32 * hf as f32 / total).max(g.p(18.0) as f32);
+            let en = dentro((x0, y, col, h), g.raton.0, g.raton.1);
+            l.redondo(x0 + col - g.p(5.0) - an, z.1 + ((hf as f32 - alto) * c.v.campo_y / c.v.tope_campo.max(1.0)) as i32, an, alto as i32, an as f32 / 2.0, if en { t.apagado } else { t.activo }, 255);
+        }
 
         // ── Debajo del texto: adjuntar, motor, modelo y enviar ──
         let by = y + h - g.p(35.0);
@@ -531,7 +555,8 @@ impl App {
             g.txt_max(l, &modelo, (bx + g.p(27.0)) as f32, cy + 4.2 * s, 12.0, (w - g.p(49.0)) as f32, t.texto);
             g.icono(l, Icono::Abajo, (bx + w - g.p(12.0)) as f32, cy, 9.0, t.apagado);
         }
-        let vacio = c.campo.t.trim().is_empty() && c.adj.is_empty();
+        // Lo que se dicta todavía no está escrito: no hay nada que enviar.
+        let vacio = c.adj.is_empty() && c.v.dicta.map_or(c.campo.t.as_str(), |d| &c.campo.t[..d.0]).trim().is_empty();
         let para = (c.fase != Fase::Libre || c.corre.is_some()) && vacio;
         let en = g.zona((fin, by, q, q), Accion::Charla(id, if para { Boton::Parar } else { Boton::Enviar }));
         let (cx, cy) = (fin as f32 + q as f32 / 2.0, by as f32 + q as f32 / 2.0);

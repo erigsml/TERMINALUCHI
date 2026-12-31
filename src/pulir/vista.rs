@@ -1,7 +1,7 @@
 //! Lo que se ve al pulir: el recuadro, los ajustes y el editor de un modo.
 use super::modos::{self, CORREGIR, Modo};
 use super::red;
-use super::{Casilla, Editor, Toca, base, proveedor, vinculo};
+use super::{Arreglo, Casilla, Editor, Toca, base, proveedor, vinculo};
 use crate::app::{Accion, App, Rect};
 use crate::agentes::Situacion;
 use crate::fuentes::UI;
@@ -53,44 +53,57 @@ impl App {
     pub fn pintar_modo(&self, l: &mut Lienzo, g: &mut Grafico, fin: i32, y: i32, h: i32) -> i32 {
         if !self.cfg.dictado_pulir { return fin; }
         let (ic, s) = self.modo_de_pulir().map_or((Icono::Micro, "Sin pulir"), |m| (m.icono(), &m.nombre));
-        let (w, hb) = ((g.ancho(s, 12.5) as i32 + g.p(58.0)).min(g.p(190.0)), g.p(26.0));
+        let (w, hb) = ((g.ancho(s, 12.5) as i32 + g.p(58.0)).min(g.p(190.0)), g.p(26.0).min(h));
         let x = fin - w - g.p(6.0);
         selector(l, g, (x, y + (h - hb) / 2, w, hb), (ic, g.t.tenue), s, Toca::Modos);
         g.explica((x, y, w, h), || "Cómo pulirlo al terminar".into());
         x
     }
+    fn pule_en_barra(&self, g: &Grafico) -> bool { g.contenido.2 >= g.p(640.0) && self.pulir.va.as_ref().is_some_and(|v| self.se_ve_en(v.panel)) }
+    /// «Puliendo…», en la barra de abajo. Devuelve dónde empieza.
+    pub fn pintar_puliendo(&self, l: &mut Lienzo, g: &mut Grafico, fin: i32, y: i32, h: i32) -> i32 {
+        if !self.pule_en_barra(g) { return fin; }
+        let (t, cy) = (g.t, (y + h / 2) as f32);
+        let mut x = fin - g.p(4.0) - h;
+        g.boton(l, Icono::Cerrar, (x, y, h, h), 10.0, false, Accion::Pulir(Toca::Dejar));
+        g.explica((x, y, h, h), || "Dejarlo como se dictó · Esc".into());
+        x -= g.p(6.0);
+        x -= g.der(l, "Puliendo…", x as f32, cy + 4.1 * g.s, 11.5, t.texto) as i32 + g.p(14.0);
+        if let Some(p) = proveedor(&self.cfg) { g.icono(l, p.icono, x as f32, cy, 13.0, p.color); x -= g.p(20.0); }
+        punto_estado(l, g, x as f32, cy, Situacion::Trabajando, t.barra);
+        x - g.p(12.0)
+    }
     /// «Puliendo…», o por qué quedó el original.
     pub fn pintar_pulir(&mut self, l: &mut Lienzo, g: &mut Grafico, z: Rect) {
         let t = g.t;
         let (va, pega) = (self.pulir.va.as_ref(), self.pulir.pega.as_ref());
-        if va.is_none() && pega.is_none() { return; }
-        let (w, h) = (g.p(620.0).min(z.2 - g.p(24.0)), g.p(38.0));
+        if va.is_none() && pega.is_none() || self.pule_en_barra(g) { return; }
         // El dictado puede tener algo que decir a la vez: este va encima.
-        let y = z.1 + z.3 - h - g.p(10.0) - if self.dictado.a_la_vista() { h + g.p(6.0) } else { 0 };
-        let x = z.0 + (z.2 - w) / 2;
-        let fondo = mezclar(t.fondo, t.texto, 22);
-        l.redondo(x, y, w, h, 10.0 * g.s, fondo, 255);
-        l.borde(x, y, w, h, 10.0 * g.s, if va.is_some() { mezclar(t.fondo, t.acento, 150) } else { t.linea }, 255);
-        g.zona((x, y, w, h), Accion::Nada);
-        let (q, cy, by) = (g.p(26.0), (y + h / 2) as f32, (y + h / 2) as f32 + 4.4 * g.s);
-        let mut fin = x + w - g.p(6.0) - q;
+        let ((x, y, w, h), fondo) = crate::dictado::recuadro(l, g, z, self.dictado.a_la_vista() && !self.dicta_en_barra(g), va.is_some_and(|v| self.se_ve_en(v.panel)), if va.is_some() { mezclar(t.fondo, t.acento, 150) } else { t.linea });
+        let (q, cy, by) = (g.p(28.0), (y + h / 2) as f32, (y + h / 2) as f32 + 4.6 * g.s);
+        let mut fin = x + w - g.p(7.0) - q;
         let r = (fin, y + (h - q) / 2, q, q);
         g.boton(l, Icono::Cerrar, r, 11.0, false, Accion::Pulir(if va.is_some() { Toca::Dejar } else { Toca::Callar }));
         if va.is_some() { g.explica(r, || "Dejarlo como se dictó · Esc".into()); }
-        let ix = (x + g.p(19.0)) as f32;
+        let ix = (x + g.p(22.0)) as f32;
         let Some(v) = va else {
-            let Some((s, baul, _)) = pega else { return };
+            let Some((s, como, _)) = pega else { return };
             g.icono(l, Icono::Info, ix, cy, 14.0, t.ambar);
-            if *baul { let an = g.ancho("Abrir el Baúl", 12.0) as i32 + g.p(24.0); fin -= an + g.p(6.0); boton(l, g, (fin, y + (h - q) / 2, an, q), "Abrir el Baúl", false, Toca::AbrirBaul); }
-            let tx = x + g.p(36.0);
-            return g.txt_max(l, &format!("Quedó sin pulir. {s}"), tx as f32, by, 12.5, (fin - tx - g.p(8.0)) as f32, t.texto);
+            if let Some(c) = como {
+                let (s, a) = match c { Arreglo::Baul => ("Abrir el Baúl", Toca::AbrirBaul), Arreglo::Llave(n) => ("Usar", Toca::Llave(n.clone())), Arreglo::Ajustes => ("Elegir", Toca::Ajustes) };
+                let an = g.ancho(s, 12.0) as i32 + g.p(24.0);
+                fin -= an + g.p(6.0);
+                boton(l, g, (fin, y + (h - q) / 2, an, q), s, matches!(c, Arreglo::Llave(_)), a);
+            }
+            let tx = x + g.p(42.0);
+            return g.txt_max(l, &format!("Quedó sin pulir. {s}"), tx as f32, by, 13.0, (fin - tx - g.p(8.0)) as f32, t.texto);
         };
         punto_estado(l, g, ix, cy, Situacion::Trabajando, fondo);
         if let Some(p) = proveedor(&self.cfg) { g.icono(l, p.icono, ix + 22.0 * g.s, cy, 13.0, p.color); }
-        let tx = (x + g.p(55.0)) as f32;
-        let tx = g.txt(l, "Puliendo…", tx, by, 12.5, t.texto) + 9.0 * g.s;
-        // Lo que se dictó sigue a la vista mientras tanto.
-        g.txt_max(l, &v.texto.split_whitespace().collect::<Vec<_>>().join(" "), tx, by, 12.5, (fin - g.p(8.0)) as f32 - tx, t.tenue);
+        let tx = (x + g.p(60.0)) as f32;
+        let tx = g.txt(l, "Puliendo…", tx, by, 13.0, t.texto) + 9.0 * g.s;
+        // Lo que se dictó sigue a la vista en su sitio; si ahí no se puede, aquí.
+        if !self.se_ve_en(v.panel) { g.txt_max(l, &v.texto.split_whitespace().collect::<Vec<_>>().join(" "), tx, by, 13.0, (fin - g.p(8.0)) as f32 - tx, t.tenue); }
     }
     /// En la barra de abajo, por un rato: volver a lo que se dictó. Devuelve dónde empieza.
     pub fn pintar_original(&self, l: &mut Lienzo, g: &mut Grafico, fin: i32, y: i32, h: i32) -> i32 {
@@ -146,15 +159,16 @@ impl App {
         if !local || propia {
             rotulo(l, g, y, "API key");
             let k = &c.dictado_pulir_llave;
-            let vale = vinculo(c, p, &base).is_none_or(|v| self.llave_ligada(&v).is_some());
+            let vale = vinculo(c, p, &base).is_none_or(|v| self.llave_pulir(&v).is_some());
             let (s, a, nota) = match self.baul.abierto() {
-                false => ("Abrir el Baúl", Toca::AbrirBaul, if k.is_empty() { ("La API key se guarda en el Baúl y se elige aquí".into(), t.apagado) } else { (format!("«{k}» está en el Baúl: ábrelo para pulir"), t.ambar) }),
+                false if vale && !k.is_empty() => (k.as_str(), Toca::AbrirBaul, (format!("Lista hasta que cierres Terminaluchi. Solo se envía a {}", red::sitio(&base)), t.apagado)),
+                false => ("Abrir el Baúl", Toca::AbrirBaul, if k.is_empty() { ("La API key se guarda en el Baúl y se elige aquí".into(), t.apagado) } else { (format!("«{k}» está en el Baúl: ábrelo una vez y queda lista"), t.ambar) }),
                 true if vale && k.is_empty() => ("Ninguna", Toca::Llaves, ("Un modelo de este equipo suele no pedirla".into(), t.apagado)),
                 true if vale => (k.as_str(), Toca::Llaves, (format!("La elegiste para pulir y solo se envía a {}", red::sitio(&base)), t.apagado)),
                 true if k.is_empty() => ("Elegir", Toca::Llaves, (format!("Al elegirla permites usarla para pulir, y solo se envía a {}", red::sitio(&base)), t.apagado)),
                 true => ("Elegir otra vez", Toca::Llaves, ("Cambió la llave, el proveedor o la dirección".into(), t.ambar)),
             };
-            let ic = if a == Toca::AbrirBaul { (Icono::Candado, t.ambar) } else { (Icono::Llave, if !vale { t.ambar } else if k.is_empty() { t.tenue } else { t.verde }) };
+            let ic = if a == Toca::AbrirBaul && !(vale && !k.is_empty()) { (Icono::Candado, t.ambar) } else { (Icono::Llave, if !vale { t.ambar } else if k.is_empty() { t.tenue } else { t.verde }) };
             selector(l, g, (cx, y, an, hf), ic, s, a);
             y = linea(l, g, y + hf, &nota.0, nota.1);
             if let Some(e) = self.pulir.nota.as_ref().filter(|_| !propia) { y = linea(l, g, y, e, t.rojo); }

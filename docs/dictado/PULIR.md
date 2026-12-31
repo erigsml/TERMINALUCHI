@@ -16,14 +16,14 @@ Un paso opcional entre dictar y escribir: el texto pasa por un modelo de la cuen
 | `src/pulir/mod.rs` | El flujo y el permiso de la llave. Entra por `terminar_dictado` |
 | `src/pulir/red.rs` | Tabla `PROVEEDORES`, los dos formatos (Anthropic y OpenAI), `curl` y limpieza de la respuesta |
 | `src/pulir/modos.rs` | Modos de fábrica y propios, y el encargo que recibe el modelo |
-| `src/pulir/vista.rs` | Recuadro, Ajustes y editor de modos |
+| `src/pulir/vista.rs` | «Puliendo…», avisos, Ajustes y editor de modos |
 
 - Otro proveedor compatible con OpenAI es una fila en `PROVEEDORES`. Los modelos se le piden a él: no hay lista en el código.
 - `pulir.json`, junto a `config.toml`, guarda solo los modos propios y los de fábrica que se cambiaron.
 
 ## Seguridad
 
-- **La llave vive en el Baúl.** `config.toml` solo tiene el nombre de su ficha. Con el Baúl cerrado no se pule, y usarla no aplaza su cierre automático. Cada uso queda en su actividad (en Windows todavía no hay actividad).
+- **La llave vive en el Baúl.** `config.toml` solo tiene el nombre de su ficha. Hay que abrirlo una vez por sesión de la app: si después se cierra solo, esa llave, y ninguna otra, sigue en la memoria hasta salir. Se olvida al cerrar el Baúl a mano, al apagar el pulido o al cambiar de proveedor, dirección o llave. Usarla no aplaza el cierre automático. Cada uso queda en su actividad (en Windows todavía no hay actividad).
 - **Va ligada a un proveedor y a una dirección**, dentro del Baúl cifrado. Si otro programa cambia `config.toml`, no se envía nada: hay que elegirla otra vez. Sin llave solo se puede usar un servidor de este equipo.
 - **Solo https**, o http en `localhost`, `127.0.0.1` y `::1`. No se siguen redirecciones.
 - **La llave y el texto entran a `curl` por su entrada**, con `--config -`: no quedan en los argumentos, el entorno ni el disco.

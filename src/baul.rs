@@ -120,6 +120,7 @@ pub struct Baul {
     actividad: Vec<Evento>,
 }
 impl Baul {
+    pub fn fichas(&self) -> Option<&[Ficha]> { self.boveda.as_ref().map(|b| b.fichas.as_slice()) }
     pub fn abierto(&self) -> bool { self.boveda.is_some() }
     pub fn hay_pedidos(&self) -> bool { !self.esperan.is_empty() }
     /// Próxima vez que hay algo que hacer: cerrarse o limpiar el portapapeles.
@@ -182,13 +183,17 @@ impl App {
     }
     /// Lo cierra con llave: suelta la clave y las fichas, que se borran de la memoria.
     pub fn echar_llave(&mut self) {
+        self.pulir.olvidar_llave();
+        self.cerrar_boveda();
+    }
+    fn cerrar_boveda(&mut self) {
         self.baul.boveda = None;
         self.baul.vence = None;
         self.baul.permisos.clear();
         // Una clave que se estuviera comprobando ya no lo abre.
         self.baul.turno += 1;
         self.baul.ocupado = false;
-        crate::sistema::reservado(false);
+        crate::sistema::reservado(self.pulir.con_llave());
         if self.baul.visible { self.baul.vacios(Hoja::Entrar, 1); }
         self.repintar();
     }
@@ -200,7 +205,7 @@ impl App {
     }
     /// Lo cierra si ya pasó su tiempo y limpia lo copiado.
     pub fn vigilar_baul(&mut self) {
-        if self.baul.vencido() { self.echar_llave(); }
+        if self.baul.vencido() { self.conservar_llave(); self.cerrar_boveda(); }
         if self.baul.copiado.as_ref().is_some_and(|c| c.1 <= Instant::now()) { self.olvidar_copiado(); }
     }
     /// Vacía el portapapeles, si todavía tiene lo que copiamos.
@@ -239,7 +244,7 @@ impl App {
                 if self.baul.por_pedido { self.esconder_baul(); }
             }
             Err(e) => {
-                if !self.baul.abierto() { crate::sistema::reservado(false); }
+                if !self.baul.abierto() { crate::sistema::reservado(self.pulir.con_llave()); }
                 if let Some(c) = self.baul.campos.first_mut() { c.zeroize(); }
                 self.baul.foco = 0;
                 self.baul.error(e.texto());

@@ -127,6 +127,26 @@ impl<'a> Lienzo<'a> {
             }
         }
     }
+    /// Borde grueso y redondeado que va de un color a otro, en diagonal.
+    #[allow(clippy::too_many_arguments)]
+    pub fn aro(&mut self, x: i32, y: i32, w: i32, h: i32, r: f32, g: i32, (c1, c2): (u32, u32), a: u32) {
+        if w <= 2 * g || h <= 2 * g { return; }
+        let r = r.min(w as f32 / 2.0).min(h as f32 / 2.0);
+        let (ri, gf) = ((r.ceil() as i32).max(g), g as f32);
+        let punto = |l: &mut Self, i: i32, j: i32, esquina: bool| {
+            let cov = if esquina {
+                let (px, py) = (i as f32 + 0.5, j as f32 + 0.5);
+                Self::cobertura(px, py, w as f32, h as f32, r) - Self::cobertura(px - gf, py - gf, w as f32 - 2.0 * gf, h as f32 - 2.0 * gf, (r - gf).max(0.0))
+            } else { 1.0 };
+            if cov > 0.0 { l.pixel(x + i, y + j, mezclar(c1, c2, (i as i64 * 127 / w as i64 + j as i64 * 127 / h as i64) as u32), (cov * a as f32) as u32); }
+        };
+        for j in 0..h {
+            let punta = j < ri || j >= h - ri;
+            let n = if punta { ri } else { g };
+            for i in 0..n { punto(self, i, j, punta); punto(self, w - 1 - i, j, punta); }
+            if j < g || j >= h - g { for i in ri..w - ri { punto(self, i, j, false); } }
+        }
+    }
     pub fn circulo(&mut self, cx: f32, cy: f32, r: f32, c: u32) {
         for y in (cy - r - 1.0) as i32..=(cy + r + 1.0) as i32 {
             for x in (cx - r - 1.0) as i32..=(cx + r + 1.0) as i32 {

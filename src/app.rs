@@ -49,7 +49,7 @@ pub enum Accion {
     NuevaSesion(u8), Buscador, IrPanel(u32), /** La barra de una terminal o de un chat. */ Rodar(u32), Subs(u32), MasSubs(u32), VerSub(u32, String), Seccion(u8), Retomar(String), Historial,
     Uso, Limites, MirarConsumo, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
-    /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(u32), AbajoCerrar(u32), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, Lupa(crate::lupa::Toca), GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
+    /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(u32), AbajoCerrar(u32), BordeAbajo, Ampliar, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, Lupa(crate::lupa::Toca), GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
     Conectar(crate::conectar::Toca), Dictado(crate::dictado::Toca), Pulir(crate::pulir::Toca),
     Arbol(PathBuf, bool), Menu(Orden), Charla(u32, crate::charla::Boton), BuscarOtro(bool), CerrarBusqueda, VerMemoria, Memoria(crate::memoria::vista::Toque),
 }
@@ -57,7 +57,7 @@ pub enum Accion {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Orden {
     IrASitio(u32, crate::definir::Sitio), Copiar, CopiarComando(u32), CopiarSalida(u32), CopiarTexto(String), Pegar, Buscar, Inicio(u32), Final(u32), Limpiar,
-    Dividir(bool), /** Una terminal de abajo, con el grupo de otra, y el agente que hay ahí. */ Juntar(u32, Option<u8>), Separar, CerrarPanel, RenombrarPestana(u32), CrearGrupo(usize), AGrupo(usize, u32), SacarDeGrupo(usize), PorCarpeta, CerrarPestana(usize), CerrarOtras(usize), CerrarDerecha(usize),
+    Dividir(bool), /** Una terminal de abajo, con el grupo de otra, y el agente que hay ahí. */ Juntar(u32, Option<u8>), Separar, JuntarMarcadas, SepararMarcadas, CerrarPanel, RenombrarPestana(u32), CrearGrupo(usize), AGrupo(usize, u32), SacarDeGrupo(usize), PorCarpeta, CerrarPestana(usize), CerrarOtras(usize), CerrarDerecha(usize),
     RenombrarGrupo(u32), NuevaEnGrupo(u32), Desagrupar(u32), CerrarGrupo(u32), Color(u32, u8), Espacio(usize), EspacioCon(usize, Con), EditarEspacio(usize), EditarGrupo(u32), NuevoProyecto, Reabrir, NuevaTerminal, NuevoChat, AjustesChat, Charla(u32, crate::charla::Boton), NuevaCon(Shell), NuevaSesion(u8),
     AbrirFuera(PathBuf), Editar(PathBuf), CopiarArchivo(Vec<PathBuf>), Insertar(Vec<PathBuf>), Duplicar(Vec<PathBuf>), Papelera(Vec<PathBuf>), PegarEn(PathBuf), Nuevo(PathBuf, bool), RenombrarArchivo(PathBuf), VerEnCarpeta(PathBuf), DeFondo(PathBuf), DuplicarPestana(usize), Pintar(u32, Option<u32>, Option<u32>), EscribirColor(u32, Option<u32>), Lado(u32, u32), Exportar(PathBuf, Option<u32>, crate::dibujo::Formato, bool), TerminalEn(PathBuf), Repetir(u32),
     Memoria(crate::memoria::vista::Gesto),
@@ -121,7 +121,7 @@ impl Panel {
         self.agente.as_ref().map(|v| (v.agente, v.sit)).or(self.sesion.as_ref().filter(|_| self.viva.is_none()).map(|s| (s.0, Situacion::Listo)))
     }
 }
-pub struct Pestana { pub raiz: Nodo, pub foco: u32, pub grupo: Option<u32>, pub nombre: String, pub abajo: Option<Abajo>, /** El proyecto del que salió con un «cd», por si vuelve. */ pub salio: Option<Grupo> }
+pub struct Pestana { pub raiz: Nodo, pub foco: u32, pub grupo: Option<u32>, pub nombre: String, pub abajo: Option<Abajo>, /** El proyecto del que salió con un «cd», por si vuelve. */ pub salio: Option<Grupo>, /** El panel que ocupa todo el sitio por un rato, mientras tenga el foco. */ pub amplia: Option<u32> }
 /// Cada nodo es un grupo; `act` cuenta terminales, no grupos.
 #[derive(Serialize, Deserialize)]
 struct GAbajo { nodos: Vec<GNodo>, act: usize, visible: bool, alto: f32 }
@@ -255,6 +255,7 @@ pub struct App {
     pub pulir: crate::pulir::Pulir,
     /// Próximo cuadro del cursor que respira.
     pub respiro: Option<Instant>,
+    pub funde: crate::interfaz::Funde,
     /// Repositorio de la carpeta actual, para la barra de abajo.
     pub repo: (PathBuf, Option<crate::visor::Repo>),
     repo_pide: (bool, bool),
@@ -317,7 +318,7 @@ impl App {
             arbol: Arbol::default(), lee_git: Default::default(), indice: Indice::default(), indexando: false, externos: vec![], conectar: Default::default(), elige: Default::default(), bienvenida: None, mem: None, repite: false, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
-            busca: None, dictado: Default::default(), pulir: Default::default(), enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, lupa: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
+            busca: None, dictado: Default::default(), pulir: Default::default(), enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, lupa: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, funde: Default::default(), repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
             #[cfg(feature = "pruebas")]
             guion: (std::env::var("TLU_GUION").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default().lines().map(String::from).collect(), inicio),
             #[cfg(feature = "pruebas")]
@@ -332,7 +333,7 @@ impl App {
                 if g.ancho > 0.0 { a.cfg.ancho_barra = g.ancho; }
                 let mut marcas = g.marcas.into_iter();
                 let mut abajos = g.abajo.into_iter();
-                for n in g.pestanas { let raiz = a.revivir(n); let mut h = vec![]; raiz.hojas(&mut h); let (grupo, nombre) = marcas.next().unwrap_or_default(); let abajo = abajos.next().flatten().and_then(|b| a.revivir_abajo(b)); a.pestanas.push(Pestana { raiz, foco: h[0], grupo, nombre, abajo, salio: None }); }
+                for n in g.pestanas { let raiz = a.revivir(n); let mut h = vec![]; raiz.hojas(&mut h); let (grupo, nombre) = marcas.next().unwrap_or_default(); let abajo = abajos.next().flatten().and_then(|b| a.revivir_abajo(b)); a.pestanas.push(Pestana { raiz, foco: h[0], grupo, nombre, abajo, salio: None, amplia: None }); }
                 a.grupos = g.grupos;
                 // Las sesiones de Claude de un espacio se retoman conociendo todas sus carpetas.
                 for i in 0..a.pestanas.len() { a.retomar_con_carpetas(i); }
@@ -389,7 +390,7 @@ impl App {
         raiz.hojas(&mut h);
         let grupo = c.grupo.map(|g| self.revivir_grupo(g));
         let i = c.lugar.min(self.pestanas.len());
-        self.pestanas.insert(i, Pestana { raiz, foco: h[0], grupo, nombre: c.nombre, abajo, salio: None });
+        self.pestanas.insert(i, Pestana { raiz, foco: h[0], grupo, nombre: c.nombre, abajo, salio: None, amplia: None });
         self.retomar_con_carpetas(i);
         self.activa = i;
         self.ordenar();
@@ -464,7 +465,7 @@ impl App {
         // Como en Warp: la pestaña nueva nace en el grupo de la que estabas usando.
         let grupo = self.pestanas.get(if fin { en.saturating_sub(1) } else { self.activa }).and_then(|p| p.grupo);
         let grupo = self.grupo_heredado(grupo, id);
-        self.pestanas.insert(en, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo, nombre: String::new(), abajo: None, salio: None });
+        self.pestanas.insert(en, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo, nombre: String::new(), abajo: None, salio: None, amplia: None });
         self.activa = en;
         self.ordenar();
         self.activar(self.activa);
@@ -475,7 +476,7 @@ impl App {
         let i = self.pestanas.iter().position(|p| p.todas().contains(&de)).unwrap_or(self.activa);
         let grupo = self.grupo_heredado(self.pestanas.get(i).and_then(|p| p.grupo), id);
         let en = (i + 1).min(self.pestanas.len());
-        self.pestanas.insert(en, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo, nombre: String::new(), abajo: None, salio: None });
+        self.pestanas.insert(en, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo, nombre: String::new(), abajo: None, salio: None, amplia: None });
         if self.activa >= en { self.activa += 1; }
         self.ordenar();
         self.guardar();
@@ -529,7 +530,7 @@ impl App {
             Some(a) if a.visible => {
                 // Se esconde sin cerrar nada; el foco vuelve arriba.
                 a.visible = false;
-                p.foco = p.principal();
+                p.enfocar(p.principal());
             }
             Some(a) => { let id = a.act; p.enfocar(id); }
         }
@@ -555,7 +556,7 @@ impl App {
         if let Some((g, i)) = self.grupo_de(&e.nombre) {
             if let Some(g) = self.grupos.iter_mut().find(|x| x.id == g) { g.plegado = false; }
             let id = self.nuevo_panel(e.principal.carpeta, e.principal.orden, None);
-            self.pestanas.insert(i + 1, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo: Some(g), nombre: String::new(), abajo: None, salio: None });
+            self.pestanas.insert(i + 1, Pestana { raiz: Nodo::Hoja(id), foco: id, grupo: Some(g), nombre: String::new(), abajo: None, salio: None, amplia: None });
             self.activar(i + 1);
             self.guardar();
             return;
@@ -579,7 +580,7 @@ impl App {
         // Con un agente en grande, las demás van abajo. Si no, todas en mosaico.
         let (raices, mut abajo) = if self.paneles[&foco].solo_terminal() { (self.mosaico([vec![foco], ids].concat()), None) } else { (vec![Nodo::Hoja(foco)], Abajo::nuevo(ids.into_iter().map(Nodo::Hoja).collect(), 0.3)) };
         let i = self.pestanas.len();
-        for raiz in raices { self.pestanas.push(Pestana { foco: raiz.lista()[0], raiz, grupo: Some(g), nombre: String::new(), abajo: abajo.take(), salio: None }); }
+        for raiz in raices { self.pestanas.push(Pestana { foco: raiz.lista()[0], raiz, grupo: Some(g), nombre: String::new(), abajo: abajo.take(), salio: None, amplia: None }); }
         self.activar(i);
         self.guardar();
     }
@@ -985,7 +986,7 @@ impl App {
     }
     /// Manda bytes al programa del panel enfocado, como si se hubieran escrito.
     pub fn teclear(&mut self, b: &[u8]) { self.teclear_en(self.foco(), b) }
-    fn teclear_en(&mut self, f: u32, b: &[u8]) {
+    pub fn teclear_en(&mut self, f: u32, b: &[u8]) {
         let Some(p) = self.paneles.get_mut(&f) else { return };
         p.ultima_tecla = ahora_ms();
         p.bloque = None;
@@ -1198,6 +1199,8 @@ impl App {
             Orden::Dividir(l) => self.dividir(Some(l)),
             Orden::Juntar(con, _) => self.agrupar_abajo(panel, Some(con)),
             Orden::Separar => self.agrupar_abajo(panel, None),
+            Orden::JuntarMarcadas => self.agrupar_marcadas(true),
+            Orden::SepararMarcadas => self.agrupar_marcadas(false),
             Orden::CerrarPanel => self.pedir_cierre(Cierre::Panel(panel), el),
             Orden::AbrirFuera(p) => abrir_fuera(&p.to_string_lossy()),
             Orden::Editar(p) => {
@@ -1312,8 +1315,13 @@ impl App {
             Accion::FiltroUso(f) => { let d = self.uso.as_ref().map(|u| u.dias).unwrap_or(30); self.resumir(d, f) }
             Accion::Abajo => self.alternar_abajo(),
             Accion::AbajoNueva => self.nueva_abajo(),
-            Accion::AbajoIr(id) => self.ir_a(id),
+            Accion::AbajoIr(id) => {
+                let varias = self.mods.control_key();
+                if let Some(a) = self.pestanas.get_mut(self.activa).and_then(|p| p.abajo.as_mut()) { if varias { a.marcar(id); } else { a.marcadas.clear(); } }
+                if varias { self.repintar(); } else { self.ir_a(id); }
+            }
             Accion::AbajoCerrar(id) => self.pedir_cierre(Cierre::Panel(id), el),
+            Accion::Ampliar => self.ampliar(),
             Accion::BordeAbajo => self.arrastre = Arrastre::Abajo,
             Accion::Completar(i) => self.aplicar(i, false),
             Accion::Carpetas(id) => self.abrir_selector(id, false),
@@ -1602,6 +1610,7 @@ impl App {
             Atajo::Siguiente => self.activar((self.activa + 1) % n),
             Atajo::Anterior => self.activar((self.activa + n - 1) % n),
             Atajo::Dividir => self.dividir(None),
+            Atajo::Ampliar => self.ampliar(),
             Atajo::Ir(d) => self.mover_foco(d),
             Atajo::Borde(d) => self.mover_borde(d),
             Atajo::DividirLado => self.ejecutar(Orden::Dividir(true), panel, el),

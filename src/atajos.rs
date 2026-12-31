@@ -5,7 +5,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 pub enum Hacia { Izquierda, Derecha, Arriba, Abajo }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Atajo {
-    Paleta, Espacios, Abajo, Agrupar, PorCarpeta, NuevaPestana, NuevaSesion, CerrarPanel, Reabrir, Siguiente, Anterior, Dividir, DividirLado, DividirAbajo,
+    Paleta, Espacios, Abajo, Agrupar, PorCarpeta, NuevaPestana, NuevaSesion, CerrarPanel, Reabrir, Siguiente, Anterior, Dividir, Ampliar, DividirLado, DividirAbajo,
     /** Al panel que hay en esa dirección. */ Ir(Hacia), /** Corre el borde del panel. */ Borde(Hacia),
     Copiar, CopiarSalida, Pegar, Buscar, Limpiar, BloqueArriba, BloqueAbajo,
     Barra, Archivos, Historial, Uso, Ajustes, Mas, Menos, TamanoNormal, Completa, Baul, Memoria, Dictar,
@@ -24,7 +24,8 @@ pub const TODOS: &[(Atajo, &str, &str, &str)] = &[
     (Abajo, "terminales_abajo", "Panel de terminales abajo", "ctrl+ñ"),
     (Agrupar, "agrupar", "Crear grupo con esta pestaña", "ctrl+shift+g"),
     (PorCarpeta, "agrupar_por_proyecto", "Agrupar pestañas por proyecto", "ctrl+alt+g"),
-    (Dividir, "dividir", "Dividir por el lado más largo", "ctrl+shift+enter"),
+    (Dividir, "dividir", "Sumar una terminal al mosaico", "ctrl+shift+enter"),
+    (Ampliar, "ampliar", "Ampliar el panel, o volver al mosaico", "ctrl+shift+x"),
     (DividirLado, "dividir_derecha", "Dividir a la derecha", "ctrl+shift+d"),
     (DividirAbajo, "dividir_abajo", "Dividir abajo", "ctrl+shift+e"),
     (Ir(Hacia::Izquierda), "panel_izquierda", "Ir al panel de la izquierda", "alt+left"),

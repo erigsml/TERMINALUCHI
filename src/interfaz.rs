@@ -240,6 +240,22 @@ fn huella(h: u64, f: &[u32]) -> u64 {
 type Franja = (i32, i32);
 const NADA: Franja = (i32::MAX, i32::MIN);
 fn unir(a: Franja, b: Franja) -> Franja { (a.0.min(b.0), a.1.max(b.1)) }
+/// El borde pasa de un panel a otro fundiéndose, como en Hyprland.
+#[derive(Default)]
+pub struct Funde { foco: u32, /** El que lo tenía y desde cuándo se apaga. */ de: Option<(u32, u64)> }
+impl Funde {
+    const DURA: u64 = 380;
+    fn va(&self) -> bool { self.de.is_some() }
+    /// Quién tiene el foco en este cuadro. Si el de antes no está a la vista, no hay de dónde venir.
+    fn mirar(&mut self, foco: u32, anima: bool, ms: u64) { if self.foco != foco { *self = Funde { foco, de: anima.then_some((self.foco, ms)) }; } }
+    /// ¿Queda animación después del cuadro de `ms`?
+    fn sigue(&mut self, ms: u64) -> bool { self.de = self.de.filter(|d| ms < d.1 + Self::DURA); self.va() }
+    /// Cuánto borde lleva un panel, de 0 a 1.
+    fn nivel(&self, id: u32, ms: u64) -> f32 {
+        let p = self.de.map_or(1.0, |d| { let q = 1.0 - (ms.saturating_sub(d.1) as f32 / Self::DURA as f32).min(1.0); 1.0 - q * q * q });
+        if id == self.foco { p } else if self.de.is_some_and(|d| d.0 == id) { 1.0 - p } else { 0.0 }
+    }
+}
 /// Tamaño del cursor (255 = entero) y cuánto falta para el siguiente cambio. Fijo al escribir; al minuto descansa.
 fn respiro(ms: u64) -> (u32, Option<u64>) {
     const QUIETO: u64 = 600;
@@ -276,7 +292,7 @@ impl App {
             self.mirar_mural(an, al, g.s);
             g.ms = terminal::ahora_ms();
             let firma = self.firma(&g);
-            let mut todo = self.todo.replace(false) || w.vista != (an, al, libre) || w.firma != firma;
+            let mut todo = self.todo.replace(false) || self.funde.va() || w.vista != (an, al, libre) || w.firma != firma;
             (w.vista, w.firma) = ((an, al, libre), firma);
             let mut cambio = NADA;
             if !todo { match self.franja_nueva(&mut g) { Some(f) => cambio = f, None => todo = true } }
@@ -339,7 +355,8 @@ impl App {
                 if let Some(c) = &g.caret { c.poner(&mut b, an, alfa); }
                 let lento = if self.enfocada { 33 } else { 66 };
                 let giro = g.giros.iter().filter_map(|q| match q.que { Mueve::Anillo => Some(lento), Mueve::Late(d, _) => Some(latido(g.ms.saturating_sub(d)).1.max(lento)), Mueve::Voz => None }).min();
-                self.respiro = prox.into_iter().chain(giro).min().map(|ms| Instant::now() + Duration::from_millis(ms));
+                let funde = self.funde.sigue(g.ms).then_some(16);
+                self.respiro = prox.into_iter().chain(giro).chain(funde).min().map(|ms| Instant::now() + Duration::from_millis(ms));
                 #[cfg(feature = "pruebas")]
                 let t1 = Instant::now();
                 if todo || falta.is_none() {
@@ -433,10 +450,16 @@ impl App {
         (fr == NADA || !(self.tapado() || g.globo.is_some())).then_some(fr)
     }
 
-    /// Con varios paneles a la vista, el activo lleva un borde, dentro de su margen, y los demás se atenúan.
-    fn distinguir(&self, l: &mut Lienzo, g: &Grafico, r: Rect, activo: bool) {
-        if activo { for i in 0..g.p(1.0).max(1) { l.borde(r.0 + i, r.1 + i, r.2 - 2 * i, r.3 - 2 * i, 5.0 * g.s - i as f32, g.t.acento, 255); } }
-        else if self.cfg.atenuar { l.rect_a(r.0, r.1, r.2, r.3, g.t.fondo, 105); }
+    /// Con varios paneles a la vista, cada uno lleva su borde y el activo, uno de color. Al recibir
+    /// el foco, el suyo llega desde fuera y se ajusta; el de antes se apaga. Quieto, no se sale del panel.
+    fn distinguir(&self, l: &mut Lienzo, g: &Grafico, r: Rect, id: u32) {
+        let (n, t, rad) = (self.funde.nivel(id, g.ms), g.t, 9.0 * g.s);
+        if self.cfg.atenuar && n < 1.0 { l.rect_a(r.0, r.1, r.2, r.3, t.fondo, (105.0 * (1.0 - n)) as u32); }
+        l.borde(r.0, r.1, r.2, r.3, rad, mezclar(t.linea, t.texto, 20), 255);
+        if n <= 0.0 { return; }
+        let k = if id == self.funde.foco { (g.p(7.0) as f32 * (1.0 - n)).round() as i32 } else { 0 };
+        let otro = if t.base[5] == t.acento { t.base[6] } else { t.base[5] };
+        l.aro(r.0 - k, r.1 - k, r.2 + 2 * k, r.3 + 2 * k, rad + k as f32, g.p(2.0).max(2), (t.acento, otro), (255.0 * n) as u32);
     }
 
     /// Redibuja una franja de las terminales; lo demás del búfer ya está bien.
@@ -455,7 +478,7 @@ impl App {
             if l.clip.1 < l.clip.3 {
                 l.base(r.0, r.1, r.2, r.3, g.t.fondo);
                 self.pintar_panel(l, g, id, r, id == foco);
-                if g.varias { self.distinguir(l, g, r, id == foco); }
+                if g.varias { self.distinguir(l, g, r, id); }
             }
             l.clip = v;
         }
@@ -500,6 +523,7 @@ impl App {
     /// escritorio, así que se detiene sola si la ventana no se ve.
     pub fn respirar(&mut self) {
         self.respiro = None;
+        if self.funde.va() { self.todo.set(true); }
         self.repintar_texto();
     }
 
@@ -521,8 +545,9 @@ impl App {
             let foco = self.foco();
             let varias = hojas.len() > 1;
             g.varias = varias;
+            self.funde.mirar(foco, varias && hojas.iter().any(|h| h.0 == self.funde.foco), g.ms);
             g.terms.clear();
-            for (id, r) in hojas {
+            for &(id, r) in &hojas {
                 let m = Medida { cols: (((r.2 - 2 * g.pad.0) / g.celda.0).max(4)) as usize, filas: (((r.3 - 2 * g.pad.1) / g.celda.1).max(2)) as usize };
                 self.asegurar(id, m, (g.celda.0, g.celda.1));
                 if let Some(p) = self.paneles.get_mut(&id) { p.zona = r; }
@@ -535,18 +560,28 @@ impl App {
                 else if propia == Some(Propia::Sub) { self.pintar_sub(l, g, r); }
                 else if propia == Some(Propia::Memoria) { self.pintar_memoria(l, g, r); }
                 else if propia == Some(Propia::Agentes) { self.pintar_conectar(l, g, r); }
-                else if self.paneles.get(&id).is_some_and(|p| p.charla.is_some()) { self.pintar_charla(l, g, id, r, id == foco); }
+                else if self.paneles.get(&id).is_some_and(|p| p.charla.is_some()) {
+                    // Lo que se dicta se ve en su campo, sin que quede escrito todavía.
+                    let previa = self.previa(id);
+                    let era = previa.and_then(|p| self.charla(id).map(|c| { let (era, d) = crate::dictado::previa::prestar(&mut c.campo, &p); c.v.dicta = Some(d); era }));
+                    self.pintar_charla(l, g, id, r, id == foco);
+                    if let Some(e) = era && let Some(c) = self.charla(id) { (c.campo.t, c.campo.cur, c.campo.ancla) = e; c.v.dicta = None; }
+                }
                 else if self.paneles.get(&id).is_some_and(|p| p.vista.is_some()) { self.pintar_vista(l, g, id, r); } else { if self.paneles.get(&id).is_some_and(|p| p.viva.is_some()) { g.terms.push((id, r, 0)); } self.pintar_panel(l, g, id, r, id == foco); }
-                if varias { self.distinguir(l, g, r, id == foco); }
                 l.clip = v;
             }
+            // Al final: mientras llega, el borde del activo pasa por encima del aire de alrededor.
+            if varias { for &(id, r) in &hojas { self.distinguir(l, g, r, id); } }
             if let Some((b, hc, lista)) = pie { self.pintar_abajo(l, g, b, hc, lista); }
             for crate::paneles::Divisor { id, lado, r, .. } in divs {
-                l.rect(r.0, r.1, r.2, r.3, g.t.linea);
                 g.divs.push((id, lado));
-                let k = g.p(4.0);
+                let k = g.p(1.0);
                 let z = if lado { (r.0 - k, r.1, r.2 + 2 * k, r.3) } else { (r.0, r.1 - k, r.2, r.3 + 2 * k) };
-                if g.zona(z, Accion::Divisor(id)) { l.rect(r.0, r.1, r.2, r.3, g.t.acento); }
+                if g.zona(z, Accion::Divisor(id)) {
+                    let q = g.p(2.0).max(2);
+                    let m = if lado { (r.0 + (r.2 - q) / 2, r.1 + r.3 / 2 - g.p(18.0), q, g.p(36.0)) } else { (r.0 + r.2 / 2 - g.p(18.0), r.1 + (r.3 - q) / 2, g.p(36.0), q) };
+                    l.redondo(m.0, m.1, m.2, m.3, q as f32 / 2.0, g.t.acento, 255);
+                }
             }
             if self.busca.is_some() { self.pintar_busqueda(l, g); }
         }
@@ -620,6 +655,12 @@ impl App {
         // A la derecha, dividir la terminal.
         let mut x = z.0 + z.2 - g.p(6.0) - h;
         for (i, a) in [(Icono::UnoSobreOtro, Accion::Dividir(false)), (Icono::LadoALado, Accion::Dividir(true))] { g.boton(l, i, (x, y, h, h), 14.0, false, a); x -= h + g.p(2.0); }
+        if self.aplica(crate::atajos::Atajo::Ampliar) {
+            let atajo = self.cfg.atajos.bonito(crate::atajos::Atajo::Ampliar);
+            g.boton(l, Icono::Ampliar, (x, y, h, h), 13.0, p.amplia.is_some(), Accion::Ampliar);
+            g.explica((x, y, h, h), || format!("{} · {atajo}", if p.amplia.is_some() { "Volver al mosaico" } else { "Ampliar esta" }));
+            x -= h + g.p(2.0);
+        }
         // Puertos que usan tus proyectos.
         let np = self.puertos.v.iter().filter(|p| p.proyecto.is_some()).count();
         let s = if np == 0 { "Puertos".to_string() } else { format!("Puertos  {np}") };
@@ -637,7 +678,7 @@ impl App {
         let ab = self.baul.abierto();
         g.icono(l, if ab { Icono::Abierto } else { Icono::Candado }, (x + g.p(13.0)) as f32, cy, 13.0, if ab { t.verde } else { t.tenue });
         g.txt(l, "Baúl", (x + g.p(24.0)) as f32, by, 11.5, if en { t.texto } else { t.tenue });
-        if self.cfg.dictado { x = self.pintar_micro(l, g, x - g.p(4.0), y, h); x = self.pintar_original(l, g, x, y, h); }
+        if self.cfg.dictado { x = self.pintar_micro(l, g, x - g.p(4.0), y, h); x = if self.dicta_en_barra(g) { self.pintar_controles(l, g, x, y, h) } else { let x = self.pintar_original(l, g, x, y, h); self.pintar_puliendo(l, g, x, y, h) }; }
         let limite = x - g.p(8.0);
         // Terminales de abajo.
         let mut x = z.0 + g.p(6.0);
@@ -691,7 +732,7 @@ impl App {
         let Some(a) = self.pestanas.get(self.activa).and_then(|p| p.abajo.as_ref()) else { return };
         // De cada una, su puesto en el grupo y cuántas son.
         let filas: Vec<(u32, usize, usize)> = a.grupos.iter().flat_map(|g| { let v = g.lista(); let n = v.len(); v.into_iter().enumerate().map(move |(i, id)| (id, i, n)) }).collect();
-        let act = a.act;
+        let (act, marcadas) = (a.act, a.marcadas.clone());
         g.zona((b.0, b.1, b.2, hc), Accion::Nada);
         l.barra(b.0, b.1, b.2, hc, t.barra);
         l.rect(b.0, b.1 + hc - 1, b.2, 1, t.linea);
@@ -716,7 +757,9 @@ impl App {
             for (k, &(id, i, n)) in filas.iter().enumerate().skip(ini).take(caben) {
                 let r = (lx + g.p(5.0), ly + g.p(4.0) + (k - ini) as i32 * hf, lista - g.p(10.0), hf);
                 let en = g.zona(r, Accion::AbajoIr(id));
-                if id == act || en { l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if id == act { t.activo } else { t.sobre }, 255); }
+                let marcada = marcadas.contains(&id);
+                if marcada { l.redondo(r.0, r.1 + 1, r.2, r.3 - 2, 6.0 * g.s, mezclar(t.barra, t.acento, if en { 85 } else { 60 }), 255); }
+                else if id == act || en { l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if id == act { t.activo } else { t.sobre }, 255); }
                 let c = (r.1 + hf / 2) as f32;
                 // Las de un grupo van enlazadas por una línea, como en VS Code.
                 let sangra = if n > 1 { g.p(13.0) } else { 0 };
@@ -738,7 +781,7 @@ impl App {
                 let mut fin = r.0 + r.2 - g.p(if en { 24.0 } else { 8.0 });
                 let d = corta(&self.cwd(id));
                 if !en && d != s { let w = g.ancho(&d, 11.0).min(60.0 * g.s); fin -= w as i32; g.txt_max(l, &d, fin as f32, c + 4.0 * g.s, 11.0, w + 1.0, t.apagado); fin -= g.p(6.0); }
-                g.txt_max(l, &s, (ix + g.p(26.0)) as f32, c + 4.0 * g.s, 11.5, (fin - ix - g.p(26.0)) as f32, if id == act { t.texto } else { t.tenue });
+                g.txt_max(l, &s, (ix + g.p(26.0)) as f32, c + 4.0 * g.s, 11.5, (fin - ix - g.p(26.0)) as f32, if id == act || marcada { t.texto } else { t.tenue });
                 if en { let q = g.p(18.0); g.boton(l, Icono::Cerrar, (r.0 + r.2 - q - g.p(3.0), r.1 + (hf - q) / 2, q, q), 10.0, false, Accion::AbajoCerrar(id)); }
             }
             l.clip = clip;
@@ -1226,9 +1269,15 @@ impl App {
         let e = v.comun.estado.lock();
         let c = term.renderable_content();
         let (cw, ch, cb) = g.celda;
-        let (ox, oy) = (r.0 + g.pad.0, r.1 + g.pad.1);
         let (cols, filas) = (term.columns(), term.screen_lines());
         let off = c.display_offset as i32;
+        // Lo que se está dictando, desde el cursor. Si no cabe debajo, todo sube, como haría la terminal al escribirlo.
+        let previa = self.previa(id).filter(|_| off == 0).map(|(s, firme)| {
+            let sangria = (e.fase != Fase::Prompt).then_some(c.cursor.point.column.0.min(2));
+            (crate::dictado::previa::acomodar(&s, c.cursor.point.column.0, cols, sangria), firme)
+        });
+        let sube = previa.as_ref().map_or(0, |p| (c.cursor.point.line.0 + p.0.1.0 as i32 - filas as i32 + 1).max(0));
+        let (ox, oy) = (r.0 + g.pad.0, r.1 + g.pad.1 - sube * ch);
         let alterna = c.mode.contains(TermMode::ALT_SCREEN);
         let rejilla = term.grid();
         let col = |x: Color, tenue: bool| -> u32 {
@@ -1357,10 +1406,10 @@ impl App {
         }
 
         // Sugerencia del historial, en gris después del cursor.
-        let cur = c.cursor;
-        let (cx, cy) = (ox + cur.point.column.0 as i32 * cw, oy + (cur.point.line.0 + off) * ch);
+        let mut cur = c.cursor;
+        let (mut cx, mut cy) = (ox + cur.point.column.0 as i32 * cw, oy + (cur.point.line.0 + off) * ch);
         if foco { g.cursor = (cx, cy); }
-        if foco && !alterna {
+        if foco && !alterna && previa.is_none() {
             if let Some(s) = Self::entrada(&term, &e).and_then(|s| self.sugerencia(&s, &e)) {
                 let mut x = cx;
                 for k in crate::fuentes::unir(&s).chars() {
@@ -1371,6 +1420,18 @@ impl App {
                     x += an;
                 }
             }
+        }
+        if let Some(((letras, fin), firme)) = previa {
+            // Tapa lo que hubiera desde el cursor: suele ser la pista de un campo vacío.
+            for f in 0..=fin.0 as i32 { let x = if f == 0 { cx } else { ox }; l.base(x, cy + f * ch, r.0 + r.2 - g.pad.0 - x, ch, t.fondo); }
+            let raya = mezclar(t.fondo, t.acento, 120);
+            for (i, &(k, f, q)) in letras.iter().enumerate() {
+                let (x, y, an) = (ox + q as i32 * cw, cy + f as i32 * ch, cw * unicode_width::UnicodeWidthChar::width(k).unwrap_or(1) as i32);
+                if k != ' ' { g.fuentes.celda_glifo(l, MONO, g.px, k, x, y + cb, an, if i < firme { t.texto } else { t.tenue }); }
+                l.rect(x, y + ch - g.p(1.0).max(1), an, g.p(1.0).max(1), raya);
+            }
+            (cx, cy) = (ox + fin.1 as i32 * cw, cy + fin.0 as i32 * ch);
+            cur.shape = CursorShape::Beam;
         }
         if cur.shape != CursorShape::Hidden && cur.point.line.0 + off < filas as i32 {
             let an = if rejilla[cur.point].flags.contains(Flags::WIDE_CHAR) { 2 * cw } else { cw };
@@ -1892,6 +1953,8 @@ fn icono_menu(o: &Orden, t: &Tema) -> Option<(Icono, u32)> {
         Orden::NuevaCon(Shell::Bash) => (Icono::Terminal, t.verde),
         Orden::NuevaSesion(a) | Orden::EspacioCon(_, Con::Agente(a)) => { let a = AGENTES.get(*a as usize)?; (a.icono, a.color) }
         Orden::Juntar(_, Some(a)) => { let a = AGENTES.get(*a as usize)?; (a.icono, a.color) }
+        Orden::JuntarMarcadas => (Icono::LadoALado, t.acento),
+        Orden::SepararMarcadas => (Icono::Terminal, t.tenue),
         Orden::Juntar(_, None) => (Icono::Terminal, t.tenue),
         Orden::NuevoProyecto => (Icono::Mas, t.tenue),
         Orden::Reabrir => (Icono::Restablecer, t.tenue),
