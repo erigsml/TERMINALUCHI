@@ -182,7 +182,9 @@ Sin cuenta, sin nube y sin telemetría. Los agentes que ejecutas sí se conectan
 | Empezar con Claude Code | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>N</kbd> |
 | Abrir tu memoria | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>M</kbd> |
 | Abrir el Baúl | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>A</kbd> |
-| Dividir a la derecha | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>D</kbd> |
+| Dividir la terminal | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>Enter</kbd> |
+| Ir a la terminal de al lado | <kbd>Alt</kbd> <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> |
+| Cambiar su tamaño | <kbd>Alt</kbd> <kbd>Mayús</kbd> <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> |
 | Recuperar una pestaña cerrada | <kbd>Ctrl</kbd> <kbd>Mayús</kbd> <kbd>Z</kbd> |
 | Ver y cambiar los demás | <kbd>Ctrl</kbd> <kbd>,</kbd> |
 

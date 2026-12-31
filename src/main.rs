@@ -41,6 +41,7 @@ mod sistema;
 mod editar;
 mod encargos;
 mod enlazar;
+mod paneles;
 mod parche;
 mod pedidos;
 mod subagentes;

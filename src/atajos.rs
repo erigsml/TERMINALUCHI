@@ -2,8 +2,11 @@
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hacia { Izquierda, Derecha, Arriba, Abajo }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Atajo {
-    Paleta, Espacios, Abajo, Agrupar, PorCarpeta, NuevaPestana, NuevaSesion, CerrarPanel, Reabrir, Siguiente, Anterior, DividirLado, DividirAbajo,
+    Paleta, Espacios, Abajo, Agrupar, PorCarpeta, NuevaPestana, NuevaSesion, CerrarPanel, Reabrir, Siguiente, Anterior, Dividir, DividirLado, DividirAbajo,
+    /** Al panel que hay en esa dirección. */ Ir(Hacia), /** Corre el borde del panel. */ Borde(Hacia),
     Copiar, CopiarSalida, Pegar, Buscar, Limpiar, BloqueArriba, BloqueAbajo,
     Barra, Archivos, Historial, Uso, Ajustes, Mas, Menos, TamanoNormal, Completa, Baul, Memoria,
 }
@@ -21,8 +24,17 @@ pub const TODOS: &[(Atajo, &str, &str, &str)] = &[
     (Abajo, "terminales_abajo", "Panel de terminales abajo", "ctrl+ñ"),
     (Agrupar, "agrupar", "Crear grupo con esta pestaña", "ctrl+shift+g"),
     (PorCarpeta, "agrupar_por_proyecto", "Agrupar pestañas por proyecto", "ctrl+alt+g"),
+    (Dividir, "dividir", "Dividir por el lado más largo", "ctrl+shift+enter"),
     (DividirLado, "dividir_derecha", "Dividir a la derecha", "ctrl+shift+d"),
     (DividirAbajo, "dividir_abajo", "Dividir abajo", "ctrl+shift+e"),
+    (Ir(Hacia::Izquierda), "panel_izquierda", "Ir al panel de la izquierda", "alt+left"),
+    (Ir(Hacia::Derecha), "panel_derecha", "Ir al panel de la derecha", "alt+right"),
+    (Ir(Hacia::Arriba), "panel_arriba", "Ir al panel de arriba", "alt+up"),
+    (Ir(Hacia::Abajo), "panel_abajo", "Ir al panel de abajo", "alt+down"),
+    (Borde(Hacia::Izquierda), "borde_izquierda", "Mover el borde a la izquierda", "alt+shift+left"),
+    (Borde(Hacia::Derecha), "borde_derecha", "Mover el borde a la derecha", "alt+shift+right"),
+    (Borde(Hacia::Arriba), "borde_arriba", "Mover el borde hacia arriba", "alt+shift+up"),
+    (Borde(Hacia::Abajo), "borde_abajo", "Mover el borde hacia abajo", "alt+shift+down"),
     (Copiar, "copiar", "Copiar selección o bloque", "ctrl+shift+c"),
     (CopiarSalida, "copiar_salida", "Copiar salida del bloque", "ctrl+alt+shift+c"),
     (Pegar, "pegar", "Pegar", "ctrl+shift+v"),
@@ -49,7 +61,11 @@ impl Default for Atajos { fn default() -> Self { Atajos(TODOS.iter().map(|a| a.3
 impl Atajos {
     /// `false` si ese atajo no existe.
     pub fn poner(&mut self, clave: &str, combo: &str) -> bool { let i = TODOS.iter().position(|a| a.1 == clave); if let Some(i) = i { self.0[i] = combo.to_lowercase(); } i.is_some() }
-    pub fn de(&self, combo: &str) -> Option<Atajo> { if combo.is_empty() { return None; } self.0.iter().position(|c| c == combo).map(|i| TODOS[i].0) }
+    pub fn de(&self, combo: &str) -> Option<Atajo> { if combo.is_empty() { return None; }
+        // Si dos se repiten, manda el que se cambió a mano: uno nuevo de fábrica no le quita su tecla.
+        let suyos = || self.0.iter().zip(TODOS).filter(|(c, _)| *c == combo);
+        suyos().find(|(c, a)| *c != a.3).or_else(|| suyos().next()).map(|(_, a)| a.0)
+    }
     pub fn bonito(&self, a: Atajo) -> String { TODOS.iter().position(|x| x.0 == a).map(|i| bonito(&self.0[i])).unwrap_or_default() }
 }
 
@@ -79,4 +95,17 @@ pub fn bonito(c: &str) -> String {
     let mut v: Vec<String> = mods.split('+').filter(|m| !m.is_empty()).map(|m| match m { "ctrl" => "Ctrl", "shift" => "Mayús", "alt" => "Alt", _ => "Meta" }.to_string()).collect();
     v.push(match tecla { "up" => "↑".into(), "down" => "↓".into(), "left" => "←".into(), "right" => "→".into(), "space" => "Espacio".into(), "pageup" => "RePág".into(), "pagedown" => "AvPág".into(), t => { let mut c = t.chars(); c.next().map(|x| x.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() } });
     v.join("+")
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn sin_repetidos_y_manda_lo_elegido() {
+        let mut a = Atajos::default();
+        for (i, c) in a.0.iter().enumerate() { assert!(!a.0[..i].contains(c), "{c}"); }
+        assert_eq!(a.de("alt+left"), Some(Ir(Hacia::Izquierda)));
+        assert!(a.poner("limpiar", "alt+left"));
+        assert_eq!(a.de("alt+left"), Some(Limpiar));
+    }
 }

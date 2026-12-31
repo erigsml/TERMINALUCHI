@@ -72,6 +72,11 @@ pub fn de_proceso(comm: &str, args: &[String]) -> Option<u8> {
     })
 }
 
+/// ¿Esa orden abre un agente? «cd web && claude --resume …» también.
+pub fn es_orden(o: &str) -> bool {
+    o.split(['&', ';', '\n']).filter_map(|p| p.split_whitespace().next()).any(|p| { let b = crate::sistema::base(p).trim_end_matches(".exe"); AGENTES.iter().any(|a| a.bins.contains(&b)) })
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Situacion { Trabajando, Espera, Listo }
 
@@ -247,5 +252,10 @@ mod pruebas_trabajo {
         // Ya trabajaba: mover el ratón encima no lo da por terminado; callarse, sí.
         assert!(se_mueve_sola(10_100, 10_020, 5_000, 10_000, true));
         assert!(!se_mueve_sola(12_000, 10_020, 5_000, 10_000, true));
+    }
+    #[test]
+    fn ordenes_que_abren_un_agente() {
+        for o in ["claude", "claude --resume abc", "cd web && claude", "/usr/bin/opencode run"] { assert!(super::es_orden(o), "{o}"); }
+        for o in ["npm run dev", "cat claude", "echo hola; ls", ""] { assert!(!super::es_orden(o), "{o}"); }
     }
 }

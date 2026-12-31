@@ -422,6 +422,12 @@ impl App {
         (fr == NADA || !(self.tapado() || g.globo.is_some())).then_some(fr)
     }
 
+    /// Con varios paneles a la vista, el activo lleva un borde, dentro de su margen, y los demás se atenúan.
+    fn distinguir(&self, l: &mut Lienzo, g: &Grafico, r: Rect, activo: bool) {
+        if activo { for i in 0..g.p(1.0).max(1) { l.borde(r.0 + i, r.1 + i, r.2 - 2 * i, r.3 - 2 * i, 5.0 * g.s - i as f32, g.t.acento, 255); } }
+        else if self.cfg.atenuar { l.rect_a(r.0, r.1, r.2, r.3, g.t.fondo, 105); }
+    }
+
     /// Redibuja una franja de las terminales; lo demás del búfer ya está bien.
     fn retocar(&mut self, l: &mut Lienzo, g: &mut Grafico, f: Franja, libre: bool) {
         let (zonas, tramos, foco) = (g.zonas.len(), g.tramos.len(), self.foco());
@@ -438,7 +444,7 @@ impl App {
             if l.clip.1 < l.clip.3 {
                 l.base(r.0, r.1, r.2, r.3, g.t.fondo);
                 self.pintar_panel(l, g, id, r, id == foco);
-                if g.varias && id != foco && self.cfg.atenuar { l.rect_a(r.0, r.1, r.2, r.3, g.t.fondo, 105); }
+                if g.varias { self.distinguir(l, g, r, id == foco); }
             }
             l.clip = v;
         }
@@ -500,18 +506,7 @@ impl App {
         g.contenido = (bx, alto, w - bx, h - alto - pie);
         self.pintar_pie(l, g, (bx, h - pie, w - bx, pie));
         {
-            let (mut hojas, mut divs) = (vec![], vec![]);
-            let mut pie = None;
-            if let Some(p) = self.pestanas.get(self.activa) {
-                let (z, b) = p.zonas(g.contenido);
-                p.raiz.repartir(z, &mut hojas, &mut divs);
-                if let (Some(b), Some(id)) = (b, p.abajo_act()) {
-                    let lista = if p.abajo.as_ref().unwrap().ids.len() > 1 { g.p(168.0).min(b.2 / 3) } else { 0 };
-                    let hc = g.p(30.0);
-                    hojas.push((id, (b.0, b.1 + hc, b.2 - lista, b.3 - hc)));
-                    pie = Some((b, hc, lista));
-                }
-            }
+            let crate::paneles::Reparto { hojas, divs, pie } = self.pestanas.get(self.activa).map(|p| p.repartir(g.contenido, g.s)).unwrap_or_default();
             let foco = self.foco();
             let varias = hojas.len() > 1;
             g.varias = varias;
@@ -531,11 +526,11 @@ impl App {
                 else if propia == Some(Propia::Agentes) { self.pintar_conectar(l, g, r); }
                 else if self.paneles.get(&id).is_some_and(|p| p.charla.is_some()) { self.pintar_charla(l, g, id, r, id == foco); }
                 else if self.paneles.get(&id).is_some_and(|p| p.vista.is_some()) { self.pintar_vista(l, g, id, r); } else { if self.paneles.get(&id).is_some_and(|p| p.viva.is_some()) { g.terms.push((id, r, 0)); } self.pintar_panel(l, g, id, r, id == foco); }
-                if varias && id != foco && self.cfg.atenuar { l.rect_a(r.0, r.1, r.2, r.3, g.t.fondo, 105); }
+                if varias { self.distinguir(l, g, r, id == foco); }
                 l.clip = v;
             }
             if let Some((b, hc, lista)) = pie { self.pintar_abajo(l, g, b, hc, lista); }
-            for (id, lado, r, _) in divs {
+            for crate::paneles::Divisor { id, lado, r, .. } in divs {
                 l.rect(r.0, r.1, r.2, r.3, g.t.linea);
                 g.divs.push((id, lado));
                 let k = g.p(4.0);
@@ -630,19 +625,21 @@ impl App {
         g.txt(l, "Baúl", (x + g.p(24.0)) as f32, by, 11.5, if en { t.texto } else { t.tenue });
         let limite = x - g.p(8.0);
         // Terminales de abajo.
-        let (n, ab) = (p.abajo.as_ref().map(|a| a.ids.len()).unwrap_or(0), p.abajo_act().is_some());
         let mut x = z.0 + g.p(6.0);
-        let s = if n > 1 { format!("Terminal  {n}") } else { "Terminal".to_string() };
-        let w = g.ancho(&s, 11.5) as i32 + g.p(34.0);
-        // Si no cabe, queda solo el icono.
-        let cabe = x + w <= limite;
-        let w = if cabe { w } else { g.p(28.0) };
-        let en = g.zona((x, y, w, h), Accion::Abajo);
-        if ab || en { l.redondo(x, y, w, h, 6.0 * g.s, if ab { t.activo } else { t.sobre }, 255); }
-        let c = if ab || en { t.texto } else { t.tenue };
-        g.icono(l, Icono::Terminal, (x + g.p(14.0)) as f32, cy, 13.0, if ab { t.acento } else { c });
-        if cabe { g.txt(l, &s, (x + g.p(25.0)) as f32, by, 11.5, c); }
-        x += w + g.p(4.0);
+        if self.aplica(crate::atajos::Atajo::Abajo) {
+            let (n, ab) = (p.abajo.as_ref().map_or(0, |a| a.ids().len()), p.abajo_act().is_some());
+            let s = if n > 1 { format!("Terminal  {n}") } else { "Terminal".to_string() };
+            let w = g.ancho(&s, 11.5) as i32 + g.p(34.0);
+            // Si no cabe, queda solo el icono.
+            let cabe = x + w <= limite;
+            let w = if cabe { w } else { g.p(28.0) };
+            let en = g.zona((x, y, w, h), Accion::Abajo);
+            if ab || en { l.redondo(x, y, w, h, 6.0 * g.s, if ab { t.activo } else { t.sobre }, 255); }
+            let c = if ab || en { t.texto } else { t.tenue };
+            g.icono(l, Icono::Terminal, (x + g.p(14.0)) as f32, cy, 13.0, if ab { t.acento } else { c });
+            if cabe { g.txt(l, &s, (x + g.p(25.0)) as f32, by, 11.5, c); }
+            x += w + g.p(4.0);
+        }
         if self.panel().is_some_and(|p| p.propia.is_some()) { return; }
         // Carpeta: clic para ver sus archivos.
         let d = self.panel().filter(|p| p.vista.as_ref().is_some_and(|v| v.commit.as_deref() == Some(crate::visor::CAMBIOS))).and_then(|p| p.vista.as_ref()?.ruta.parent().map(|p| p.to_path_buf())).unwrap_or_else(|| self.cwd(self.foco()));
@@ -677,17 +674,19 @@ impl App {
     fn pintar_abajo(&mut self, l: &mut Lienzo, g: &mut Grafico, b: Rect, hc: i32, lista: i32) {
         let t = g.t;
         let Some(a) = self.pestanas.get(self.activa).and_then(|p| p.abajo.as_ref()) else { return };
-        let (ids, act) = (a.ids.clone(), a.act);
+        // De cada una, su puesto en el grupo y cuántas son.
+        let filas: Vec<(u32, usize, usize)> = a.grupos.iter().flat_map(|g| { let v = g.lista(); let n = v.len(); v.into_iter().enumerate().map(move |(i, id)| (id, i, n)) }).collect();
+        let act = a.act;
         g.zona((b.0, b.1, b.2, hc), Accion::Nada);
         l.barra(b.0, b.1, b.2, hc, t.barra);
         l.rect(b.0, b.1 + hc - 1, b.2, 1, t.linea);
         let cy = (b.1 + hc / 2) as f32;
-        g.icono(l, Icono::Terminal, (b.0 + g.p(18.0)) as f32, cy, 13.0, t.tenue);
+        let (ic, c) = self.agente_en(act).map_or((Icono::Terminal, t.tenue), |a| (AGENTES[a as usize].icono, AGENTES[a as usize].color));
+        g.icono(l, ic, (b.0 + g.p(18.0)) as f32, cy, 13.0, c);
         let q = g.p(22.0);
         let mut x = b.0 + b.2 - q - g.p(8.0);
         for (i, a) in [(Icono::Abajo, Accion::Abajo), (Icono::Mas, Accion::AbajoNueva)] { g.boton(l, i, (x, b.1 + (hc - q) / 2, q, q), 12.0, false, a); x -= q + g.p(2.0); }
-        let carpeta = |s: &Self, id: u32| { let c = s.cwd(id); c.strip_prefix(home()).map(|r| if r.as_os_str().is_empty() { "~".into() } else { format!("~/{}", r.display()) }).unwrap_or_else(|_| c.display().to_string()) };
-        let s = carpeta(self, ids[act]);
+        let s = self.carpeta_corta(act);
         g.txt_max(l, &s, (b.0 + g.p(31.0)) as f32, cy + 4.0 * g.s, 12.0, (x - b.0 - g.p(40.0)) as f32, t.tenue);
         if lista > 0 {
             let (lx, ly) = (b.0 + b.2 - lista, b.1 + hc);
@@ -698,21 +697,34 @@ impl App {
             let hf = g.p(26.0);
             // Si no caben todas, la lista acompaña a la elegida.
             let caben = (((b.3 - hc - g.p(8.0)) / hf).max(1)) as usize;
-            let ini = (act + 1).saturating_sub(caben);
-            for (k, id) in ids.iter().enumerate().skip(ini).take(caben) {
+            let ini = (filas.iter().position(|f| f.0 == act).unwrap_or(0) + 1).saturating_sub(caben);
+            for (k, &(id, i, n)) in filas.iter().enumerate().skip(ini).take(caben) {
                 let r = (lx + g.p(5.0), ly + g.p(4.0) + (k - ini) as i32 * hf, lista - g.p(10.0), hf);
-                let en = g.zona(r, Accion::AbajoIr(k));
-                if k == act || en { l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if k == act { t.activo } else { t.sobre }, 255); }
+                let en = g.zona(r, Accion::AbajoIr(id));
+                if id == act || en { l.redondo(r.0, r.1, r.2, r.3, 6.0 * g.s, if id == act { t.activo } else { t.sobre }, 255); }
                 let c = (r.1 + hf / 2) as f32;
-                let p = self.paneles.get(id);
-                match p.and_then(|p| p.agente.as_ref()) {
-                    Some(v) => { let a = &AGENTES[v.agente as usize]; g.icono(l, a.icono, (r.0 + g.p(13.0)) as f32, c, 12.0, a.color); }
-                    // Punto verde: hay algo corriendo ahí.
-                    None => { g.icono(l, Icono::Terminal, (r.0 + g.p(13.0)) as f32, c, 12.0, t.tenue); if p.and_then(|p| p.viva.as_ref()).is_some_and(|v| v.comun.estado.lock().fase == Fase::Corriendo) { l.circulo((r.0 + g.p(19.0)) as f32, c - 5.0 * g.s, 2.6 * g.s, t.verde); } }
+                // Las de un grupo van enlazadas por una línea, como en VS Code.
+                let sangra = if n > 1 { g.p(13.0) } else { 0 };
+                if n > 1 {
+                    let (gx, gr, m) = (r.0 + g.p(9.0), g.p(1.0).max(1), r.1 + hf / 2);
+                    let (y0, y1) = (if i == 0 { m } else { r.1 }, if i + 1 == n { m + gr } else { r.1 + hf });
+                    l.rect(gx, y0, gr, y1 - y0, t.apagado);
+                    l.rect(gx, m, g.p(6.0), gr, t.apagado);
                 }
-                let s = self.titulo(*id);
-                g.txt_max(l, &s, (r.0 + g.p(26.0)) as f32, c + 4.0 * g.s, 11.5, (r.2 - g.p(if en { 50.0 } else { 32.0 })) as f32, if k == act { t.texto } else { t.tenue });
-                if en { let q = g.p(18.0); g.boton(l, Icono::Cerrar, (r.0 + r.2 - q - g.p(3.0), r.1 + (hf - q) / 2, q, q), 10.0, false, Accion::AbajoCerrar(k)); }
+                let ix = r.0 + sangra;
+                let p = self.paneles.get(&id);
+                match p.and_then(|p| p.agente.as_ref()) {
+                    Some(v) => { let a = &AGENTES[v.agente as usize]; g.icono(l, a.icono, (ix + g.p(13.0)) as f32, c, 12.0, a.color); }
+                    // Punto verde: hay algo corriendo ahí.
+                    None => { g.icono(l, Icono::Terminal, (ix + g.p(13.0)) as f32, c, 12.0, t.tenue); if p.and_then(|p| p.viva.as_ref()).is_some_and(|v| v.comun.estado.lock().fase == Fase::Corriendo) { l.circulo((ix + g.p(19.0)) as f32, c - 5.0 * g.s, 2.6 * g.s, t.verde); } }
+                }
+                let s = self.titulo(id);
+                // Si el nombre no dice la carpeta, va a la derecha. Al pasar el ratón, su sitio es de la X.
+                let mut fin = r.0 + r.2 - g.p(if en { 24.0 } else { 8.0 });
+                let d = corta(&self.cwd(id));
+                if !en && d != s { let w = g.ancho(&d, 11.0).min(60.0 * g.s); fin -= w as i32; g.txt_max(l, &d, fin as f32, c + 4.0 * g.s, 11.0, w + 1.0, t.apagado); fin -= g.p(6.0); }
+                g.txt_max(l, &s, (ix + g.p(26.0)) as f32, c + 4.0 * g.s, 11.5, (fin - ix - g.p(26.0)) as f32, if id == act { t.texto } else { t.tenue });
+                if en { let q = g.p(18.0); g.boton(l, Icono::Cerrar, (r.0 + r.2 - q - g.p(3.0), r.1 + (hf - q) / 2, q, q), 10.0, false, Accion::AbajoCerrar(id)); }
             }
             l.clip = clip;
         }
@@ -1864,6 +1876,8 @@ fn icono_menu(o: &Orden, t: &Tema) -> Option<(Icono, u32)> {
         Orden::NuevaCon(Shell::Wsl) => (Icono::Linux, t.ambar),
         Orden::NuevaCon(Shell::Bash) => (Icono::Terminal, t.verde),
         Orden::NuevaSesion(a) | Orden::EspacioCon(_, Con::Agente(a)) => { let a = AGENTES.get(*a as usize)?; (a.icono, a.color) }
+        Orden::Juntar(_, Some(a)) => { let a = AGENTES.get(*a as usize)?; (a.icono, a.color) }
+        Orden::Juntar(_, None) => (Icono::Terminal, t.tenue),
         Orden::NuevoProyecto => (Icono::Mas, t.tenue),
         Orden::Reabrir => (Icono::Restablecer, t.tenue),
         Orden::Conectar => (Icono::Enchufe, t.tenue),

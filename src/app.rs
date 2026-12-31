@@ -4,12 +4,13 @@ use crate::archivos::Arbol;
 use crate::espacios::{self, Espacio};
 use crate::iconos::Icono;
 use crate::procesos::{BotonPuerto, Cierre, Confirma, Puertos};
+use crate::paneles::{Abajo, Nodo};
 use crate::proyectos::{Editor, Toque};
 use crate::avisos::{self, Notas, Tipo};
 use crate::sugerir::{Completa, Memoria};
 use crate::visor::{Boton, Vista};
 use crate::shell::Shell;
-use crate::atajos::{self, Atajo, TODOS};
+use crate::atajos::{self, Atajo, Hacia, TODOS};
 use crate::config::{self, Config, home};
 use crate::interfaz::Grafico;
 use crate::charla::Boton as Chat;
@@ -48,7 +49,7 @@ pub enum Accion {
     NuevaSesion(u8), Buscador, IrPanel(u32), /** La barra de una terminal o de un chat. */ Rodar(u32), Subs(u32), MasSubs(u32), VerSub(u32, String), Seccion(u8), Retomar(String), Historial,
     Uso, Limites, MirarConsumo, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
-    /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, Lupa(crate::lupa::Toca), GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
+    /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(u32), AbajoCerrar(u32), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, Lupa(crate::lupa::Toca), GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
     Conectar(crate::conectar::Toca),
     Arbol(PathBuf, bool), Menu(Orden), Charla(u32, crate::charla::Boton), BuscarOtro(bool), CerrarBusqueda, VerMemoria, Memoria(crate::memoria::vista::Toque),
 }
@@ -56,7 +57,7 @@ pub enum Accion {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Orden {
     IrASitio(u32, crate::definir::Sitio), Copiar, CopiarComando(u32), CopiarSalida(u32), CopiarTexto(String), Pegar, Buscar, Inicio(u32), Final(u32), Limpiar,
-    Dividir(bool), CerrarPanel, RenombrarPestana(u32), CrearGrupo(usize), AGrupo(usize, u32), SacarDeGrupo(usize), PorCarpeta, CerrarPestana(usize), CerrarOtras(usize), CerrarDerecha(usize),
+    Dividir(bool), /** Una terminal de abajo, con el grupo de otra, y el agente que hay ahí. */ Juntar(u32, Option<u8>), Separar, CerrarPanel, RenombrarPestana(u32), CrearGrupo(usize), AGrupo(usize, u32), SacarDeGrupo(usize), PorCarpeta, CerrarPestana(usize), CerrarOtras(usize), CerrarDerecha(usize),
     RenombrarGrupo(u32), NuevaEnGrupo(u32), Desagrupar(u32), CerrarGrupo(u32), Color(u32, u8), Espacio(usize), EspacioCon(usize, Con), EditarEspacio(usize), EditarGrupo(u32), NuevoProyecto, Reabrir, NuevaTerminal, NuevoChat, AjustesChat, Charla(u32, crate::charla::Boton), NuevaCon(Shell), NuevaSesion(u8),
     AbrirFuera(PathBuf), Editar(PathBuf), CopiarArchivo(Vec<PathBuf>), Insertar(Vec<PathBuf>), Duplicar(Vec<PathBuf>), Papelera(Vec<PathBuf>), PegarEn(PathBuf), Nuevo(PathBuf, bool), RenombrarArchivo(PathBuf), VerEnCarpeta(PathBuf), DeFondo(PathBuf), DuplicarPestana(usize), Pintar(u32, Option<u32>, Option<u32>), EscribirColor(u32, Option<u32>), Lado(u32, u32), Exportar(PathBuf, Option<u32>, crate::dibujo::Formato, bool), TerminalEn(PathBuf), Repetir(u32),
     Memoria(crate::memoria::vista::Gesto),
@@ -71,55 +72,6 @@ pub enum Item {
     /** El color de una nota o de una carpeta de la memoria: su ruta y el que tiene. */ Tonos(String, Option<u32>),
     /** Una fila con más opciones al lado: el color de su carpeta, el nombre, una nota, si es la que está puesta y lo que hace al tocarla. */ Lado(u32, String, String, bool, Orden, Vec<(String, String, Orden, bool)>), Sep, /** Un proyecto: su índice en `espacios`. */ Proyecto(usize), Colores(u32), /** Colores para un SVG: en qué vista y cuál se cambia. */ Paleta(u32, Option<u32>), /** Debajo de la paleta. */ Rueda, /** Los modelos del chat: ocupa el menú entero. */ Modelos, /** Con explicación debajo, y si es la que está puesta. */ Detalle(crate::iconos::Icono, String, String, Orden, bool), Op(String, String, Orden, bool) }
 pub struct Menu { pub x: f32, /** Negativa: se abre hacia arriba desde ahí. */ pub y: f32, pub items: Vec<Item>, pub panel: u32 }
-
-#[derive(Debug)]
-pub enum Nodo { Hoja(u32), Div { id: u32, lado: bool, r: f32, a: Box<Nodo>, b: Box<Nodo> } }
-impl Nodo {
-    pub fn hojas(&self, v: &mut Vec<u32>) {
-        match self { Nodo::Hoja(i) => v.push(*i), Nodo::Div { a, b, .. } => { a.hojas(v); b.hojas(v) } }
-    }
-    pub fn repartir(&self, r: Rect, v: &mut Vec<(u32, Rect)>, d: &mut Vec<(u32, bool, Rect, Rect)>) {
-        match self {
-            Nodo::Hoja(i) => v.push((*i, r)),
-            Nodo::Div { id, lado, r: p, a, b } => {
-                let (x, y, w, h) = r;
-                if *lado {
-                    let k = (w as f32 * p) as i32;
-                    a.repartir((x, y, k, h), v, d);
-                    b.repartir((x + k + 1, y, w - k - 1, h), v, d);
-                    d.push((*id, true, (x + k, y, 1, h), r));
-                } else {
-                    let k = (h as f32 * p) as i32;
-                    a.repartir((x, y, w, k), v, d);
-                    b.repartir((x, y + k + 1, w, h - k - 1), v, d);
-                    d.push((*id, false, (x, y + k, w, 1), r));
-                }
-            }
-        }
-    }
-    fn dividir(&mut self, hoja: u32, nueva: u32, id: u32, lado: bool) {
-        match self {
-            Nodo::Hoja(i) if *i == hoja => *self = Nodo::Div { id, lado, r: 0.5, a: Box::new(Nodo::Hoja(hoja)), b: Box::new(Nodo::Hoja(nueva)) },
-            Nodo::Div { a, b, .. } => { a.dividir(hoja, nueva, id, lado); b.dividir(hoja, nueva, id, lado) }
-            _ => {}
-        }
-    }
-    /// Quita una hoja; `None` si no quedó nada.
-    fn quitar(self, hoja: u32) -> Option<Nodo> {
-        match self {
-            Nodo::Hoja(i) => (i != hoja).then_some(Nodo::Hoja(i)),
-            Nodo::Div { id, lado, r, a, b } => match (a.quitar(hoja), b.quitar(hoja)) {
-                (Some(a), Some(b)) => Some(Nodo::Div { id, lado, r, a: Box::new(a), b: Box::new(b) }),
-                (a, b) => a.or(b),
-            },
-        }
-    }
-    fn mover(&mut self, div: u32, nuevo: f32) {
-        if let Nodo::Div { id, r, a, b, .. } = self {
-            if *id == div { *r = nuevo.clamp(0.1, 0.9) } else { a.mover(div, nuevo); b.mover(div, nuevo) }
-        }
-    }
-}
 
 /// ¿El ratón, yendo de `a` a `b`, apunta al lado más cercano de `z`?
 fn hacia(a: (f32, f32), b: (f32, f32), z: Rect) -> bool {
@@ -138,6 +90,8 @@ pub struct Panel {
     pub shell: Shell,
     pub cwd: PathBuf,
     pub pendiente: Option<String>,
+    /// Se le mandó abrir un agente que todavía no aparece.
+    pub viene_agente: bool,
     pub programa: Option<Vec<String>>,
     pub agente: Option<Vivo>,
     /// Sesión que se retomará cuando la pestaña se vuelva a ver.
@@ -159,6 +113,8 @@ pub struct Panel {
 impl Panel {
     /// Una terminal o un chat: algo que trabaja en una carpeta.
     fn es_sitio(&self) -> bool { self.vista.is_none() && self.propia.is_none() }
+    /// Una terminal sin agente, ni esperando a uno.
+    pub fn solo_terminal(&self) -> bool { self.es_sitio() && !self.viene_agente && self.quien().is_none() }
     /// El agente que hay en él, esté en la terminal o en el chat, y cómo va.
     pub fn quien(&self) -> Option<(u8, Situacion)> {
         if let Some(c) = &self.charla { return Some((c.agente(), c.situacion())); }
@@ -166,21 +122,7 @@ impl Panel {
     }
 }
 pub struct Pestana { pub raiz: Nodo, pub foco: u32, pub grupo: Option<u32>, pub nombre: String, pub abajo: Option<Abajo>, /** El proyecto del que salió con un «cd», por si vuelve. */ pub salio: Option<Grupo> }
-/// Panel de terminales de abajo, como el de VS Code. Se esconde sin cerrar nada.
-pub struct Abajo { pub ids: Vec<u32>, pub act: usize, pub visible: bool, pub alto: f32 }
-impl Pestana {
-    pub fn todas(&self) -> Vec<u32> { let mut v = vec![]; self.raiz.hojas(&mut v); if let Some(a) = &self.abajo { v.extend(&a.ids); } v }
-    pub fn visibles(&self) -> Vec<u32> { let mut v = vec![]; self.raiz.hojas(&mut v); v.extend(self.abajo_act()); v }
-    pub fn abajo_act(&self) -> Option<u32> { self.abajo.as_ref().filter(|a| a.visible).and_then(|a| a.ids.get(a.act).copied()) }
-    /// El panel que da nombre a la pestaña: nunca uno de los de abajo.
-    pub fn principal(&self) -> u32 { let mut v = vec![]; self.raiz.hojas(&mut v); if v.contains(&self.foco) { self.foco } else { v[0] } }
-    /// Reparte el contenido entre lo de arriba y el panel de abajo.
-    pub fn zonas(&self, z: Rect) -> (Rect, Option<Rect>) {
-        if self.abajo_act().is_none() { return (z, None); }
-        let k = (z.3 as f32 * (1.0 - self.abajo.as_ref().unwrap().alto)) as i32;
-        ((z.0, z.1, z.2, k), Some((z.0, z.1 + k + 1, z.2, z.3 - k - 1)))
-    }
-}
+/// Cada nodo es un grupo; `act` cuenta terminales, no grupos.
 #[derive(Serialize, Deserialize)]
 struct GAbajo { nodos: Vec<GNodo>, act: usize, visible: bool, alto: f32 }
 /// Una pestaña cerrada, con lo necesario para volver a abrirla en su sitio.
@@ -419,10 +361,13 @@ impl App {
         for id in p.todas() { if let Some(p) = self.paneles.get_mut(&id) { if p.sesion.as_ref().is_some_and(|s| s.0 == agentes::CLAUDE) { if let Some(o) = &mut p.pendiente { o.push_str(&espacios::add_dir(&g.carpetas, &p.cwd, p.shell)); } } } }
     }
     fn revivir_abajo(&mut self, b: GAbajo) -> Option<Abajo> {
-        let ids: Vec<u32> = b.nodos.into_iter().map(|n| { let mut h = vec![]; self.revivir(n).hojas(&mut h); h[0] }).collect();
-        (!ids.is_empty()).then(|| Abajo { act: b.act.min(ids.len() - 1), ids, visible: b.visible, alto: b.alto.clamp(0.1, 0.9) })
+        let grupos = b.nodos.into_iter().map(|n| self.revivir(n)).collect();
+        let mut a = Abajo::nuevo(grupos, b.alto.clamp(0.1, 0.9))?;
+        a.act = a.ids().get(b.act).copied().unwrap_or(a.act);
+        a.visible = b.visible;
+        Some(a)
     }
-    fn congelar_abajo(&self, a: &Abajo) -> GAbajo { GAbajo { nodos: a.ids.iter().filter_map(|i| self.congelar(&Nodo::Hoja(*i))).collect(), act: a.act, visible: a.visible, alto: a.alto } }
+    fn congelar_abajo(&self, a: &Abajo) -> GAbajo { GAbajo { nodos: a.grupos.iter().filter_map(|g| self.congelar(g)).collect(), act: a.ids().iter().position(|i| *i == a.act).unwrap_or(0), visible: a.visible, alto: a.alto } }
     /// Guarda la pestaña que se va a cerrar. Ajustes y Estadísticas no: se abren cuando hagan falta.
     fn apartar(&mut self, i: usize) {
         let p = &self.pestanas[i];
@@ -499,14 +444,14 @@ impl App {
         crate::uso::guardar(&config::dir_estado().join("pestanas.json"), &serde_json::to_vec(&g).unwrap_or_default());
     }
 
-    fn id(&mut self) -> u32 { self.sig += 1; self.sig }
+    pub fn id(&mut self) -> u32 { self.sig += 1; self.sig }
     pub fn nuevo_panel(&mut self, cwd: PathBuf, pendiente: Option<String>, programa: Option<Vec<String>>) -> u32 {
         let id = self.id();
-        self.paneles.insert(id, Panel { viva: None, shell: crate::shell::preferida(), cwd, pendiente, programa, agente: None, sesion: None, nombre: String::new(), bloque: None, sin_ver: false, ultima_tecla: 0, revisar: 0, zona: (0, 0, 0, 0), error: None, vista: None, propia: None, charla: None });
+        self.paneles.insert(id, Panel { viva: None, shell: crate::shell::preferida(), cwd, viene_agente: pendiente.as_deref().is_some_and(agentes::es_orden), pendiente, programa, agente: None, sesion: None, nombre: String::new(), bloque: None, sin_ver: false, ultima_tecla: 0, revisar: 0, zona: (0, 0, 0, 0), error: None, vista: None, propia: None, charla: None });
         id
     }
     /// Al dividir, la terminal nueva usa la misma shell que la de al lado.
-    fn misma_shell(&mut self, de: u32, a: u32) { if let Some(s) = self.paneles.get(&de).map(|p| p.shell) { if let Some(p) = self.paneles.get_mut(&a) { p.shell = s; } } }
+    pub fn misma_shell(&mut self, de: u32, a: u32) { if let Some(s) = self.paneles.get(&de).map(|p| p.shell) { if let Some(p) = self.paneles.get_mut(&a) { p.shell = s; } } }
     pub fn nueva_pestana(&mut self, cwd: PathBuf, orden: Option<String>) {
         let id = self.nuevo_panel(cwd, orden, None);
         self.insertar_pestana(id);
@@ -551,7 +496,7 @@ impl App {
         self.campo = Campo::Ninguno;
         self.al_enfocar();
     }
-    fn al_enfocar(&mut self) {
+    pub fn al_enfocar(&mut self) {
         let h = self.pestanas[self.activa].visibles();
         if self.enfocada { self.notas.visto(&h); for i in h { if let Some(p) = self.paneles.get_mut(&i) { p.sin_ver = false; } } }
         if self.modo_archivos { self.situar_arbol(false); }
@@ -584,7 +529,7 @@ impl App {
                 a.visible = false;
                 p.foco = p.principal();
             }
-            Some(a) => { a.visible = true; p.foco = a.ids[a.act]; }
+            Some(a) => { let id = a.act; p.enfocar(id); }
         }
         self.guardar();
         self.al_enfocar();
@@ -596,17 +541,14 @@ impl App {
         let id = self.nuevo_panel(self.cwd(f), None, None);
         self.misma_shell(f, id);
         let p = &mut self.pestanas[self.activa];
-        let a = p.abajo.get_or_insert(Abajo { ids: vec![], act: 0, visible: true, alto: 0.34 });
-        a.ids.push(id);
-        a.act = a.ids.len() - 1;
-        a.visible = true;
-        p.foco = id;
+        match &mut p.abajo { Some(a) => a.sumar(id), a => *a = Abajo::nuevo(vec![Nodo::Hoja(id)], 0.34) }
+        p.enfocar(id);
         self.guardar();
         self.al_enfocar();
     }
     /// Grupo de un proyecto abierto y su última pestaña.
     pub fn grupo_de(&self, nombre: &str) -> Option<(u32, usize)> { self.grupos.iter().filter(|g| g.nombre == nombre && !g.carpetas.is_empty()).find_map(|g| Some((g.id, self.pestanas.iter().rposition(|p| p.grupo == Some(g.id))?))) }
-    pub fn abrir_espacio(&mut self, e: Espacio) {
+    pub fn abrir_espacio(&mut self, mut e: Espacio) {
         // Si ya está abierto, se le añade otra sesión en su mismo grupo.
         if let Some((g, i)) = self.grupo_de(&e.nombre) {
             if let Some(g) = self.grupos.iter_mut().find(|x| x.id == g) { g.plegado = false; }
@@ -622,6 +564,8 @@ impl App {
         if let Some(c) = e.color { q.color = c; }
         q.tono = tono;
         q.carpetas = e.carpetas();
+        // Sin nada que correr en grande, su carpeta no sale dos veces en el mosaico.
+        if e.principal.orden.is_none() && let Some(i) = e.abajo.iter().position(|s| s.carpeta == e.principal.carpeta) { e.principal = e.abajo.remove(i); }
         let foco = self.nuevo_panel(e.principal.carpeta, e.principal.orden, None);
         let ids: Vec<u32> = e.abajo.into_iter().map(|s| {
             let arranca = s.orden.is_some();
@@ -630,9 +574,11 @@ impl App {
             if arranca { let c = self.g.as_ref().map(|g| (g.celda.0, g.celda.1)).unwrap_or((8, 17)); self.asegurar(id, Medida { cols: 100, filas: 14 }, c); }
             id
         }).collect();
-        let abajo = (!ids.is_empty()).then_some(Abajo { ids, act: 0, visible: true, alto: 0.3 });
-        self.pestanas.push(Pestana { raiz: Nodo::Hoja(foco), foco, grupo: Some(g), nombre: String::new(), abajo, salio: None });
-        self.activar(self.pestanas.len() - 1);
+        // Con un agente en grande, las demás van abajo. Si no, todas en mosaico.
+        let (raices, mut abajo) = if self.paneles[&foco].solo_terminal() { (self.mosaico([vec![foco], ids].concat()), None) } else { (vec![Nodo::Hoja(foco)], Abajo::nuevo(ids.into_iter().map(Nodo::Hoja).collect(), 0.3)) };
+        let i = self.pestanas.len();
+        for raiz in raices { self.pestanas.push(Pestana { foco: raiz.lista()[0], raiz, grupo: Some(g), nombre: String::new(), abajo: abajo.take(), salio: None }); }
+        self.activar(i);
         self.guardar();
     }
     /// Abre un proyecto con lo que se eligió a su lado en el menú.
@@ -750,18 +696,6 @@ impl App {
         self.pedir_reserva = Some(Instant::now() + Duration::from_millis(1200));
     }
 
-    fn dividir(&mut self, lado: bool) {
-        let f = self.foco();
-        if self.pestanas[self.activa].abajo_act() == Some(f) { self.nueva_abajo(); return; }
-        let id = self.nuevo_panel(self.cwd(f), None, None);
-        self.misma_shell(f, id);
-        let d = self.id();
-        let p = &mut self.pestanas[self.activa];
-        p.raiz.dividir(f, id, d, lado);
-        p.foco = id;
-        self.guardar();
-        self.repintar();
-    }
     pub fn cerrar_panel(&mut self, id: u32, el: &ActiveEventLoop) {
         if let Some(i) = self.pestanas.iter().position(|p| p.todas() == [id]) { self.apartar(i); }
         self.quitar_panel(id, el);
@@ -770,23 +704,10 @@ impl App {
         self.apuntar_hija(id);
         match self.paneles.remove(&id).and_then(|p| p.propia) { Some(Propia::Uso) => self.uso = None, Some(Propia::Limites) => self.consumo.des = 0.0, Some(Propia::Sub) => self.sub = None, Some(Propia::Ajustes) => { self.temas = vec![]; self.grabando = None; } Some(Propia::Memoria) => { self.cerrar_memoria(); self.mem = None; } Some(Propia::Agentes) => self.conectar.des = 0.0, None => {} }
         if let Some(i) = self.pestanas.iter().position(|p| p.todas().contains(&id)) {
-            let mut p = self.pestanas.remove(i);
-            if let Some(a) = &mut p.abajo {
-                if let Some(j) = a.ids.iter().position(|x| *x == id) {
-                    a.ids.remove(j);
-                    if j < a.act || a.act >= a.ids.len() { a.act = a.act.saturating_sub(1); }
-                }
+            if !self.pestanas[i].quitar(id) {
+                self.pestanas.remove(i);
+                if i < self.activa || self.activa >= self.pestanas.len() { self.activa = self.activa.saturating_sub(1); }
             }
-            if p.abajo.as_ref().is_some_and(|a| a.ids.is_empty()) { p.abajo = None; }
-            // Si se cierra lo de arriba, sube la terminal que estaba abajo.
-            let raiz = p.raiz.quitar(id).or_else(|| { let a = p.abajo.as_mut()?; let x = a.ids.remove(a.act); a.act = a.act.min(a.ids.len().saturating_sub(1)); Some(Nodo::Hoja(x)) });
-            if p.abajo.as_ref().is_some_and(|a| a.ids.is_empty()) { p.abajo = None; }
-            if let Some(raiz) = raiz {
-                let mut q = Pestana { raiz, ..p };
-                let v = q.visibles();
-                if !v.contains(&q.foco) { q.foco = q.abajo_act().filter(|_| q.foco == id && !v.is_empty()).unwrap_or(v[0]); }
-                self.pestanas.insert(i, q);
-            } else if i < self.activa || self.activa >= self.pestanas.len() { self.activa = self.activa.saturating_sub(1); }
         }
         if self.pestanas.is_empty() { self.salir(el); return; }
         self.ordenar();
@@ -1185,7 +1106,7 @@ impl App {
 
     // ── Órdenes ───────────────────────────────────────────────────────────────
     fn ejecutar(&mut self, o: Orden, panel: u32, el: &ActiveEventLoop) {
-        if let Some(p) = self.pestanas.get_mut(self.activa) { if panel != 0 && self.paneles.contains_key(&panel) { p.foco = panel; } }
+        if let Some(p) = self.pestanas.get_mut(self.activa) { if panel != 0 && self.paneles.contains_key(&panel) { p.enfocar(panel); } }
         let viva = |s: &Self| s.paneles.get(&panel).and_then(|p| p.viva.as_ref()).map(|t| (t.term.clone(), t.comun.clone()));
         let cmd_de = |s: &Self, id: u32| viva(s).and_then(|(_, c)| c.estado.lock().bloques.iter().find(|b| b.id == id).map(|b| b.cmd.clone()));
         match o {
@@ -1270,7 +1191,9 @@ impl App {
                     if c.estado.lock().fase == Fase::Prompt { self.teclear(b"\x0c"); }
                 }
             }
-            Orden::Dividir(l) => self.dividir(l),
+            Orden::Dividir(l) => self.dividir(Some(l)),
+            Orden::Juntar(con, _) => self.agrupar_abajo(panel, Some(con)),
+            Orden::Separar => self.agrupar_abajo(panel, None),
             Orden::CerrarPanel => self.pedir_cierre(Cierre::Panel(panel), el),
             Orden::AbrirFuera(p) => abrir_fuera(&p.to_string_lossy()),
             Orden::Editar(p) => {
@@ -1331,8 +1254,7 @@ impl App {
     }
     pub fn ir_a(&mut self, id: u32) {
         if let Some(i) = self.pestanas.iter().position(|p| p.todas().contains(&id)) {
-            self.pestanas[i].foco = id;
-            if let Some(a) = &mut self.pestanas[i].abajo { if let Some(j) = a.ids.iter().position(|x| *x == id) { a.act = j; a.visible = true; } }
+            self.pestanas[i].enfocar(id);
             self.activar(i);
         }
     }
@@ -1385,8 +1307,8 @@ impl App {
             Accion::FiltroUso(f) => { let d = self.uso.as_ref().map(|u| u.dias).unwrap_or(30); self.resumir(d, f) }
             Accion::Abajo => self.alternar_abajo(),
             Accion::AbajoNueva => self.nueva_abajo(),
-            Accion::AbajoIr(i) => { let p = &mut self.pestanas[self.activa]; if let Some(a) = &mut p.abajo { if i < a.ids.len() { a.act = i; p.foco = a.ids[i]; } } self.al_enfocar(); }
-            Accion::AbajoCerrar(i) => if let Some(id) = self.pestanas[self.activa].abajo.as_ref().and_then(|a| a.ids.get(i).copied()) { self.pedir_cierre(Cierre::Panel(id), el); },
+            Accion::AbajoIr(id) => self.ir_a(id),
+            Accion::AbajoCerrar(id) => self.pedir_cierre(Cierre::Panel(id), el),
             Accion::BordeAbajo => self.arrastre = Arrastre::Abajo,
             Accion::Completar(i) => self.aplicar(i, false),
             Accion::Carpetas(id) => self.abrir_selector(id, false),
@@ -1518,7 +1440,7 @@ impl App {
         }
         // «Ctrl++» se escribe con Mayús en muchos teclados: se acepta igual.
         let at = self.cfg.atajos.de(&combo).or_else(|| match k { Key::Character(s) if ct && !al => self.cfg.atajos.de(&format!("ctrl+{s}")), _ => None });
-        if let Some(a) = at { self.atajo(a, panel, el); return; }
+        if let Some(a) = at.filter(|a| self.aplica(*a)) { self.atajo(a, panel, el); return; }
         if ct && !al && !sh {
             let n = self.pestanas.len();
             match k {
@@ -1529,7 +1451,8 @@ impl App {
             if let Some(i) = c.parse::<usize>().ok().filter(|i| (1..=9).contains(i)) { self.activar(i - 1); return; }
         }
         if ct && al && !sh {
-            if let Key::Named(n @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::ArrowUp | NamedKey::ArrowDown)) = k { self.mover_foco(*n); return; }
+            let d = match k { Key::Named(NamedKey::ArrowLeft) => Some(Hacia::Izquierda), Key::Named(NamedKey::ArrowRight) => Some(Hacia::Derecha), Key::Named(NamedKey::ArrowUp) => Some(Hacia::Arriba), Key::Named(NamedKey::ArrowDown) => Some(Hacia::Abajo), _ => None };
+            if let Some(d) = d.filter(|d| self.aplica(Atajo::Ir(*d))) { self.mover_foco(d); return; }
         }
         // Campos de texto propios
         if let Some((q, t)) = &mut self.renombra {
@@ -1669,6 +1592,9 @@ impl App {
             Atajo::CerrarPanel => self.ejecutar(Orden::CerrarPanel, panel, el),
             Atajo::Siguiente => self.activar((self.activa + 1) % n),
             Atajo::Anterior => self.activar((self.activa + n - 1) % n),
+            Atajo::Dividir => self.dividir(None),
+            Atajo::Ir(d) => self.mover_foco(d),
+            Atajo::Borde(d) => self.mover_borde(d),
             Atajo::DividirLado => self.ejecutar(Orden::Dividir(true), panel, el),
             Atajo::DividirAbajo => self.ejecutar(Orden::Dividir(false), panel, el),
             Atajo::Copiar => self.copiar_seleccion(),
@@ -1712,21 +1638,6 @@ impl App {
         }
         self.paneles.get_mut(&f).unwrap().bloque = b;
         self.repintar();
-    }
-    fn mover_foco(&mut self, d: NamedKey) {
-        let f = self.foco();
-        let Some(z) = self.paneles.get(&f).map(|p| p.zona) else { return };
-        let c = |r: Rect| (r.0 + r.2 / 2, r.1 + r.3 / 2);
-        let (x, y) = c(z);
-        let mut h = vec![];
-        h.extend(self.pestanas[self.activa].visibles());
-        let mejor = h.into_iter().filter(|&i| i != f).filter_map(|i| {
-            let r = self.paneles.get(&i)?.zona;
-            let (a, b) = c(r);
-            let ok = match d { NamedKey::ArrowLeft => r.0 + r.2 <= z.0, NamedKey::ArrowRight => r.0 >= z.0 + z.2, NamedKey::ArrowUp => r.1 + r.3 <= z.1, _ => r.1 >= z.1 + z.3 };
-            ok.then_some(((a - x).abs() + (b - y).abs(), i))
-        }).min();
-        if let Some((_, i)) = mejor { self.pestanas[self.activa].foco = i; self.repintar(); }
     }
 
     // ── Ratón ─────────────────────────────────────────────────────────────────
@@ -1781,12 +1692,9 @@ impl App {
             Arrastre::Nota => { self.arrastrar_nota(); return; }
             Arrastre::Fila(q) => { if (self.clics.1.0 - x).abs() + (self.clics.1.1 - y).abs() > 6.0 * s { self.arrastrar_fila(&q); } return; }
             Arrastre::Divisor(d) => {
-                let (mut v, mut dv) = (vec![], vec![]);
-                let z = self.pestanas[self.activa].zonas(self.g.as_ref().map(|g| g.contenido).unwrap_or_default()).0;
-                self.pestanas[self.activa].raiz.repartir(z, &mut v, &mut dv);
-                if let Some((_, lado, _, r)) = dv.into_iter().find(|q| q.0 == d) {
-                    let p = if lado { (x - r.0 as f32) / r.2 as f32 } else { (y - r.1 as f32) / r.3 as f32 };
-                    self.pestanas[self.activa].raiz.mover(d, p);
+                if let Some(v) = self.reparto().divs.into_iter().find(|v| v.id == d) {
+                    let r = v.de;
+                    self.pestanas[self.activa].mover(d, if v.lado { (x - r.0 as f32) / r.2 as f32 } else { (y - r.1 as f32) / r.3 as f32 });
                 }
                 self.repintar();
                 return;
@@ -1825,7 +1733,7 @@ impl App {
             }
         }
         if self.cfg.foco_raton && self.menu.is_none() && self.paleta.is_none() && self.completa.is_none() && self.selector.is_none() && self.renombra.is_none() && self.campo == Campo::Ninguno {
-            if let Some((Accion::Panel(id), _)) = self.zona_en(x, y) { if id != self.foco() && self.pestanas[self.activa].visibles().contains(&id) { self.pestanas[self.activa].foco = id; self.repintar(); } }
+            if let Some((Accion::Panel(id), _)) = self.zona_en(x, y) { if id != self.foco() && self.pestanas[self.activa].visibles().contains(&id) { self.pestanas[self.activa].enfocar(id); self.repintar(); } }
         }
         self.mirar_enlace();
         let palabra = self.mirar_palabra();
@@ -1929,7 +1837,7 @@ impl App {
         match (z, n) {
             (Some(Accion::Panel(id)), _) => {
                 self.campo = Campo::Ninguno;
-                if self.foco() != id { self.pestanas[self.activa].foco = id; self.repintar(); }
+                if self.foco() != id { self.pestanas[self.activa].enfocar(id); self.repintar(); }
                 if self.charla(id).is_some() {
                     match n { 0 => { let sh = self.mods.shift_key(); let campo = self.pulsar_charla(id, x, y, k, sh); self.arrastre = Arrastre::Charla(id, campo); self.repintar(); } 1 => if self.cfg.clic_central { self.pegar(true) }, _ => self.menu_charla(id, x, y) }
                     return;
@@ -1965,6 +1873,7 @@ impl App {
             (Some(Accion::Pestana(i) | Accion::CerrarPestana(i)), 2) => self.menu_pestana(i, x, y),
             (Some(Accion::NuevaPestana | Accion::MenuNueva), 2) => self.menu_nueva(x, y),
             (Some(Accion::Grupo(g)), 2) => self.menu_grupo(g, x, y),
+            (Some(Accion::AbajoIr(id) | Accion::AbajoCerrar(id)), 2) => self.menu_abajo(id, x, y),
             (Some(Accion::Arbol(p, dir)), 2) => { self.fin_renombre(true); self.menu_archivo(p, dir, true, x, y) }
             // Se abre al soltar: si se mueve, es que se lo quieren llevar.
             (Some(Accion::Arbol(p, dir)), 0) => {
@@ -1978,7 +1887,7 @@ impl App {
             (Some(Accion::Memoria(q @ (crate::memoria::vista::Toque::Ver(_) | crate::memoria::vista::Toque::Plegar(_)))), 0) => { self.fin_renombre(true); self.arrastre = Arrastre::Fila(q); }
             (Some(Accion::Memoria(q)), 2) => { self.fin_renombre(true); self.menu_memoria(q, x, y); }
             (Some(Accion::Rodar(id)), n) => {
-                if self.foco() != id { self.pestanas[self.activa].foco = id; }
+                if self.foco() != id { self.pestanas[self.activa].enfocar(id); }
                 if n == 0 && let Some((a, al)) = self.asa(id) {
                     // Fuera del asa, salta hasta ahí y se sigue desde su mitad.
                     let de = if y >= a && y < a + al { y - a } else { al / 2.0 };
@@ -1988,7 +1897,7 @@ impl App {
                 self.repintar();
             }
             (Some(Accion::Vista(id, Boton::Carril)), n) => {
-                if self.foco() != id { self.pestanas[self.activa].foco = id; }
+                if self.foco() != id { self.pestanas[self.activa].enfocar(id); }
                 if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()).filter(|_| n == 0) { v.agarrar(x, y); self.arrastre = Arrastre::Carril(id); }
                 self.repintar();
             }
@@ -2158,10 +2067,10 @@ impl App {
         let id = match donde { Some((x, y)) => match self.zona_en(x, y) { Some((Accion::Panel(id) | Accion::Charla(id, _), _)) => id, _ if self.panel().is_some_and(|p| p.propia == Some(Propia::Ajustes)) && !(self.con_barra() && x < self.cfg.ancho_barra * self.g.as_ref().map_or(1.0, |g| g.s)) => self.foco(), _ => return }, None => self.foco() };
         let Some(p) = self.paneles.get(&id) else { return };
         if p.propia == Some(Propia::Ajustes) { self.poner_foto(&v[0]); self.repintar(); return; }
-        if p.charla.is_some() { self.pestanas[self.activa].foco = id; self.adjuntos(id, Ok(v), String::new()); return; }
+        if p.charla.is_some() { self.pestanas[self.activa].enfocar(id); self.adjuntos(id, Ok(v), String::new()); return; }
         if p.viva.is_none() { return; }
         let t: String = v.iter().map(|r| format!("{} ", p.shell.citar(&r.to_string_lossy()))).collect();
-        self.pestanas[self.activa].foco = id;
+        self.pestanas[self.activa].enfocar(id);
         self.pegar_texto(&t);
         self.repintar();
     }
@@ -2277,7 +2186,7 @@ impl App {
                 if va(&t) && id != self.foco() { v.push(Entrada { icono: ag.map(|a| a.icono).unwrap_or(Icono::Terminal), color: ag.map(|a| a.color), texto: t, detalle: p.grupo.and_then(|g| self.grupos.iter().find(|x| x.id == g)).map(|g| g.nombre.clone()).unwrap_or_else(|| "Abierta".into()), destino: Destino::Panel(id) }); }
             }
         }
-        for a in TODOS.iter().filter(|a| a.0 != Atajo::Paleta && va(a.2)) { v.push(Entrada { icono: Icono::Derecha, color: None, texto: a.2.into(), detalle: self.cfg.atajos.bonito(a.0), destino: Destino::Atajo(a.0) }); }
+        for a in TODOS.iter().filter(|a| a.0 != Atajo::Paleta && va(a.2) && self.aplica(a.0)) { v.push(Entrada { icono: Icono::Derecha, color: None, texto: a.2.into(), detalle: self.cfg.atajos.bonito(a.0), destino: Destino::Atajo(a.0) }); }
         if va("Conectar agentes Instalar") { v.push(Entrada { icono: Icono::Enchufe, color: None, texto: "Conectar agentes".into(), detalle: String::new(), destino: Destino::Conectar }); }
         if pal.is_empty() { return v; }
         for s in self.indice.sesiones.iter().filter(|s| !self.indice.fuera.contains(&s.id) && (va(&s.titulo) || va(&corta(&s.cwd)))).take(8) {
@@ -2414,6 +2323,20 @@ fn direccion(s: &str) -> Option<(usize, usize, String)> {
     }
     if u.ends_with("//") { return None; }
     Some((s[..i].chars().count(), u.chars().count(), format!("{pre}{u}")))
+}
+#[cfg(test)]
+mod pruebas_guardado {
+    use super::*;
+    #[test]
+    fn el_panel_de_abajo_de_antes_se_abre() {
+        let h = |c: &str| format!(r#"{{"Hoja":{{"cwd":"{c}","nombre":"","sesion":null}}}}"#);
+        let lee = |nodos: String| serde_json::from_str::<GAbajo>(&format!(r#"{{"nodos":[{nodos}],"act":1,"visible":true,"alto":0.3}}"#)).unwrap();
+        // Antes, una lista de terminales sueltas; ahora cada nodo puede ser un grupo.
+        let v = lee(format!("{},{}", h("/a"), h("/b")));
+        assert!(v.act == 1 && v.nodos.iter().all(|n| matches!(n, GNodo::Hoja { .. })));
+        let n = lee(format!(r#"{{"Div":{{"lado":true,"r":0.5,"a":{},"b":{}}}}},{}"#, h("/a"), h("/b"), h("/c")));
+        assert!(n.nodos.len() == 2 && matches!(n.nodos[0], GNodo::Div { lado: true, .. }));
+    }
 }
 #[cfg(test)]
 mod pruebas_enlace {
@@ -2578,6 +2501,7 @@ impl ApplicationHandler<Aviso> for App {
                 if let Some(p) = self.paneles.get_mut(&id) { let antes = std::mem::replace(&mut p.cwd, d); self.seguir_carpeta(id, &antes); }
             }
             Aviso::ComandoTerminado(id) => {
+                if let Some(p) = self.paneles.get_mut(&id) && std::mem::take(&mut p.viene_agente) { self.repintar(); }
                 self.termino_en(id);
                 let u = self.paneles.get(&id).and_then(|p| p.viva.as_ref()).and_then(|t| { let e = t.comun.estado.lock(); let n = e.bloques.len(); let b = e.bloques.back()?; Some((b.cmd.clone(), b.cwd.clone(), b.salida, if n > 1 { e.bloques[n - 2].cmd.clone() } else { String::new() })) });
                 if let (Some((c, d, s, p)), Some(n)) = (u, self.paneles.get(&id).map(|p| p.shell as usize)) { self.memoria[n].anotar(&c, &d, s, &p); }

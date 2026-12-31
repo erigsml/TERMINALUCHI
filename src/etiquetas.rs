@@ -139,7 +139,7 @@ impl App {
     pub fn abrir_selector(&mut self, id: u32, ramas: bool) {
         if self.selector.take().is_some_and(|s| s.panel == id && s.ramas == ramas) { self.repintar(); return; }
         let i = self.activa;
-        if let Some(p) = self.pestanas.get_mut(i) { p.foco = id; }
+        if let Some(p) = self.pestanas.get_mut(i) { p.enfocar(id); }
         let a = if ramas { Accion::Ramas(id) } else { Accion::Carpetas(id) };
         let Some(r) = self.g.as_ref().and_then(|g| g.zonas.iter().find(|z| z.1 == a).map(|z| z.0)) else { return };
         let base = self.cwd(id);

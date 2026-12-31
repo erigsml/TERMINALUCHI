@@ -2,6 +2,18 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Novedades
+
+- Varias terminales en mosaico: Ctrl+Mayús+Enter divide la activa por su lado más largo, Alt+flechas te lleva a la de al lado y Alt+Mayús+flechas mueve su borde. La activa lleva un borde de color. Las teclas se cambian en Ajustes → Atajos.
+- En el panel de abajo puedes ver varias terminales a la vez, una al lado de otra. Divide una, o haz clic derecho en la lista para juntarla con otra o separarla.
+
+### Cambios
+
+- El panel «Terminal» de abajo ya no sale en una pestaña que solo tiene terminales. Sigue con los agentes, los chats y los archivos, y mientras te queden terminales abiertas en él.
+- Un proyecto sin agente abre sus terminales en mosaico.
+
 ## [0.9.2] - 2026-12-29
 
 ### Arreglos
