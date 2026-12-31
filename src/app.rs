@@ -156,7 +156,7 @@ pub enum Destino {
 /// Una fila de la paleta de comandos.
 pub struct Entrada { pub icono: Icono, pub color: Option<u32>, pub texto: String, pub detalle: String, pub destino: Destino }
 #[derive(PartialEq, Clone, Debug)]
-enum Arrastre { Nada, /** Seleccionando en el chat; `true`: en el campo de escribir. */ Charla(u32, bool), Seleccion(u32), Raton(u32, u8), Divisor(u32), Barra, Abajo, Vista(u32), /** La barra o la miniatura de un archivo. */ Carril(u32), /** La barra de una terminal, y a qué altura del asa se tomó. */ Rodar(u32, f32), Pestana(usize), Riel(&'static str, i32, i32), Rueda(Rect, bool), /** Un archivo y si al soltarlo sin mover se abre (`true`: es una carpeta). */ Archivo(PathBuf, Option<bool>), /** El grafo de la memoria. */ Memoria,
+enum Arrastre { Nada, /** Seleccionando en el chat; `true`: en el campo de escribir. */ Charla(u32, bool), Seleccion(u32), Raton(u32, u8), Divisor(u32), Barra, Abajo, Vista(u32), /** La barra o la miniatura de un archivo. */ Carril(u32), /** La barra de una terminal, y a qué altura del asa se tomó. */ Rodar(u32, f32), /** La de un programa que lleva su historial, y a qué altura de la ventana se tomó. */ Jalar(u32, f32), Pestana(usize), Riel(&'static str, i32, i32), Rueda(Rect, bool), /** Un archivo y si al soltarlo sin mover se abre (`true`: es una carpeta). */ Archivo(PathBuf, Option<bool>), /** El grafo de la memoria. */ Memoria,
     /** El texto de una nota. */ Nota, /** Una fila de su árbol. */ Fila(crate::memoria::vista::Toque),
 }
 pub struct Busqueda { pub texto: String, regex: Option<RegexSearch>, pub hay: bool, nuevo: bool }
@@ -293,6 +293,8 @@ pub struct App {
     pub node: Option<String>,
     pub dueno: Option<std::fs::File>,
     rueda: f32,
+    /// Mientras se jala la barra de un programa: cuándo toca el próximo paso y la fracción que quedó.
+    jala: Option<(Instant, f32)>,
     inicio: Instant,
     pintado: bool,
     #[cfg(feature = "pruebas")]
@@ -318,7 +320,7 @@ impl App {
             arbol: Arbol::default(), lee_git: Default::default(), indice: Indice::default(), indexando: false, externos: vec![], conectar: Default::default(), elige: Default::default(), bienvenida: None, mem: None, repite: false, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
-            busca: None, dictado: Default::default(), pulir: Default::default(), enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, lupa: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, funde: Default::default(), repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
+            busca: None, dictado: Default::default(), pulir: Default::default(), enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, lupa: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, funde: Default::default(), repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, jala: None, inicio, pintado: false, cfg,
             #[cfg(feature = "pruebas")]
             guion: (std::env::var("TLU_GUION").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default().lines().map(String::from).collect(), inicio),
             #[cfg(feature = "pruebas")]
@@ -1728,6 +1730,7 @@ impl App {
             }
             Arrastre::Carril(id) => { if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.tirar(y); } self.repintar(); return; }
             Arrastre::Rodar(id, de) => { self.rodar(id, y - de); return; }
+            Arrastre::Jalar(..) => { self.repintar(); return; }
             Arrastre::Vista(id) => {
                 if id == crate::lupa::LUPA { if let Some(q) = &mut self.lupa { q.v.arrastrar(x, y, x - antes.0, y - antes.1); } }
                 else if let Some(v) = self.paneles.get_mut(&id).and_then(|p| p.vista.as_mut()) { v.arrastrar(x, y, x - antes.0, y - antes.1); }
@@ -1784,7 +1787,40 @@ impl App {
         if i != self.sobre { self.sobre = i; self.repintar(); }
         else if matches!(z, Some((Accion::Panel(_), _))) && self.g.as_ref().is_some_and(|g| g.fila_bloque(y) != g.fila_bloque(antes.1)) { self.repintar(); }
     }
-    pub fn rodando(&self, id: u32) -> bool { matches!(self.arrastre, Arrastre::Rodar(i, _) if i == id) }
+    pub fn rodando(&self, id: u32) -> bool { matches!(self.arrastre, Arrastre::Rodar(i, _) | Arrastre::Jalar(i, _) if i == id) }
+    /// Cuánto se jaló la barra de ese programa.
+    pub fn jalon(&self, id: u32) -> Option<f32> { match self.arrastre { Arrastre::Jalar(i, de) if i == id => Some(self.raton.1 - de), _ => None } }
+    /// Mientras se sostiene la barra, manda pasos de rueda al ritmo que toque.
+    fn jalar(&mut self) {
+        const CADA: f32 = 0.03;
+        let Some((_, resto)) = self.jala.take() else { return };
+        let Arrastre::Jalar(id, de) = self.arrastre else { return };
+        let (Some(z), Some(s)) = (self.paneles.get(&id).map(|p| p.zona), self.g.as_ref().map(|g| g.s)) else { return };
+        // Si el programa se cerró mientras tanto, no hay a quién mandárselos.
+        if !terminal::rueda_suya(self.modo(id)) { self.arrastre = Arrastre::Nada; self.repintar(); return; }
+        let v = terminal::prisa(self.raton.1 - de, z.3, terminal::asa_suelta(z.1, z.3, 0.0, s).1, s);
+        // Al cambiar de sentido no se arrastra lo que quedaba del otro.
+        let resto = if resto * v < 0.0 { 0.0 } else { resto } + v * CADA;
+        let n = resto.trunc();
+        // Como si la rueda girara donde se tomó la barra, aunque el ratón ya esté más allá.
+        let raton = self.raton;
+        self.raton.1 = de;
+        self.pasar_rueda(id, n as i32 * 3);
+        self.raton = raton;
+        self.jala = Some((Instant::now() + Duration::from_secs_f32(CADA), if v == 0.0 { 0.0 } else { resto - n }));
+    }
+    /// Le pasa esas líneas de rueda a un programa que las entiende. `false`: no es de esos.
+    fn pasar_rueda(&mut self, id: u32, n: i32) -> bool {
+        let m = self.modo(id);
+        if m.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() {
+            for _ in 0..(n.abs() + 2) / 3 { self.informar_raton(id, if n > 0 { 64 } else { 65 }, true, false); }
+        } else if m.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+            let a = m.contains(TermMode::APP_CURSOR);
+            let k: &[u8] = match (n > 0, a) { (true, true) => b"\x1bOA", (true, _) => b"\x1b[A", (_, true) => b"\x1bOB", _ => b"\x1b[B" };
+            if let Some(t) = self.paneles.get(&id).and_then(|p| p.viva.as_ref()) { t.escribir(&k.repeat(n.unsigned_abs() as usize)); }
+        } else { return false; }
+        true
+    }
     /// El asa de la barra de una terminal o de un chat: dónde empieza y cuánto mide.
     fn asa(&self, id: u32) -> Option<(f32, f32)> {
         let p = self.paneles.get(&id)?;
@@ -1837,6 +1873,7 @@ impl App {
                 Arrastre::Barra | Arrastre::Abajo | Arrastre::Divisor(_) => self.guardar(),
                 Arrastre::Archivo(p, Some(dir)) if matches!(self.zona_en(x, y), Some((Accion::Arbol(q, _), _)) if q == p) => { self.arbol.soltar_eleccion(&p); self.accion(Accion::Arbol(p, dir), el) }
                 Arrastre::Archivo(p, None) if self.clics.2 == 1 => if let Some((a, _)) = self.zona_en(x, y) && self.archivo_de(&a) == Some(p) { self.accion(a, el); },
+                Arrastre::Jalar(..) => { self.jala = None; self.repintar(); }
                 Arrastre::Pestana(_) if self.movio => { self.ordenar(); self.guardar(); self.repintar(); }
                 _ => {}
             }
@@ -1914,6 +1951,11 @@ impl App {
                     let de = if y >= a && y < a + al { y - a } else { al / 2.0 };
                     self.arrastre = Arrastre::Rodar(id, de);
                     if y < a || y >= a + al { self.rodar(id, y - de); }
+                } else if n == 0 && terminal::rueda_suya(self.modo(id)) && let (Some(z), Some(s)) = (self.paneles.get(&id).map(|p| p.zona), self.g.as_ref().map(|g| g.s)) {
+                    // Fuera del asa, es como haberla jalado hasta ahí.
+                    let (a, al) = terminal::asa_suelta(z.1, z.3, 0.0, s);
+                    self.arrastre = Arrastre::Jalar(id, if y >= a && y < a + al { y } else { a + al / 2.0 });
+                    self.jala = Some((Instant::now(), 0.0));
                 }
                 self.repintar();
             }
@@ -2157,13 +2199,8 @@ impl App {
         let n = self.rueda.trunc() as i32;
         if n == 0 { return; }
         self.rueda -= n as f32;
-        if m.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() {
-            for _ in 0..(n.abs() + 2) / 3 { self.informar_raton(id, if n > 0 { 64 } else { 65 }, true, false); }
-        } else if m.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
-            let a = m.contains(TermMode::APP_CURSOR);
-            let k: &[u8] = match (n > 0, a) { (true, true) => b"\x1bOA", (true, _) => b"\x1b[A", (_, true) => b"\x1bOB", _ => b"\x1b[B" };
-            if let Some(t) = self.paneles.get(&id).and_then(|p| p.viva.as_ref()) { t.escribir(&k.repeat(n.unsigned_abs() as usize)); }
-        } else if let Some(t) = self.paneles.get(&id).and_then(|p| p.viva.as_ref()) { t.term.lock().scroll_display(Scroll::Delta(n)); self.repintar(); }
+        if self.pasar_rueda(id, n) { return; }
+        if let Some(t) = self.paneles.get(&id).and_then(|p| p.viva.as_ref()) { t.term.lock().scroll_display(Scroll::Delta(n)); self.repintar(); }
     }
 
     /// Sesiones anteriores que se muestran en la barra.
@@ -2442,6 +2479,7 @@ impl ApplicationHandler<Aviso> for App {
         self.paso_guion(el);
         let _ = el;
         if self.tictac.is_some_and(|t| t <= ahora) { self.tic(); }
+        if self.jala.is_some_and(|j| j.0 <= ahora) { self.jalar(); }
         if self.notas.vence().is_some_and(|t| t <= ahora) { self.vencer_tarjetas(); }
         if self.puertos.proxima.is_some_and(|t| t <= ahora) { self.mirar_puertos(); }
         if self.espera.as_ref().is_some_and(|e| e.cuando <= ahora) { self.fin_espera(); }
@@ -2462,7 +2500,7 @@ impl ApplicationHandler<Aviso> for App {
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         #[allow(unused_mut)]
-        let mut t = [self.tictac, self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.pulir.proxima(), self.vence_charla(), self.vence_memoria(), self.espera.as_ref().map(|e| e.cuando), self.formas.as_ref().and_then(|f| f.cede)].into_iter().flatten().min();
+        let mut t = [self.tictac, self.jala.map(|j| j.0), self.pedir_reserva, self.notas.vence(), self.respiro, self.puertos.proxima, self.baul.proxima(), self.pulir.proxima(), self.vence_charla(), self.vence_memoria(), self.espera.as_ref().map(|e| e.cuando), self.formas.as_ref().and_then(|f| f.cede)].into_iter().flatten().min();
         #[cfg(feature = "pruebas")]
         if !self.guion.0.is_empty() { t = Some(t.map_or(self.guion.1, |x| x.min(self.guion.1))); }
         el.set_control_flow(match t { Some(t) => ControlFlow::WaitUntil(t), None => ControlFlow::Wait });

@@ -7,10 +7,12 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 ### Novedades
 
 - Los archivos Markdown (`.md`) se abren ya dibujados, para leerlos cómodo: títulos, listas, tablas, código, imágenes del proyecto y enlaces. Arriba a la derecha pasas al texto sin formato, donde se editan, y de vuelta. Las imágenes de internet no se cargan: quedan como enlace.
+- Barra de desplazamiento también en los programas que ocupan toda la terminal, como Claude Code a pantalla completa o `less`. Jálala hacia arriba o hacia abajo para moverte sin la rueda: cuanto más lejos, más rápido, y al soltarla vuelve al centro.
 
 ### Cambios
 
 - Los botones que solo tienen icono, arriba, en la barra lateral y abajo, dicen qué son al pasar el ratón, con su atajo.
+- La barra de desplazamiento de la terminal ya no se esconde al llegar abajo: se ve siempre que haya algo que subir.
 
 ## [0.10.0] - 2026-12-31
 

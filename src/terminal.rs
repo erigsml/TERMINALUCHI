@@ -7,7 +7,7 @@ use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::{Flags, Hyperlink as EnlaceCelda};
-use alacritty_terminal::term::{Config as CfgTerm, Term};
+use alacritty_terminal::term::{Config as CfgTerm, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, Handler, Hyperlink, Processor, Rgb};
 use crate::pty;
 use crate::shell::Shell;
@@ -267,6 +267,22 @@ pub fn asa(y: i32, alto: i32, filas: usize, historial: usize, sube: usize, s: f3
 pub fn sube_hasta(en: f32, y: i32, alto: i32, al: f32, historial: usize) -> usize {
     let libre = (alto as f32 - al).max(1.0);
     ((1.0 - (en - y as f32) / libre).clamp(0.0, 1.0) * historial as f32).round() as usize
+}
+
+/// ¿El programa lleva su propio historial y se mueve con la rueda? Pasa a pantalla completa, como Claude Code o `less`:
+/// no dice cuánto hay ni por dónde va.
+pub fn rueda_suya(m: TermMode) -> bool { m.contains(TermMode::ALT_SCREEN) && m.intersects(TermMode::MOUSE_MODE | TermMode::ALTERNATE_SCROLL) }
+/// El asa para esos programas: descansa en el centro, se jala hacia un lado y al soltarla vuelve. `d`: cuánto se jaló.
+pub fn asa_suelta(y: i32, alto: i32, d: f32, s: f32) -> (f32, f32) {
+    let al = (alto as f32 * 0.16).max(24.0 * s).min(alto as f32);
+    let libre = (alto as f32 - al) / 2.0;
+    (y as f32 + libre + d.clamp(-libre, libre), al)
+}
+/// Pasos de rueda por segundo según cuánto se jaló: más lejos, más rápido. Positivo es hacia arriba.
+pub fn prisa(d: f32, alto: i32, al: f32, s: f32) -> f32 {
+    if d.abs() < 3.0 * s { return 0.0; }
+    let k = (d.abs() / ((alto as f32 - al) / 2.0).max(1.0)).min(1.0);
+    -d.signum() * (3.0 + 42.0 * k * k)
 }
 
 /// Busca secuencias OSC de nuestro interés sin importar cómo vengan cortadas.
@@ -626,7 +642,7 @@ mod pruebas {
 
 #[cfg(test)]
 mod pruebas_barra {
-    use super::{asa, sube_hasta};
+    use super::{asa, asa_suelta, prisa, rueda_suya, sube_hasta, TermMode};
     #[test]
     fn llega_a_los_dos_extremos() {
         for (historial, filas) in [(1, 40), (300, 40), (50_000, 40)] {
@@ -638,5 +654,16 @@ mod pruebas_barra {
             let al = asa(38, 700, filas, historial, 0, 1.0).1;
             assert_eq!((sube_hasta(-900.0, 38, 700, al, historial), sube_hasta(9000.0, 38, 700, al, historial)), (historial, 0));
         }
+    }
+    #[test]
+    fn la_suelta_descansa_en_el_centro_y_no_se_sale() {
+        let (a, al) = asa_suelta(38, 700, 0.0, 1.0);
+        assert_eq!(a + al / 2.0, 388.0);
+        assert_eq!((asa_suelta(38, 700, -9000.0, 1.0).0, asa_suelta(38, 700, 9000.0, 1.0).0 + al), (38.0, 738.0));
+        assert_eq!(prisa(0.0, 700, al, 1.0), 0.0);
+        assert!(prisa(-50.0, 700, al, 1.0) > 0.0 && prisa(50.0, 700, al, 1.0) < 0.0, "hacia arriba sube");
+        assert!(prisa(-200.0, 700, al, 1.0) > prisa(-50.0, 700, al, 1.0) && prisa(-9000.0, 700, al, 1.0) == 45.0);
+        assert!(prisa(-9.0, 10, asa_suelta(0, 10, 0.0, 1.0).1, 1.0).is_finite(), "en un panel mínimo");
+        assert!(rueda_suya(TermMode::ALT_SCREEN | TermMode::MOUSE_REPORT_CLICK) && !rueda_suya(TermMode::MOUSE_REPORT_CLICK) && !rueda_suya(TermMode::ALT_SCREEN));
     }
 }

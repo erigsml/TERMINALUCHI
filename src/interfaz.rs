@@ -1502,14 +1502,20 @@ impl App {
             g.txt(l, s, (q.0 + g.p(13.0)) as f32, (q.1 + al / 2) as f32 + 4.2 * g.s, 12.0, t.texto);
             g.icono(l, Icono::Abajo, (q.0 + w - g.p(15.0)) as f32, (q.1 + al / 2) as f32, 11.0, t.tenue);
         }
-        // Barra de desplazamiento. Al final del todo solo sale con el ratón encima. Los píxeles del borde son para agrandar la ventana.
+        // Barra de desplazamiento, siempre a la vista si hay algo que subir; al final del todo, más tenue. Los píxeles del borde son para agrandar la ventana.
         if !alterna {
             let en = g.zona(g.carril(r), Accion::Rodar(id)) || self.rodando(id);
-            if term.history_size() > 0 && (off > 0 || en) {
+            if term.history_size() > 0 {
                 let (y, al) = terminal::asa(r.1, r.3, filas, term.history_size(), off as usize, g.s);
                 let an = g.p(if en { 7.0 } else { 4.0 });
-                l.redondo(dx - g.p(5.0) - an, y as i32, an, al as i32, an as f32 / 2.0, t.tenue, if en { 200 } else { 130 });
+                l.redondo(dx - g.p(5.0) - an, y as i32, an, al as i32, an as f32 / 2.0, t.tenue, if en { 200 } else if off > 0 { 130 } else { 90 });
             }
+        } else if terminal::rueda_suya(c.mode) {
+            // Siempre a la vista, tenue: no depende de lo que haya escrito y no estorba al retocar solo unas filas.
+            let en = g.zona(g.carril(r), Accion::Rodar(id)) || self.rodando(id);
+            let (y, al) = terminal::asa_suelta(r.1, r.3, self.jalon(id).unwrap_or(0.0), g.s);
+            let an = g.p(if en { 7.0 } else { 4.0 });
+            l.redondo(dx - g.p(5.0) - an, y as i32, an, al as i32, an as f32 / 2.0, t.tenue, if en { 200 } else { 90 });
         }
     }
 
