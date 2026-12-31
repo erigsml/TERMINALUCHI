@@ -187,7 +187,7 @@ impl App {
             return self.texto_en(f, &if pegado { format!(" {t}") } else { t.into() });
         }
         let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-        if self.paneles.get(&f).is_some_and(|p| p.vista.is_some()) { return self.texto_en(f, &(t + " ")); }
+        if self.paneles.get(&f).is_some_and(|p| p.vista.as_ref().is_some_and(|v| !v.leyendo())) { return self.texto_en(f, &(t + " ")); }
         // El espacio va aparte: las shells dejan marcado lo pegado hasta la siguiente tecla.
         if self.paneles.get(&f).is_some_and(|p| p.viva.is_some()) { self.texto_en(f, &t); return self.teclear_en(f, b" "); }
         self.copiar(t);

@@ -147,7 +147,13 @@ fn celdas(l: &str) -> Vec<String> { l.trim().trim_start_matches('|').trim_end_ma
 fn es_raya_de_tabla(l: &str) -> bool { l.contains('-') && l.contains('|') && l.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) }
 
 /// Una respuesta entera. `foto`: el tamaño con que se verá una imagen del equipo, si es una.
-pub fn componer(t: &str, ancho: f32, s: f32, foto: &mut dyn FnMut(&str) -> Option<(PathBuf, i32, i32)>, m: Medir) -> Hoja {
+pub fn componer(t: &str, ancho: f32, s: f32, foto: &mut dyn FnMut(&str) -> Option<(PathBuf, i32, i32)>, m: Medir) -> Hoja { componer_con(t, ancho, s, &CHICOS, foto, m) }
+/// Títulos de primer, segundo y tercer nivel: letra, alto del renglón y aire de encima.
+type Titulos = [(f32, f32, f32); 3];
+const CHICOS: Titulos = [(18.0, 28.0, 5.0), (16.0, 26.0, 5.0), (14.0, 23.0, 5.0)];
+/// Los de un documento.
+pub const GRANDES: Titulos = [(25.0, 36.0, 12.0), (19.5, 30.0, 14.0), (15.5, 25.0, 8.0)];
+pub fn componer_con(t: &str, ancho: f32, s: f32, titulos: &Titulos, foto: &mut dyn FnMut(&str) -> Option<(PathBuf, i32, i32)>, m: Medir) -> Hoja {
     let mut h = Hoja::default();
     let p = |v: f32| (v * s).round() as i32;
     let alto = p(21.0);
@@ -189,10 +195,13 @@ pub fn componer(t: &str, ancho: f32, s: f32, foto: &mut dyn FnMut(&str) -> Optio
         if u.starts_with("![") { if let Some((_, r, n)) = enlace(&u[1..]) { if n + 1 == u.len() { if let Some((ruta, w, a)) = foto(&r) { h.adornos.push(((0, h.h + p(3.0), w, a), Adorno::Foto(ruta))); h.h += a + p(8.0); continue; } } } }
         let tit = u.trim_start_matches('#');
         if tit.len() < u.len() && u.len() - tit.len() <= 6 && tit.starts_with(' ') {
-            let (tam, al) = match u.len() - tit.len() { 1 => (18.0, 28.0), 2 => (16.0, 26.0), _ => (14.0, 23.0) };
-            if !h.lineas.is_empty() { h.h += p(5.0); }
+            let (tam, al, aire) = titulos[(u.len() - tit.len()).min(3) - 1];
+            if !h.lineas.is_empty() { h.h += p(aire); }
+            let de = h.lineas.len();
             let v = dentro(&mut h, tit.trim().trim_end_matches('#').trim_end(), Estilo::de(UI_B, tam, Tono::Texto));
             fluir(&mut h, &v, 0.0, ancho, p(al), s, "\n", m);
+            // Los del chat ya van bien con el renglón de siempre.
+            if tam > 19.0 { for l in &mut h.lineas[de..] { l.base += ((tam - LETRA) * 0.36 * s) as i32; } }
             h.h += p(2.0);
             continue;
         }

@@ -1244,6 +1244,8 @@ impl App {
             Boton::Editar => self.ejecutar(Orden::Editar(r), id, el),
             Boton::Ver(sha) => { let (x, y) = self.raton; let z = self.g.as_ref().and_then(|g| g.zonas.iter().rev().find(|z| dentro(z.0, x, y)).map(|z| z.0)).unwrap_or((x as i32, y as i32, 1, 1)); self.asoma = self.asoma.take().filter(|a| a.zona.2 > 0); self.asomar(r, sha, z, true); return; }
             Boton::Abrir(r) => self.ver_archivo(r, None, false),
+            Boton::Enlace(u) => self.enlace_lector(id, &u),
+            Boton::CopiarCodigo(n) => if let Some(t) = v.lector.codigo(n) { self.copiar(t); },
             Boton::Color(c) => self.menu_color(id, c),
             Boton::Lado => self.menu_lado(id),
             Boton::CopiarPng => self.exportar(r, Some(id), crate::dibujo::Formato::Png, true),

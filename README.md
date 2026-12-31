@@ -149,7 +149,7 @@ Guárdalas en **el Baúl**, cifradas en tu equipo. El agente pide usarlas, tú d
 
 - **Historial, ramas y cambios de Git** sin salir del prompt.
 - **Terminales en mosaico:** la pantalla se reparte sola y <kbd>Alt</kbd> con las flechas te lleva de una a otra.
-- **Proyectos, editor de archivos y puertos en uso.**
+- **Proyectos, editor de archivos, lector de Markdown y puertos en uso.**
 - **Claude Code más claro:** colores a tu gusto y cuánto va lleno el contexto.
 - **Todo sigue ahí** cuando la vuelves a abrir: pestañas y sesiones.
 

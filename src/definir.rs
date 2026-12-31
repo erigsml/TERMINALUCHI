@@ -118,7 +118,7 @@ fn buscar(b: &Busca, abierto: &str) -> Vec<Sitio> {
 impl Vista {
     /// La palabra del código que hay justo bajo el ratón: línea y de qué byte a cuál.
     pub fn palabra_en(&self, x: f32, y: f32) -> Option<(usize, usize, usize)> {
-        if !matches!(self.cont, Contenido::Texto(_)) { return None; }
+        if self.leyendo() || !matches!(self.cont, Contenido::Texto(_)) { return None; }
         let (l, b) = self.letra_en(x, y)?;
         let (a, z) = palabra(&self.lineas()[l].txt, b)?;
         Some((l, a, z))
@@ -177,7 +177,7 @@ impl App {
         if let Some(v) = self.paneles.get_mut(&de).and_then(|p| p.vista.as_mut()).filter(|v| v.ruta != s.ruta) { v.previa = false; }
         self.ver_archivo(s.ruta, None, false);
         let f = self.foco();
-        if let Some(v) = self.paneles.get_mut(&f).and_then(|p| p.vista.as_mut()) { v.destino = Some((s.linea, s.col)); }
+        if let Some(v) = self.paneles.get_mut(&f).and_then(|p| p.vista.as_mut()) { v.codigo |= crate::lector::es_md(&v.ruta); v.destino = Some((s.linea, s.col)); }
         self.repintar();
     }
 }

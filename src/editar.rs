@@ -26,6 +26,8 @@ pub struct Edicion {
 impl Edicion {
     pub fn nueva(base: Base) -> Edicion { Edicion { base, conflicto: false, error: None, deshacer: vec![], rehacer: vec![], guardado: 0, version: 0, pintada: 0, pintando: false, columna: None } }
     pub fn sucio(&self) -> bool { self.deshacer.len() != self.guardado }
+    /// Cambia con cada letra.
+    pub fn version(&self) -> u64 { self.version }
 }
 fn fin_de(a: Pos, s: &str) -> Pos { match s.rfind('\n') { Some(i) => (a.0 + s.matches('\n').count(), s.len() - i - 1), None => (a.0, a.1 + s.len()) } }
 fn clase(c: char) -> u8 { if c.is_whitespace() { 0 } else if c.is_alphanumeric() || c == '_' { 1 } else { 2 } }
@@ -114,7 +116,7 @@ impl Vista {
         self.poner_cursor(p, false);
     }
     pub fn insertar(&mut self, s: &str) {
-        if self.ed.is_none() { return; }
+        if self.ed.is_none() || self.leyendo() { return; }
         let (a, b) = self.rango();
         self.cambiar(a, b, &s.replace("\r\n", "\n").replace('\r', "\n"));
     }
@@ -189,6 +191,7 @@ impl Vista {
     }
     /// Una tecla sobre un archivo editable. Devuelve si la usó.
     pub fn escribir(&mut self, k: &Key, texto: Option<&str>, ct: bool, sh: bool, al: bool) -> bool {
+        if self.leyendo() { return self.tecla(k, ct); }
         if self.ed.is_none() || !matches!(self.cont, Contenido::Texto(_)) { return false; }
         let (_, p) = self.sel.unwrap_or_default();
         let (a, b) = self.rango();
@@ -273,6 +276,7 @@ impl Vista {
         if self.sucio() { return; }
         let igual = self.ed.is_some() && base.is_some() && v.len() == self.lineas().len() && v.iter().zip(self.lineas()).all(|(a, b)| a.txt == b.txt);
         self.cont = Contenido::Texto(v);
+        self.lector.olvidar();
         self.cols = 0;
         match (base, &mut self.ed) {
             (Some(b), Some(e)) if igual => e.base = b,

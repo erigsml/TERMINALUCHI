@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use unicode_width::UnicodeWidthChar;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Boton { Editar, Autores, Historial, Ver(String), Codigo, Fondo, /** `None`: todos. */ Color(Option<u32>), Lado, CopiarPng, Sacar(crate::dibujo::Formato), Nada, Zoom(i8), Guardar, Descartar, Plegar(u32), IrArchivo(u32), Abrir(PathBuf), /** La barra o la miniatura. */ Carril }
+pub enum Boton { Editar, /** Un Markdown, dibujado o como texto. */ Leer(bool), Enlace(String), CopiarCodigo(usize), Autores, Historial, Ver(String), Codigo, Fondo, /** `None`: todos. */ Color(Option<u32>), Lado, CopiarPng, Sacar(crate::dibujo::Formato), Nada, Zoom(i8), Guardar, Descartar, Plegar(u32), IrArchivo(u32), Abrir(PathBuf), /** La barra o la miniatura. */ Carril }
 
 #[derive(Clone, Default, Debug)]
 pub struct Commit { pub sha: String, pub autor: String, pub t: u64, pub msg: String }
@@ -27,7 +27,7 @@ pub enum Contenido { Cargando, Texto(Vec<Linea>), Parche(Box<Parche>, Vec<Linea>
 #[derive(Default)]
 pub struct Git { historial: Vec<Commit>, autores: Vec<Commit>, /** por línea, índice en `autores` */ pub lineas: Vec<u32> }
 impl std::fmt::Debug for Parte { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("Parte") } }
-pub enum Parte { Contenido(Contenido, u64, Option<Base>), Git(Git), Marcas(Vec<Marca>), /** toca volver a colorear lo que se escribe */ Tinta, Tonos(u64, Vec<Linea>), Colores(Vec<(usize, Linea)>) }
+pub enum Parte { Contenido(Contenido, u64, Option<Base>), Git(Git), Marcas(Vec<Marca>), Foto(PathBuf, i32, i32, Vec<u8>), /** toca volver a colorear lo que se escribe */ Tinta, Tonos(u64, Vec<Linea>), Colores(Vec<(usize, Linea)>) }
 
 pub struct Vista {
     pub ruta: PathBuf,
@@ -37,11 +37,12 @@ pub struct Vista {
     pub previa: bool,
     pub cont: Contenido,
     pub git: Git,
-    peso: u64,
+    pub peso: u64,
     turno: u32,
     ver_autores: bool,
     ver_hist: bool,
-    codigo: bool,
+    pub codigo: bool,
+    pub lector: crate::lector::Lector,
     pub desliza: f32,
     hist_desliza: usize,
     pub linea: Option<usize>,
@@ -433,7 +434,7 @@ fn leer_git(p: &Path) -> Option<Git> {
 
 impl Vista {
     pub fn nueva(ruta: PathBuf, commit: Option<String>, previa: bool) -> Vista {
-        Vista { ruta, commit, previa, cont: Contenido::Cargando, git: Git::default(), peso: 0, turno: 0, ver_autores: false, ver_hist: false, codigo: false, desliza: 0.0, hist_desliza: 0, linea: None, sel: None, filas: vec![], cols: 0, ult: 80, pad: 0, ed: None, seguir: false, git_viejo: false, marcas: vec![], en_disco: vec![], carril: Carril::default(), apunta: None, destino: None, asoma: false, zona: (0, 0, 0, 0), margen: 0, celda: (8, 17), zoom: 0.0, centro: (0.0, 0.0), fondo: 0, escala: 1.0, cache: None }
+        Vista { ruta, commit, previa, cont: Contenido::Cargando, git: Git::default(), peso: 0, turno: 0, ver_autores: false, ver_hist: false, codigo: false, lector: Default::default(), desliza: 0.0, hist_desliza: 0, linea: None, sel: None, filas: vec![], cols: 0, ult: 80, pad: 0, ed: None, seguir: false, git_viejo: false, marcas: vec![], en_disco: vec![], carril: Carril::default(), apunta: None, destino: None, asoma: false, zona: (0, 0, 0, 0), margen: 0, celda: (8, 17), zoom: 0.0, centro: (0.0, 0.0), fondo: 0, escala: 1.0, cache: None }
     }
     pub fn nombre(&self) -> String {
         let n = self.ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -461,6 +462,7 @@ impl Vista {
     }
     pub fn recibir(&mut self, turno: u32, p: Parte, id: u32, prox: &Proxy) {
         match p {
+            Parte::Foto(p, w, h, f) => self.lector.poner_foto(p, w, h, f),
             Parte::Tinta => self.tinta(id, prox),
             Parte::Tonos(n, v) => self.tenida(n, v, id, prox),
             _ if turno != self.turno => {}
@@ -513,6 +515,7 @@ impl Vista {
     pub fn girar(&mut self, lineas: f32, x: f32, y: f32) {
         if self.es_imagen() { self.acercar(1.12f32.powf(lineas / 1.5), Some((x, y))); return; }
         if self.ver_hist && x > self.orilla() as f32 { self.hist_desliza = (self.hist_desliza as f32 - lineas).clamp(0.0, self.git.historial.len().saturating_sub(4) as f32) as usize; return; }
+        if self.leyendo() { self.lector.bajar(-lineas * self.celda.1 as f32); return; }
         self.bajar(-lineas);
     }
     pub fn bajar(&mut self, n: f32) { self.desliza = (self.desliza + n).clamp(0.0, (self.filas.len() as f32 - self.caben() as f32 + 3.0).max(0.0)); }
@@ -553,6 +556,7 @@ impl Vista {
         (a.0 == b.0 && a.1 < b.1).then_some(a)
     }
     pub fn pulsar(&mut self, x: f32, y: f32, k: u32, extiende: bool) {
+        if self.leyendo() { return self.lector.pulsar(x, y, k, extiende); }
         self.al_dia();
         if self.es_imagen() { if k == 2 { self.zoom = 0.0; self.centro = (0.0, 0.0); } return; }
         let Some(p) = self.punto(x, y) else { return };
@@ -572,11 +576,13 @@ impl Vista {
     }
     pub fn arrastrar(&mut self, x: f32, y: f32, dx: f32, dy: f32) {
         if self.es_imagen() { self.centro.0 += dx; self.centro.1 += dy; self.zoom = self.escala; return; }
+        if self.leyendo() { return self.lector.arrastrar(x, y, self.zona); }
         self.al_dia();
         if y < self.zona.1 as f32 { self.bajar(-1.0); } else if y > (self.zona.1 + self.zona.3) as f32 { self.bajar(1.0); }
         if let (Some(p), Some(s)) = (self.punto(x, y), &mut self.sel) { s.1 = p; self.linea = Some(p.0); }
     }
     pub fn seleccion(&self) -> Option<String> {
+        if self.leyendo() { return self.lector.seleccion(); }
         let (a, b) = self.sel?;
         let (a, b) = if a <= b { (a, b) } else { (b, a) };
         if a == b { return None; }
@@ -589,6 +595,7 @@ impl Vista {
     }
     /// Siguiente línea con ese texto. Devuelve si hay alguna.
     pub fn buscar(&mut self, q: &str, atras: bool, nuevo: bool) -> bool {
+        if self.leyendo() { return self.lector.buscar(q, atras, nuevo, self.zona.3); }
         let q = q.to_lowercase();
         let n = self.lineas().len();
         if q.is_empty() || n == 0 { return q.is_empty(); }
@@ -619,6 +626,20 @@ impl Vista {
             }
             return true;
         }
+        if self.leyendo() {
+            let (fila, pag) = (self.celda.1 as f32 * 3.0, self.zona.3 as f32 * 0.88);
+            match k {
+                Key::Character(c) if ctrl && c.eq_ignore_ascii_case("a") => self.lector.todo(),
+                Key::Named(ArrowDown) => self.lector.bajar(fila),
+                Key::Named(ArrowUp) => self.lector.bajar(-fila),
+                Key::Named(PageDown | Space) => self.lector.bajar(pag),
+                Key::Named(PageUp) => self.lector.bajar(-pag),
+                Key::Named(Home) => self.lector.bajar(-1e9),
+                Key::Named(End) => self.lector.bajar(1e9),
+                _ => return false,
+            }
+            return true;
+        }
         let pag = self.caben() as f32 - 2.0;
         match k {
             Key::Named(ArrowDown) => self.bajar(if ctrl { 10.0 } else { 1.0 }),
@@ -636,6 +657,7 @@ impl Vista {
             Boton::Autores => self.ver_autores = !self.ver_autores,
             Boton::Historial => { self.ver_hist = !self.ver_hist; self.hist_desliza = 0; }
             Boton::Codigo => { self.codigo = !self.codigo; self.turno = 0; self.cont = Contenido::Cargando; self.sel = None; self.linea = None; self.desliza = 0.0; }
+            Boton::Leer(si) => self.poner_lectura(*si),
             Boton::Fondo => self.fondo = (self.fondo + 1) % 3,
             Boton::Zoom(0) => { self.zoom = 0.0; self.centro = (0.0, 0.0); }
             Boton::Zoom(2) => { let e = self.escala; self.acercar(1.0 / e, None); }
@@ -674,11 +696,18 @@ impl App {
         let mut x = r.0 + r.2 - g.p(8.0);
         let by = r.1 + (hc - q) / 2;
         let svg = ext(&v.ruta) == "svg";
-        let mut bot = |l: &mut Lienzo, g: &mut Grafico, i: Icono, act: bool, b: Boton| { x -= q; g.boton(l, i, (x, by, q, q), 14.0, act, Accion::Vista(id, b)); x -= g.p(2.0); };
+        let mut bot = |l: &mut Lienzo, g: &mut Grafico, i: Icono, act: bool, b: Boton| {
+            x -= q;
+            let s = match b { Boton::Editar => "Abrir en tu editor", Boton::Historial => "Historial", Boton::Autores => "Quién cambió cada línea", Boton::Leer(true) => "Vista de lectura", Boton::Leer(_) => "Texto sin formato", _ => "Código" };
+            g.boton(l, i, (x, by, q, q), 14.0, act, Accion::Vista(id, b));
+            g.rotula((x, by, q, q), s, "");
+            x -= g.p(2.0);
+        };
         if v.commit.is_none() {
             if v.ed.is_none() && matches!(v.cont, Contenido::Texto(_)) { bot(l, g, Icono::Nuevo, false, Boton::Editar); }
             if !v.git.historial.is_empty() { bot(l, g, Icono::Historial, v.ver_hist, Boton::Historial); }
-            if !v.git.lineas.is_empty() && !v.es_imagen() { bot(l, g, Icono::Persona, v.ver_autores, Boton::Autores); }
+            if !v.git.lineas.is_empty() && !v.es_imagen() && !v.leyendo() { bot(l, g, Icono::Persona, v.ver_autores, Boton::Autores); }
+            if v.se_lee() { let si = v.leyendo(); bot(l, g, Icono::Codigo, !si, Boton::Leer(false)); bot(l, g, Icono::Ojo, si, Boton::Leer(true)); }
             if svg { bot(l, g, Icono::Codigo, v.codigo, Boton::Codigo); }
         }
         let mut texto = |l: &mut Lienzo, g: &mut Grafico, s: &str, b: Boton| {
@@ -742,6 +771,7 @@ impl App {
                 }
                 dibujar_imagen(l, g, z, v);
             }
+            Contenido::Texto(_) if v.leyendo() => self.pintar_lector(l, g, id, z, v),
             Contenido::Texto(_) => dibujar_texto(l, g, id, z, v, self.enfocada && self.foco() == id),
             Contenido::Parche(..) => parche::dibujar(l, g, id, z, v),
         }

@@ -1140,7 +1140,7 @@ impl App {
 impl Charla { fn se_puede_mudar(&self) -> bool { self.g.cosas.is_empty() && self.fase == Fase::Libre && self.ocupada.is_none() && self.g.tarea.is_none() } }
 /// Con lo que empieza la nota de un cambio de carpeta.
 pub const AHORA_EN: &str = "Ahora en ";
-fn es_web(u: &str) -> bool { ["http://", "https://", "mailto:"].iter().any(|e| u.starts_with(e)) }
+pub fn es_web(u: &str) -> bool { ["http://", "https://", "mailto:"].iter().any(|e| u.starts_with(e)) }
 /// Lo que hay en el equipo detrás de lo que escribió un agente, quizá con su línea: «src/app.rs:20».
 fn ruta_de(cwd: &Path, u: &str) -> Option<PathBuf> {
     let r = u.strip_prefix("file://").unwrap_or(u);

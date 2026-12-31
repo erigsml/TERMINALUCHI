@@ -21,6 +21,7 @@ mod fuentes;
 mod gestor;
 mod iconos;
 mod interfaz;
+mod lector;
 mod lienzo;
 mod lupa;
 mod memoria;

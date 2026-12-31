@@ -57,6 +57,7 @@ impl Vista {
     fn marca(&self, linea: u32) -> Marca { self.marcas.get(linea as usize).copied().unwrap_or_default() }
     /// Clic en la barra o en la miniatura. Fuera de lo que se ve, va primero hasta ahí.
     pub fn agarrar(&mut self, x: f32, y: f32) {
+        if self.leyendo() { return self.lector.agarrar(y, self.zona); }
         let en_mapa = dentro(self.carril.mapa, x, y);
         let c = &self.carril;
         let (z, (de, al)) = if en_mapa { (c.mapa, c.lupa) } else { (c.barra, c.asa) };
@@ -71,6 +72,7 @@ impl Vista {
         self.carril.agarre = (y, self.desliza, por_px);
     }
     pub fn tirar(&mut self, y: f32) {
+        if self.leyendo() { return self.lector.tirar(y, self.zona); }
         let (y0, desde, por_px) = self.carril.agarre;
         self.desliza = 0.0;
         self.bajar(desde + (y - y0) * por_px);
