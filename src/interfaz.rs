@@ -390,7 +390,7 @@ impl App {
 
     /// Hay algo dibujado encima de las terminales: retocar solo una franja lo borraría.
     fn tapado(&self) -> bool {
-        self.bienvenida.is_some() || self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.lupa.is_some() || self.editor.is_some() || self.baul.visible || self.baul.hay_pedidos() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista()
+        self.dictado.a_la_vista() || self.bienvenida.is_some() || self.menu.is_some() || self.paleta.is_some() || self.asoma.is_some() || self.lupa.is_some() || self.editor.is_some() || self.baul.visible || self.baul.hay_pedidos() || self.confirma.is_some() || self.completa.is_some() || self.selector.is_some() || self.en_enlace.is_some() || self.busca.is_some() || self.puertos.abierto || self.notas.a_la_vista()
     }
     /// Franja de la ventana donde cambió el texto de alguna terminal; `None` si hay que redibujar todo.
     fn franja_nueva(&self, g: &mut Grafico) -> Option<Franja> {
@@ -552,6 +552,7 @@ impl App {
         self.pintar_enlace(l, g);
         self.pintar_lupa(l, g);
         self.pintar_asoma(l, g, h - pie);
+        self.pintar_dictado(l, g, g.contenido);
         self.pintar_notas(l, g, alto);
         self.pintar_puertos(l, g, h - pie);
         self.pintar_pedido(l, g, alto, h - pie);
@@ -628,6 +629,7 @@ impl App {
         let ab = self.baul.abierto();
         g.icono(l, if ab { Icono::Abierto } else { Icono::Candado }, (x + g.p(13.0)) as f32, cy, 13.0, if ab { t.verde } else { t.tenue });
         g.txt(l, "Baúl", (x + g.p(24.0)) as f32, by, 11.5, if en { t.texto } else { t.tenue });
+        if self.cfg.dictado { x = self.pintar_micro(l, g, x - g.p(4.0), y, h); }
         let limite = x - g.p(8.0);
         // Terminales de abajo.
         let (n, ab) = (p.abajo.as_ref().map(|a| a.ids.len()).unwrap_or(0), p.abajo_act().is_some());

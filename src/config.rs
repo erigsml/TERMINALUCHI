@@ -65,6 +65,10 @@ pub struct Config {
     pub memoria: bool,
     pub memoria_carpeta: String,
     pub memoria_indice: f32,
+    /// Dictar con el micrófono: beta, apagado de fábrica.
+    pub dictado: bool,
+    pub dictado_idioma: String,
+    pub dictado_microfono: String,
     pub restaurar: bool,
     pub confirmar: bool,
     /// Minutos sin usar el Baúl para que se cierre solo.
@@ -85,6 +89,7 @@ impl Default for Config {
             etiquetas: true, sugerencias: true, menu_flecha: true, menu_tab: true,
             nueva_pestana: "al_lado".into(), carpeta_nueva: "actual".into(), atenuar: true, foco_raton: false,
             avisos: true, avisos_comandos: true, comando_largo: 20.0, avisos_escritorio: true, empezar: "terminal".into(), bienvenida: false, chat_tamano: 100.0, chat_ancho: 760.0, chat_enviar: "intro".into(), chat_permisos: "preguntar".into(), chat_aparte: false, chat_limpiar: true, chat_limites: true, chat_contexto: 48_000.0, chat_minutos: 5.0, chat_navegador: false, mod_lectura: true, mod_colores: "dracula".into(), mod_fotos: true, mod_uso: true, mod_contexto: true, memoria: true, memoria_carpeta: "propia".into(), memoria_indice: 4000.0, restaurar: true, confirmar: true, baul_minutos: 10.0,
+            dictado: false, dictado_idioma: "es".into(), dictado_microfono: crate::dictado::DEL_SISTEMA.into(),
             atajos: Default::default(), ancho_barra: 236.0, errores: vec![],
         }
     }
@@ -100,7 +105,7 @@ macro_rules! datos {
         fn dato_mut(&mut self, k: &str) -> Option<DatoMut<'_>> { match k { $(stringify!($n) => Some(DatoMut::$t(&mut self.$n)),)* _ => None } }
     } }
 }
-datos!(zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
+datos!(dictado Si, dictado_idioma Txt, dictado_microfono Txt, zoom Num, fuente Txt, fuente_ui Txt, tamano Num, alto_linea Num, tema Txt, tema_sistema Si, tema_claro Txt, tema_oscuro Txt, cursor Txt, respira Si,
     fondo Txt, fondo_intensidad Num, fondo_desenfoque Num, fondo_contraste Si,
     historial Num, rueda Num, copiar_al_seleccionar Si, clic_central Si, shell Txt, etiquetas Si, sugerencias Si, menu_flecha Si, menu_tab Si, nueva_pestana Txt, carpeta_nueva Txt,
     atenuar Si, foco_raton Si, avisos Si, avisos_comandos Si, comando_largo Num, avisos_escritorio Si, empezar Txt, bienvenida Si, chat_tamano Num, chat_ancho Num, chat_enviar Txt, chat_permisos Txt, chat_aparte Si, chat_limpiar Si, chat_limites Si, chat_contexto Num, chat_minutos Num, chat_navegador Si, mod_lectura Si, mod_colores Txt, mod_fotos Si, mod_uso Si, mod_contexto Si, memoria Si, memoria_carpeta Txt, memoria_indice Num, restaurar Si, confirmar Si, baul_minutos Num);
@@ -116,6 +121,7 @@ pub enum Tipo {
     Tema,
     Foto,
     Carpeta,
+    Microfono,
 }
 pub struct Opcion { pub clave: &'static str, pub sec: u8, pub grupo: &'static str, pub nombre: &'static str, pub detalle: &'static str, pub tipo: Tipo }
 
@@ -159,6 +165,9 @@ pub static OPCIONES: &[Opcion] = &[
     op(1, "Al abrir y cerrar", "bienvenida", "Bienvenida al abrir", "Por dónde empezar y lo que puedes hacer. Si no, sale solo la primera vez", Tipo::Si),
     op(1, "Al abrir y cerrar", "restaurar", "Volver a abrir las pestañas", "Recupera pestañas, carpetas y sesiones de la última vez", Tipo::Si),
     op(1, "Al abrir y cerrar", "confirmar", "Preguntar antes de cerrar", "Si hay comandos o agentes en marcha, te los muestra", Tipo::Si),
+    op(1, "Dictado por voz (beta)", "dictado", "Dictar con el micrófono", "Aparece abajo, para la terminal y el chat. Escribe lo que dices, sin enviarlo", Tipo::Si),
+    op(1, "Dictado por voz (beta)", "dictado_idioma", "Idioma", "Uno por dictado. Las palabras en otro idioma pueden salir mal", Tipo::Elige(&[("es", "Español"), ("en", "Inglés"), ("pt", "Portugués"), ("it", "Italiano"), ("fr", "Francés"), ("de", "Alemán")])),
+    op(1, "Dictado por voz (beta)", "dictado_microfono", "Micrófono", "El que te va a escuchar", Tipo::Microfono),
     op(1, "Baúl", "baul_minutos", "Cerrar el Baúl después de", "Minutos sin usarlo. Para abrirlo otra vez pide la clave maestra", num(1.0, 120.0, 1.0, " min")),
     op(2, "Mientras escribes", "etiquetas", "Etiquetas en el prompt", "Node, carpeta, rama y cambios; clic en la carpeta para ir a otra", Tipo::Si),
     op(2, "Mientras escribes", "sugerencias", "Sugerencia en gris", "Completa con tu historial; se acepta con → o Tab", Tipo::Si),
@@ -193,7 +202,7 @@ pub static OPCIONES: &[Opcion] = &[
     op(5, "Mods", "mod_contexto", "Contexto de la conversación", "Encima de donde escribes: cuánto va lleno. Amarillo desde 50 %, rojo desde 75 %. De midudev", Tipo::Si),
 ];
 /// Las que valen en este sistema.
-pub fn opciones() -> impl Iterator<Item = &'static Opcion> { OPCIONES.iter().filter(|o| cfg!(windows) || o.clave != "shell") }
+pub fn opciones() -> impl Iterator<Item = &'static Opcion> { OPCIONES.iter().filter(|o| cfg!(windows) || !matches!(o.clave, "shell" | "dictado_microfono")) }
 pub fn opcion(k: &str) -> Option<&'static Opcion> { OPCIONES.iter().find(|o| o.clave == k) }
 
 pub fn home() -> PathBuf {

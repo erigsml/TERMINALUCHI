@@ -2,6 +2,12 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Novedades
+
+- Dictado por voz, en beta y apagado de fábrica. Actívalo en Ajustes → General → Dictado por voz y sale un micrófono abajo, que vale para la terminal y para el chat, también con Ctrl+Mayús+S. Escribe lo que dices y nunca lo envía ni lo ejecuta. Tu voz se procesa en tu equipo: solo se baja una vez el modelo, de unos 34 MB. Entiende español, inglés, portugués, italiano, francés y alemán, uno por dictado: las palabras en otro idioma pueden salir mal. Usa TinyASR, el modelo de Telegram.
+
 ## [0.9.1] - 2026-12-29
 
 ### Novedades

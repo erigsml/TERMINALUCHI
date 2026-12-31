@@ -140,6 +140,7 @@ Guárdalas en **el Baúl**, cifradas en tu equipo. El agente pide usarlas, tú d
 - **Historial, ramas y cambios de Git** sin salir del prompt.
 - **Paneles, proyectos, editor de archivos y puertos en uso.**
 - **Claude Code más claro:** colores a tu gusto y cuánto va lleno el contexto.
+- **Dictado por voz (beta),** en la terminal y en el chat. Tu voz se procesa en tu equipo. Viene apagado: actívalo en Ajustes → General.
 - **Todo sigue ahí** cuando la vuelves a abrir: pestañas y sesiones.
 
 ## Deja la RAM para lo demás

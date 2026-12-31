@@ -22,6 +22,10 @@ use std::time::{Duration, Instant};
 #[derive(Debug)]
 pub enum Aviso {
     Cambio,
+    /// Lo que va oyendo el dictado, y de cuál es.
+    Dictado(u64, crate::dictado::Dicho),
+    /// Cuánto se ha bajado del modelo de dictado, o cómo acabó.
+    BajaDictado(u64, Option<Result<(), String>>),
     /// Un proceso pide algo del Baúl, o dejó de esperarlo.
     #[cfg_attr(windows, allow(dead_code))]
     Pide(Box<crate::pedidos::Pedido>),

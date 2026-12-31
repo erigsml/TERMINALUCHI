@@ -49,7 +49,7 @@ pub enum Accion {
     Uso, Limites, MirarConsumo, RangoUso(u32), FiltroUso(Option<u8>),
     Panel(u32), Divisor(u32), CopiarSalida(u32, u32),
     /** Qué agente se ve en la lista de modelos. */ Modelos(Option<&'static str>), /** Una sesión en segundo plano. */ VerFondo(String), Ajustes(u8), VerAjustes, Tema(usize), BuscaAjustes, Opcion(&'static str, i32), AbrirOpcion(&'static str), ValorOpcion(&'static str, String), RestablecerOpcion(&'static str), /** El cuadro de la rueda de colores, o el de la luz (`true`). */ Rueda(Rect, bool), Riel(&'static str, i32, i32), Fondo(String), ElegirFoto, Paleta, Elegir(usize), Grupo(u32), Abajo, AbajoNueva, AbajoIr(usize), AbajoCerrar(usize), BordeAbajo, Campana, Editor(Toque), Baul(crate::baul::Toca), Detalles, Lupa(crate::lupa::Toca), GuardarCierre, MenuNueva, Puertos, OtrosPuertos, Puerto(i32, u16, BotonPuerto), ResponderCierre(bool), VerProceso(u32), VerCambios, Dividir(bool), IrNota(u32), CerrarNota(u32), LimpiarNotas, Completar(usize), Carpetas(u32), Ramas(u32), ElegirFila(usize), Vista(u32, Boton), AlFinal(u32), IrInicio(u32, u32), CambiarAtajo(usize), RestablecerAtajo(usize), AbrirConfig,
-    Conectar(crate::conectar::Toca),
+    Conectar(crate::conectar::Toca), Dictado(crate::dictado::Toca),
     Arbol(PathBuf, bool), Menu(Orden), Charla(u32, crate::charla::Boton), BuscarOtro(bool), CerrarBusqueda, VerMemoria, Memoria(crate::memoria::vista::Toque),
 }
 /// Opciones de los menús.
@@ -60,7 +60,7 @@ pub enum Orden {
     RenombrarGrupo(u32), NuevaEnGrupo(u32), Desagrupar(u32), CerrarGrupo(u32), Color(u32, u8), Espacio(usize), EspacioCon(usize, Con), EditarEspacio(usize), EditarGrupo(u32), NuevoProyecto, Reabrir, NuevaTerminal, NuevoChat, AjustesChat, Charla(u32, crate::charla::Boton), NuevaCon(Shell), NuevaSesion(u8),
     AbrirFuera(PathBuf), Editar(PathBuf), CopiarArchivo(Vec<PathBuf>), Insertar(Vec<PathBuf>), Duplicar(Vec<PathBuf>), Papelera(Vec<PathBuf>), PegarEn(PathBuf), Nuevo(PathBuf, bool), RenombrarArchivo(PathBuf), VerEnCarpeta(PathBuf), DeFondo(PathBuf), DuplicarPestana(usize), Pintar(u32, Option<u32>, Option<u32>), EscribirColor(u32, Option<u32>), Lado(u32, u32), Exportar(PathBuf, Option<u32>, crate::dibujo::Formato, bool), TerminalEn(PathBuf), Repetir(u32),
     Memoria(crate::memoria::vista::Gesto),
-    /** La página de los agentes. */ Conectar,
+    /** La página de los agentes. */ Conectar, Dictado(crate::dictado::Toca),
 }
 /// Con qué se abre un proyecto cuando no es con lo suyo.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -309,6 +309,7 @@ pub struct App {
     pub marcas: std::collections::HashMap<String, u32>,
     pub confirma: Option<Confirma>,
     pub baul: crate::baul::Baul,
+    pub dictado: crate::dictado::Dictado,
     /// Próximo cuadro del cursor que respira.
     pub respiro: Option<Instant>,
     /// Repositorio de la carpeta actual, para la barra de abajo.
@@ -373,7 +374,7 @@ impl App {
             arbol: Arbol::default(), lee_git: Default::default(), indice: Indice::default(), indexando: false, externos: vec![], conectar: Default::default(), elige: Default::default(), bienvenida: None, mem: None, repite: false, sub: None, subs_ver: Default::default(), plegadas: vec![], instalados: agentes::instalados(), uso: None, ajustes: 0, temas: vec![], grabando: None, hoja: Default::default(), mural: Default::default(), oscuro: true, historia_lista: false,
             #[cfg(windows)]
             wsl_leida: false,
-            busca: None, enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, lupa: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
+            busca: None, dictado: Default::default(), enfocada: true, notas: Notas::default(), puertos: Puertos::default(), editor: None, asoma: None, lupa: None, espera: None, en_enlace: None, marcas: crate::proyectos::guardadas(), confirma: None, baul: Default::default(), respiro: None, repo: Default::default(), node: None, selector: None, cerradas: vec![], repo_pide: (false, false), todo: std::cell::Cell::new(true), normal: None, geo: Default::default(), portapapeles: None, primario: None, tonos: Default::default(), llevar: None, sacando: (vec![], Instant::now()), tictac: None, cuenta: 0, historia: Default::default(), memoria: crate::shell::TODAS.map(Memoria::cargar), completa: None, dueno, rueda: 0.0, inicio, pintado: false, cfg,
             #[cfg(feature = "pruebas")]
             guion: (std::env::var("TLU_GUION").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default().lines().map(String::from).collect(), inicio),
             #[cfg(feature = "pruebas")]
@@ -1048,7 +1049,7 @@ impl App {
         let Some(t) = c.as_mut().and_then(|c| c.get_contents().ok()).filter(|t| !t.is_empty()) else { return };
         self.pegar_texto(&t);
     }
-    fn pegar_texto(&mut self, t: &str) {
+    pub fn pegar_texto(&mut self, t: &str) {
         let f = self.foco();
         if let Some(c) = self.charla(f) { c.con_campo(|c| c.insertar(t)); self.repintar(); return; }
         if let Some(v) = self.paneles.get_mut(&f).and_then(|p| p.vista.as_mut()) { v.insertar(t); v.tintar(f, &self.proxy); self.repintar(); return; }
@@ -1210,6 +1211,7 @@ impl App {
             Orden::NuevaTerminal => { let c = self.carpeta_nueva(); self.nueva_pestana(c, None) }
             Orden::NuevoChat => self.nuevo_chat(),
             Orden::Charla(id, b) => self.boton_charla(id, b),
+            Orden::Dictado(q) => self.tocar_dictado(q),
             Orden::AjustesChat => { self.accion(Accion::VerAjustes, el); self.ir_a_seccion(4); }
             Orden::Reabrir => self.reabrir(),
             Orden::Conectar => self.tocar_conectar(crate::conectar::Toca::Pagina),
@@ -1392,6 +1394,7 @@ impl App {
             Accion::Carpetas(id) => self.abrir_selector(id, false),
             Accion::Ramas(id) => self.abrir_selector(id, true),
             Accion::ElegirFila(i) => self.elegir_fila(i),
+            Accion::Dictado(q) => self.tocar_dictado(q),
             Accion::Dividir(l) => { let f = self.foco(); self.ejecutar(Orden::Dividir(l), f, el) }
             Accion::VerCambios => {
                 let r = self.repo.0.join(crate::visor::CAMBIOS);
@@ -1499,6 +1502,7 @@ impl App {
         // Con la pregunta de cierre en pantalla, el teclado es solo para ella.
         if self.confirma.is_some() { if esc { self.responder_cierre(false, el); } else if *k == Key::Named(NamedKey::Enter) { if self.hay_sucios() { self.guardar_y_cerrar(el) } else { self.responder_cierre(true, el) } } return; }
         if self.bienvenida.is_some() { self.teclear_bienvenida(k); return; }
+        if esc && self.dictado.a_la_vista() { self.tocar_dictado(crate::dictado::Toca::Cancelar); return; }
         if esc && self.puertos.abierto { self.puertos.abierto = false; self.repintar(); return; }
         if self.eligiendo() && !esc { self.teclear_modelos(k, texto, ct || al); return; }
         if self.menu.is_some() { self.menu = None; self.repintar(); if esc { return; } }
@@ -1518,7 +1522,8 @@ impl App {
         }
         // «Ctrl++» se escribe con Mayús en muchos teclados: se acepta igual.
         let at = self.cfg.atajos.de(&combo).or_else(|| match k { Key::Character(s) if ct && !al => self.cfg.atajos.de(&format!("ctrl+{s}")), _ => None });
-        if let Some(a) = at { self.atajo(a, panel, el); return; }
+        // Con el dictado apagado, su atajo es del programa que esté corriendo.
+        if let Some(a) = at.filter(|a| *a != Atajo::Dictar || self.cfg.dictado) { self.atajo(a, panel, el); return; }
         if ct && !al && !sh {
             let n = self.pestanas.len();
             match k {
@@ -1686,6 +1691,7 @@ impl App {
             Atajo::Historial => { self.barra = true; self.modo_archivos = false; self.accion(Accion::Historial, el) }
             Atajo::Uso => self.accion(Accion::Uso, el),
             Atajo::Memoria => self.abrir_memoria(),
+            Atajo::Dictar => self.tocar_dictado(crate::dictado::Toca::Alternar),
             Atajo::Baul => self.ver_baul(),
             Atajo::Ajustes => self.accion(Accion::VerAjustes, el),
             Atajo::Mas => self.acercar(1),
@@ -2526,6 +2532,8 @@ impl ApplicationHandler<Aviso> for App {
                 if self.reserva.as_ref().is_some_and(|r| r.comun.id.load(Relaxed) == id) { self.reserva = None; }
                 else if self.paneles.contains_key(&id) { self.cerrar_panel(id, el); }
             }
+            Aviso::Dictado(n, d) => self.llega_dictado(n, d),
+            Aviso::BajaDictado(b, fin) => self.llega_baja(b, fin),
             Aviso::Pide(p) => self.llega_pedido(*p),
             Aviso::Charla(id, n, e) => self.de_charla(id, n, *e),
             Aviso::Orden(id, cual, s, fin) => self.de_orden(id, &cual, &s, fin),

@@ -73,6 +73,7 @@ impl App {
         if k == "memoria_carpeta" { let px = self.proxy.clone(); std::thread::spawn(move || { let _ = px.send_event(Aviso::CarpetaMemoria(crate::sistema::elegir_carpeta())); }); return; }
         if self.hoja.abierta == Some(k) { self.hoja.abierta = None; return; }
         self.hoja.lista = match opcion(k).map(|o| &o.tipo) {
+            Some(Tipo::Microfono) => crate::dictado::microfonos(),
             Some(Tipo::Tema) => self.temas.iter().map(|t| t.0.clone()).collect(),
             _ => { let mut v = crate::fuentes::familias(k == "fuente"); v.retain(|f| !f.is_empty() && !f.starts_with(['.', '@'])); v.sort_by_key(|f| f.to_lowercase()); v.dedup(); v }
         };
@@ -194,7 +195,7 @@ impl App {
         if q.is_empty() {
             if self.ajustes == ATAJOS { for i in 0..atajos::TODOS.len() { pon("", Cosa::Atajo(i)); } }
             // Los temas de día y de noche solo pintan algo si se sigue al sistema.
-            for o in opciones().filter(|o| o.sec == self.ajustes && (self.cfg.tema_sistema || !matches!(o.clave, "tema_claro" | "tema_oscuro")) && (self.mural.pedido.is_some() || !o.clave.starts_with("fondo_"))) { pon(o.grupo, cosa(o)); }
+            for o in opciones().filter(|o| o.sec == self.ajustes && (self.cfg.tema_sistema || !matches!(o.clave, "tema_claro" | "tema_oscuro")) && (self.mural.pedido.is_some() || !o.clave.starts_with("fondo_")) && (self.cfg.dictado || !o.clave.starts_with("dictado_"))) { pon(o.grupo, cosa(o)); }
             return v;
         }
         let va = |t: &str| { let t = llano(t); q.split_whitespace().all(|p| t.contains(p)) };
@@ -347,6 +348,7 @@ impl App {
         let h = g.p(54.0);
         self.pintar_opcion(l, g, o, (x, y, w, h));
         if o.clave == "mod_colores" { return if self.cfg.mod_lectura { self.pintar_colores(l, g, o, x, y + h, w) + g.p(14.0) } else { y + h }; }
+        if o.clave == "dictado" && self.cfg.dictado { return self.pintar_modelo(l, g, x, y + h, w) + g.p(8.0); }
         if self.hoja.abierta != Some(o.clave) { return y + h; }
         let (f, alto) = flujo(g, &self.hoja.lista, w);
         let act = match self.cfg.dato(o.clave) { Some(Dato::Txt(s)) => s.to_string(), _ => String::new() };

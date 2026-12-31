@@ -15,6 +15,7 @@ mod espacios;
 mod estados;
 mod etiquetas;
 mod definir;
+mod dictado;
 mod dibujo;
 mod fuentes;
 mod gestor;
@@ -72,6 +73,7 @@ fn main() {
         Some("--version" | "-V") => { println!("terminaluchi {}", env!("CARGO_PKG_VERSION")); return; }
         Some("--help" | "-h") => { println!("Uso: terminaluchi [carpeta]\n     terminaluchi baul    API keys del Baúl para tus agentes\n     terminaluchi memoria    la memoria compartida, para los agentes del chat\n\nConfiguración: ~/.config/terminaluchi/config.toml"); return; }
         Some("chat-mcp") => return charla::orquesta::servir(),
+        Some("dictar") => std::process::exit(dictado::correr(&std::env::args().skip(2).collect::<Vec<_>>())),
         Some("memoria") => std::process::exit(memoria::agentes::correr(&std::env::args().skip(2).collect::<Vec<_>>())),
         Some("baul") => std::process::exit(pedidos::correr(&std::env::args().skip(2).collect::<Vec<_>>())),
         _ => {}
