@@ -5,7 +5,7 @@ use std::path::PathBuf;
 /// Cuánto avanza una letra: cara, tamaño en píxeles y letra.
 pub type Medir<'a> = &'a mut dyn FnMut(u8, f32, char) -> f32;
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Tono { Texto, Tenue, Apagado, Acento, Azul, Verde, Rojo }
+pub enum Tono { Texto, Tenue, Apagado, Acento, Azul, Verde, Rojo, /** Dentro de una caja de código: para `Tema::tono`. */ Codigo(u8) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Estilo { pub cara: u8, pub tam: f32, pub tono: Tono, /** Su número en `Hoja::enlaces`. */ pub enlace: Option<u16>, pub codigo: bool }
 pub const LETRA: f32 = 13.5;
@@ -146,6 +146,17 @@ fn enlace(r: &str) -> Option<(String, String, usize)> {
 fn celdas(l: &str) -> Vec<String> { l.trim().trim_start_matches('|').trim_end_matches('|').replace("\\|", "\u{1}").split('|').map(|c| c.trim().replace('\u{1}', "|")).collect() }
 fn es_raya_de_tabla(l: &str) -> bool { l.contains('-') && l.contains('|') && l.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) }
 
+/// Una línea de código, partida donde cambia el color.
+fn tenido(l: &crate::visor::Linea) -> Vec<Tramo> {
+    let mut v = vec![];
+    let (mut a, mut e) = (0, Estilo::de(MONO, 12.5, Tono::Codigo(crate::tinta::TEXTO)));
+    for &(b, c, n) in &l.tonos {
+        if b as usize > a { v.push((l.txt[a..b as usize].into(), e)); }
+        (a, e) = (b as usize, Estilo::de(MONO + n, 12.5, Tono::Codigo(c)));
+    }
+    v.push((l.txt[a..].into(), e));
+    v
+}
 /// Una respuesta entera. `foto`: el tamaño con que se verá una imagen del equipo, si es una.
 pub fn componer(t: &str, ancho: f32, s: f32, foto: &mut dyn FnMut(&str) -> Option<(PathBuf, i32, i32)>, m: Medir) -> Hoja { componer_con(t, ancho, s, &CHICOS, foto, m) }
 /// Títulos de primer, segundo y tercer nivel: letra, alto del renglón y aire de encima.
@@ -169,14 +180,20 @@ pub fn componer_con(t: &str, ancho: f32, s: f32, titulos: &Titulos, foto: &mut d
         // Código: en su caja, con la letra de la terminal.
         if let Some(marca) = ["```", "~~~"].into_iter().find(|q| u.starts_with(q)) {
             let mut c = vec![];
+            let lenguaje = u.trim_start_matches(&marca[..1]);
             i += 1;
             while i < ls.len() && !ls[i].trim_start().starts_with(marca) { let q = ls[i]; c.push(q.get(sangra..).filter(|_| q[..sangra].trim().is_empty()).unwrap_or(q).replace('\t', "    ")); i += 1; }
             i += 1;
             let y = h.h;
             h.h += p(9.0);
-            for q in &c { fluir(&mut h, &[(q.clone(), Estilo::de(MONO, 12.5, Tono::Texto))], p(12.0) as f32, ancho - p(24.0) as f32, p(18.0), s, "\n", m); }
+            let todo = c.join("\n");
+            let tintas = crate::tinta::bloque(&todo, lenguaje);
+            for (k, q) in c.iter().enumerate() {
+                let p0 = match &tintas { Some(v) => tenido(&v[k]), None => vec![(q.clone(), Estilo::de(MONO, 12.5, Tono::Texto))] };
+                fluir(&mut h, &p0, p(12.0) as f32, ancho - p(24.0) as f32, p(18.0), s, "\n", m);
+            }
             h.h += p(9.0);
-            h.codigos.push(c.join("\n"));
+            h.codigos.push(todo);
             let n = h.codigos.len() - 1;
             h.adornos.push(((0, y, ancho as i32, h.h - y), Adorno::Codigo(n)));
             h.h += p(4.0);
@@ -330,6 +347,18 @@ mod pruebas {
         // Marcas sin pareja y cosas a medio escribir se quedan como están.
         for t in ["a ` b", "**a", "[x](", "[]()", "\\", "| a |", "```", "ñ*ñ", "![", "*"] { ver(t, 200.0); }
         assert_eq!(todo(&ver("a ` b ** c", 900.0)), "a ` b ** c");
+    }
+    #[test]
+    fn el_codigo_lleva_colores() {
+        use crate::tinta::{COMENTARIO, SIGNO, TEXTO};
+        let t = "```js\nlet ñ = 1; // hola\n\n  ya\n```";
+        let h = ver(t, 900.0);
+        let v: Vec<_> = h.lineas[0].trozos.iter().map(|q| (q.t.as_str(), q.e.tono)).collect();
+        assert_eq!(v, [("let ", Tono::Codigo(5)), ("ñ ", Tono::Codigo(TEXTO)), ("= ", Tono::Codigo(SIGNO)), ("1", Tono::Codigo(9)), ("; ", Tono::Codigo(SIGNO)), ("// hola", Tono::Codigo(COMENTARIO))]);
+        // Copiar da lo mismo con colores o sin ellos, también si el renglón se parte.
+        for a in [900.0, 90.0] { assert_eq!(todo(&ver(t, a)), todo(&ver(&t.replace("js", ""), a))); }
+        assert_eq!(h.codigos, ["let ñ = 1; // hola\n\n  ya"]);
+        assert!(ver("```\nlet a\n```", 900.0).lineas[0].trozos.iter().all(|q| q.e.tono == Tono::Texto), "sin decir el lenguaje, sin colores");
     }
     #[test]
     fn rutas_en_codigo() {

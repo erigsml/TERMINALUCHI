@@ -509,7 +509,7 @@ impl Pagina {
             for r in &f.trozos {
                 let px = x0 as f32 + r.x;
                 if r.e.codigo { l.redondo((px - 2.0 * g.s) as i32, fy + g.p(2.5), (r.w + 4.0 * g.s) as i32, f.h - g.p(5.0), 4.0 * g.s, t.sobre, 255); }
-                let c = match r.e.tono { Tono::Texto if r.e.cara == crate::fuentes::UI_B => t.texto, Tono::Texto => mezclar(t.tenue, t.texto, 150), Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Azul => t.base[4], Tono::Verde => t.verde, Tono::Rojo => t.rojo };
+                let c = match r.e.tono { Tono::Texto if r.e.cara == crate::fuentes::UI_B => t.texto, Tono::Texto => mezclar(t.tenue, t.texto, 150), Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Azul => t.base[4], Tono::Verde => t.verde, Tono::Rojo => t.rojo, Tono::Codigo(n) => t.tono(n) };
                 g.fuentes.texto(l, r.e.cara, r.e.tam * e, &r.t, px, (fy + f.base) as f32, c);
                 if let Some(u) = r.e.enlace.and_then(|n| q.hoja.enlaces.get(n as usize)) { if g.zona((px as i32, fy, r.w.ceil() as i32, f.h), Accion::Memoria(Toque::Enlace(u.clone()))) {
                     l.rect(px as i32, fy + f.base + g.p(3.0), r.w as i32, 1, c);

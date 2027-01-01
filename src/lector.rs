@@ -202,7 +202,7 @@ impl App {
                 if w > 0.0 { l.rect_a(x0 + x as i32, y, w.ceil() as i32, f.h, t.acento, 80); }
             }
             for r in &f.trozos {
-                let c = match r.e.tono { Tono::Texto if r.e.cara == UI_B || r.e.codigo => t.texto, Tono::Texto => mezclar(t.tenue, t.texto, 190), Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Azul => t.base[4], Tono::Verde => t.verde, Tono::Rojo => t.rojo };
+                let c = match r.e.tono { Tono::Texto if r.e.cara == UI_B || r.e.codigo => t.texto, Tono::Texto => mezclar(t.tenue, t.texto, 190), Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Azul => t.base[4], Tono::Verde => t.verde, Tono::Rojo => t.rojo, Tono::Codigo(n) => t.tono(n) };
                 let x = x0 as f32 + r.x;
                 g.fuentes.texto(l, r.e.cara, r.e.tam * s, &r.t, x, (y + f.base) as f32, c);
                 let Some(u) = r.e.enlace.and_then(|n| q.hoja.enlaces.get(n as usize)) else { continue };
@@ -296,7 +296,7 @@ fn preparar(t: &str) -> String {
     let mut s = String::new();
     let mut r = &t[..];
     // Los datos del principio, en su caja.
-    if let Some(q) = r.strip_prefix("---\n") { if let Some(n) = q.find("\n---").filter(|n| q[n + 4..].is_empty() || q[n + 4..].starts_with('\n')) { s = format!("```\n{}\n```\n\n", &q[..n]); r = &q[n + 4..]; } }
+    if let Some(q) = r.strip_prefix("---\n") { if let Some(n) = q.find("\n---").filter(|n| q[n + 4..].is_empty() || q[n + 4..].starts_with('\n')) { s = format!("```yaml\n{}\n```\n\n", &q[..n]); r = &q[n + 4..]; } }
     // Lo que va entre cajas de código no se toca.
     let (mut suelto, mut caja): (String, Option<(char, usize)>) = (String::new(), None);
     let mut trozos: Vec<(bool, String)> = vec![];
@@ -306,7 +306,7 @@ fn preparar(t: &str) -> String {
         let n = u.chars().take_while(|q| *q == c).count();
         match caja {
             Some((q, k)) => if c == q && n >= k && u.trim_end().chars().all(|x| x == q) { caja = None; trozos.last_mut().unwrap().1 += "```"; } else { let v = trozos.last_mut().unwrap(); v.1 += &if u.starts_with("```") || u.starts_with("~~~") { format!("\u{200b}{l}\n") } else { format!("{l}\n") }; },
-            None if matches!(c, '`' | '~') && n >= 3 && !u[n..].contains('`') => { trozos.push((false, std::mem::take(&mut suelto))); trozos.push((true, format!("{}```\n", &l[..l.len() - u.len()]))); caja = Some((c, n)); }
+            None if matches!(c, '`' | '~') && n >= 3 && !u[n..].contains('`') => { trozos.push((false, std::mem::take(&mut suelto))); trozos.push((true, format!("{}```{}\n", &l[..l.len() - u.len()], u[n..].trim()))); caja = Some((c, n)); }
             None => { suelto += l; suelto.push('\n'); }
         }
     }
@@ -504,14 +504,18 @@ mod pruebas {
         assert_eq!(p("| a | b |\n|---|---|\n| 1 | 2 |"), "| a | b |\n|---|---|\n| 1 | 2 |");
     }
     #[test]
+    fn la_caja_dice_su_lenguaje() {
+        for (t, q) in [("```ts\na\n```", "```ts\na\n```"), ("~~~~ js x\na\n~~~~", "```js x\na\n```"), ("---\na: 1\n---\n", "```yaml\na: 1\n```")] { assert!(preparar(t).starts_with(q), "{t}"); }
+    }
+    #[test]
     fn el_codigo_no_se_toca() {
         let t = "```html\n<b>no</b>\nsigue\n\n    _igual_\n```";
-        assert_eq!(p(t), t.replace("html", ""));
+        assert_eq!(p(t), t);
         assert_eq!(p("a\n\n    let x = 1;\n\n    let y = _z_;\n\nb"), "a\n\n```\nlet x = 1;\n\nlet y = _z_;\n```\n\nb");
         assert_eq!(p("usa `<b>` y `a_b_c`"), "usa `<b>` y `a_b_c`");
         // Una caja con otra adentro.
         assert_eq!(p("````\n```\nx\n```\n````"), "```\n\u{200b}```\nx\n\u{200b}```\n```");
-        assert_eq!(p("---\ntitulo: x\n---\n\nHola"), "```\ntitulo: x\n```\n\nHola");
+        assert_eq!(p("---\ntitulo: x\n---\n\nHola"), "```yaml\ntitulo: x\n```\n\nHola");
     }
     #[test]
     fn entiende_el_html_de_un_readme() {

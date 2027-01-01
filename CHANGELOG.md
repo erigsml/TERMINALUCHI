@@ -2,6 +2,12 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Cambios
+
+- Los bloques de código del chat, de los Markdown ya dibujados y de las notas de la Memoria también llevan colores, si dicen de qué lenguaje son.
+
 ## [0.11.0] - 2026-12-31
 
 ### Novedades

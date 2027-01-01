@@ -291,7 +291,7 @@ impl Escrito {
                 let s = &c.t[f[j].0..ult + c.t[ult..].chars().next().map_or(0, char::len_utf8)];
                 let px = x0 as f32 + f[j].1;
                 if q.codigo && !s.trim().is_empty() { let w = f.get(n).map_or(fin.1, |p| p.1) - f[j].1; l.redondo(px as i32, y + g.p(2.5), w as i32, al - g.p(5.0), 4.0 * g.s, t.sobre, 255); }
-                let col = match q.tono { Tono::Texto if q.cara == UI_B => t.texto, Tono::Texto => mezclar(t.tenue, t.texto, 150), Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Azul => t.base[4], Tono::Verde => t.verde, Tono::Rojo => t.rojo };
+                let col = match q.tono { Tono::Texto if q.cara == UI_B => t.texto, Tono::Texto => mezclar(t.tenue, t.texto, 150), Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Azul => t.base[4], Tono::Verde => t.verde, Tono::Rojo => t.rojo, Tono::Codigo(n) => t.tono(n) };
                 // Un tabulador mide como cuatro espacios: lo que sigue se coloca aparte.
                 let mut m = 0;
                 for p in s.split('\t') {

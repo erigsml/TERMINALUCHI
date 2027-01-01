@@ -80,7 +80,7 @@ pub fn destino(ruta: &str, q: &crate::memoria::Pedido) -> String {
 }
 fn metro(f: &mut Fuentes) -> impl FnMut(u8, f32, char) -> f32 + '_ { |cara, px, c| { let mut b = [0; 4]; f.ancho(cara, px, c.encode_utf8(&mut b)) } }
 fn metro_de(f: &mut Fuentes, px: f32, t: &str) -> i32 { f.ancho(UI, px, t).ceil() as i32 }
-fn color(t: &Tema, q: Tono) -> u32 { match q { Tono::Texto => t.texto, Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Azul => t.base[4], Tono::Verde => t.verde, Tono::Rojo => t.rojo } }
+fn color(t: &Tema, q: Tono) -> u32 { match q { Tono::Texto => t.texto, Tono::Tenue => t.tenue, Tono::Apagado => t.apagado, Tono::Acento => t.acento, Tono::Azul => t.base[4], Tono::Verde => t.verde, Tono::Rojo => t.rojo, Tono::Codigo(n) => t.tono(n) } }
 fn recorte(r: Rect, a: Rect) -> Option<Rect> { let (x, y) = (r.0.max(a.0), r.1.max(a.1)); let (w, h) = ((r.0 + r.2).min(a.0 + a.2) - x, (r.1 + r.3).min(a.1 + a.3) - y); (w > 0 && h > 0).then_some((x, y, w, h)) }
 
 impl Vista {
