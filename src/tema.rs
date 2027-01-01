@@ -25,6 +25,10 @@ impl Tema {
     }
     /// Sobre una foto, los textos secundarios van más marcados.
     pub fn con_foto(mut self) -> Tema { (self.apagado, self.tenue) = (mezclar(self.fondo, self.texto, 140), mezclar(self.fondo, self.texto, 190)); self }
+    /// El color de un tono del código.
+    pub fn tono(&self, i: u8) -> u32 {
+        match i { 0..=15 => self.base[i as usize], crate::tinta::COMENTARIO => self.tenue, crate::tinta::SIGNO => mezclar(self.fondo, self.texto, 180), _ => self.texto }
+    }
     pub fn indexado(&self, i: u8) -> u32 {
         match i {
             0..=15 => self.base[i as usize],

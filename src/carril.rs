@@ -146,7 +146,7 @@ impl Vista {
                 if c.is_whitespace() || x == ult { continue; }
                 ult = x;
                 let tono = if ti > 0 { li.tonos[ti - 1].1 } else { 255 };
-                l.rect_a(x, y, 1.max(k as i32), (paso - 1).max(1), if tono == 255 { t.texto } else { t.base[tono as usize & 15] }, 135);
+                l.rect_a(x, y, 1.max(k as i32), (paso - 1).max(1), t.tono(tono), 135);
             }
         }
         l.rect(m.0 - 1, m.1, 1, m.3, mezclar(t.fondo, t.linea, 150));

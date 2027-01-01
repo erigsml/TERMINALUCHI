@@ -5,7 +5,7 @@ use crate::app::{Accion, App, Rect, dentro};
 use crate::iconos::Icono;
 use crate::interfaz::Grafico;
 use crate::lienzo::{Lienzo, mezclar};
-use crate::visor::{Boton, CAMBIOS, Contenido, Linea, Vista, colorear_codigo, cuando, git, pintar_letras};
+use crate::visor::{Boton, CAMBIOS, Contenido, Linea, Vista, cuando, git, pintar_letras};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -148,7 +148,7 @@ pub fn colores(p: &[Meta], archs: &[Arch], plegados: &HashSet<u32>, v: &[String]
         let q: Vec<usize> = p.iter().enumerate().filter(|(_, m)| m.arch == i as u32 && matches!(m.tipo, Tipo::Igual | Tipo::Mas | Tipo::Menos)).map(|x| x.0).collect();
         if q.is_empty() { continue; }
         let s = q.iter().map(|i| v[*i].as_str()).collect::<Vec<_>>().join("\n");
-        if let Some(c) = colorear_codigo(&s, &a.ruta) { r.extend(q.into_iter().zip(c)); }
+        if let Some(c) = crate::tinta::colorear(&s, &a.ruta) { r.extend(q.into_iter().zip(c)); }
         if n % 8 == 0 && !da(std::mem::take(&mut r)) { return; }
     }
     da(r);

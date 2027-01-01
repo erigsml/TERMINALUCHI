@@ -52,6 +52,7 @@ mod sugerir;
 mod teclas;
 mod tema;
 mod terminal;
+mod tinta;
 mod uso;
 mod visor;
 

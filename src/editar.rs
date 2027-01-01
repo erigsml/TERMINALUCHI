@@ -1,6 +1,6 @@
 //! Escribir directamente en el visor: cursor, selección, deshacer, guardar y volver a colorear.
 use crate::terminal::{Aviso, Proxy};
-use crate::visor::{Contenido, Linea, Parte, Vista, ancho, colorear_codigo};
+use crate::visor::{Contenido, Linea, Parte, Vista, ancho};
 use std::time::{Duration, SystemTime};
 use winit::keyboard::{Key, NamedKey::{self, *}};
 
@@ -297,7 +297,7 @@ impl Vista {
         let s = self.texto();
         let Some(e) = self.ed.as_ref().filter(|e| e.pintando) else { return };
         let (n, r, prox) = (e.version, self.ruta.clone(), prox.clone());
-        let _ = std::thread::Builder::new().name("tinta".into()).spawn(move || { let _ = prox.send_event(Aviso::Vista(id, 0, Box::new(Parte::Tonos(n, colorear_codigo(&s, &r.to_string_lossy()).unwrap_or_default())))); });
+        let _ = std::thread::Builder::new().name("tinta".into()).spawn(move || { let _ = prox.send_event(Aviso::Vista(id, 0, Box::new(Parte::Tonos(n, crate::tinta::colorear(&s, &r.to_string_lossy()).unwrap_or_default())))); });
     }
     pub fn tenida(&mut self, n: u64, v: Vec<Linea>, id: u32, prox: &Proxy) {
         let Some(e) = &mut self.ed else { return };

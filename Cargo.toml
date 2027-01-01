@@ -25,6 +25,8 @@ unicode-width = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"] }
 # La de crates.io es GPL: ver terceros/tinyasr/LEEME.md.
 tinyasr = { path = "terceros/tinyasr" }
+# Muy nueva: versión exacta, y solo la usa src/tinta.rs.
+limn = { package = "limn-hl", version = "=0.11.0", default-features = false, features = ["all-langs"] }
 flate2 = "1"
 resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }

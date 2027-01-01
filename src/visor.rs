@@ -20,7 +20,7 @@ pub enum Boton { Editar, /** Un Markdown, dibujado o como texto. */ Leer(bool), 
 #[derive(Clone, Default, Debug)]
 pub struct Commit { pub sha: String, pub autor: String, pub t: u64, pub msg: String }
 #[derive(Default)]
-pub struct Linea { pub txt: String, /** desde qué byte, color (255 = normal) y estilo */ pub tonos: Vec<(u32, u8, u8)> }
+pub struct Linea { pub txt: String, /** desde qué byte, color (para `Tema::tono`) y estilo */ pub tonos: Vec<(u32, u8, u8)> }
 pub fn ext_imagen(p: &Path) -> bool { p.extension().is_some_and(|e| ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "ico"].iter().any(|x| e.eq_ignore_ascii_case(x))) }
 pub enum Imagen { Mapa(image::RgbaImage), Svg(Box<crate::dibujo::Dibujo>) }
 pub enum Contenido { Cargando, Texto(Vec<Linea>), Parche(Box<Parche>, Vec<Linea>), Imagen(Imagen), Nada(String) }
@@ -186,54 +186,6 @@ pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// Texto con códigos de color ANSI → líneas con tonos.
-fn colorear(t: &str) -> Vec<Linea> {
-    let (mut v, mut l, mut color, mut est) = (vec![], Linea::default(), 255u8, 0u8);
-    let mut it = t.chars().peekable();
-    while let Some(c) = it.next() {
-        match c {
-            '\n' => { v.push(std::mem::take(&mut l)); if (color, est) != (255, 0) { l.tonos.push((0, color, est)); } }
-            '\r' => {}
-            '\x1b' => {
-                if it.peek() != Some(&'[') { continue; }
-                it.next();
-                let mut s = String::new();
-                for k in it.by_ref() { if k.is_ascii_alphabetic() { if k != 'm' { s = "x".into(); } break; } s.push(k); }
-                if s == "x" { continue; }
-                let n: Vec<u8> = s.split(';').map(|x| x.parse().unwrap_or(0)).collect();
-                let mut i = 0;
-                while i < n.len() {
-                    match n[i] {
-                        0 => (color, est) = (255, 0),
-                        1 => est |= 1, 3 => est |= 2, 22 => est &= !1, 23 => est &= !2,
-                        x @ 30..=37 => color = x - 30, x @ 90..=97 => color = x - 82, 39 => color = 255,
-                        38 => { if n.get(i + 1) == Some(&5) { color = n.get(i + 2).copied().filter(|c| *c < 16).unwrap_or(255); i += 2; } else { color = 255; i += 4; } }
-                        _ => {}
-                    }
-                    i += 1;
-                }
-                l.tonos.push((l.txt.len() as u32, color, est));
-            }
-            c => l.txt.push(c),
-        }
-    }
-    if !l.txt.is_empty() { v.push(l); }
-    v
-}
-
-/// Colores de un texto según el nombre del archivo. `bat` lo hace; con «ansi» salen del tema de Terminaluchi.
-pub fn colorear_codigo(t: &str, nombre: &str) -> Option<Vec<Linea>> {
-    use std::io::{Read, Write};
-    use std::process::Stdio;
-    if t.is_empty() || t.contains('\x1b') { return None; }
-    let mut h = crate::sistema::orden("bat").args(["--color=always", "--style=plain", "--paging=never", "--wrap=never", "--tabs=0", "--theme=ansi", "--no-config", "--file-name"]).arg(nombre).arg("-").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut e = h.stdin.take()?;
-    let mut o = vec![];
-    // Se escribe en otro hilo: con archivos largos, esperar a terminar bloquearía a los dos.
-    std::thread::scope(|s| { s.spawn(move || { let _ = e.write_all(t.as_bytes()); }); let _ = h.stdout.take().map(|mut x| x.read_to_end(&mut o)); });
-    if !h.wait().ok()?.success() { return None; }
-    Some(colorear(&String::from_utf8_lossy(&o)))
-}
 /// Documentos, audio, video y comprimidos: aquí no se pueden mostrar, así que los abre su aplicación.
 /// Es una lista cerrada a propósito: nada que se pueda ejecutar (.desktop, .sh, .AppImage…) se abre solo.
 pub fn es_externo(p: &Path) -> bool {
@@ -345,7 +297,7 @@ pub fn leer_texto(p: &Path) -> (Contenido, Option<Base>) {
     let crlf = t.contains("\r\n") && t.matches('\n').count() == t.matches("\r\n").count();
     let t = if crlf { t.replace("\r\n", "\n").into() } else { t };
     let mut v: Vec<Linea> = t.split('\n').map(|l| Linea { txt: l.into(), tonos: vec![] }).collect();
-    if chico { if let Some(c) = colorear_codigo(&t, &p.to_string_lossy()) { for (l, x) in v.iter_mut().zip(c) { if l.txt == x.txt { l.tonos = x.tonos; } } } }
+    if chico { if let Some(c) = crate::tinta::colorear(&t, &p.to_string_lossy()) { for (l, x) in v.iter_mut().zip(c) { if l.txt == x.txt { l.tonos = x.tonos; } } } }
     (Contenido::Texto(v), bien.then_some(Base { crlf, fecha }))
 }
 pub fn leer(p: &Path, codigo: bool) -> Contenido {
@@ -808,7 +760,7 @@ pub fn pintar_letras(l: &mut Lienzo, g: &mut Grafico, li: &Linea, (b0, fin): (us
         let x = x0 + col as i32 * cw;
         if let Some(f) = fondo(b) { l.rect(x, y, a * cw, ch, f); }
         if c != ' ' && c != '\t' && a > 0 {
-            let color = if tono.1 == 255 { t.texto } else { t.base[tono.1 as usize & 15] };
+            let color = t.tono(tono.1);
             if !(c as u32 >= 0x2500 && crate::cajas::dibujar(l, c, x, y, a * cw, ch, color)) { g.fuentes.celda_glifo(l, MONO + tono.2, g.px, c, x, y + cb, a * cw, color); }
         }
         col += a as usize;
