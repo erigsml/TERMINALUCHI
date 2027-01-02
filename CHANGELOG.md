@@ -7,6 +7,7 @@ Lo que cambia en cada versión. Los números siguen el [versionado semántico](h
 ### Cambios
 
 - El borde de color sale solo donde hay varios paneles juntos. Un archivo, un agente o una terminal que está solo arriba o abajo ocupa toda su parte, sin borde. Entre paneles queda menos espacio.
+- En Windows, las terminales nuevas con PowerShell se abren al instante, como ya pasaba en Linux: siempre hay una cargada de antemano. La primera al abrir Terminaluchi tarda lo de siempre. Ocupa la memoria de un PowerShell más, y se apaga en Ajustes → Terminal → Tener una terminal lista.
 
 ## [0.11.1] - 2027-01-01
 

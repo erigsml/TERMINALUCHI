@@ -8,6 +8,8 @@ pub const TODAS: [Shell; 4] = [Shell::Bash, Shell::PowerShell, Shell::GitBash, S
 impl Shell {
     /// Cómo se guarda en config.toml y en las pestañas.
     pub fn clave(self) -> &'static str { ["bash", "powershell", "gitbash", "wsl"][self as usize] }
+    /// ¿Sabe quedarse cargada, esperando a que se abra una pestaña?
+    pub fn con_reserva(self) -> bool { matches!(self, Shell::Bash | Shell::PowerShell) }
     pub fn nombre(self) -> &'static str { ["bash", "PowerShell", "Git Bash", "WSL"][self as usize] }
     pub fn de(s: &str) -> Option<Shell> { TODAS.into_iter().find(|x| x.clave() == s) }
     /// Donde recuerda los comandos usados: cada shell tiene los suyos.

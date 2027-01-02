@@ -7,13 +7,16 @@ use alacritty_terminal::tty::{self, EventedPty, EventedReadWrite};
 use parking_lot::Mutex;
 use polling::{Event, Events, PollMode, Poller};
 use std::io::{Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
+use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
 
 struct Comun { sondeo: Arc<Poller>, medida: Mutex<Option<WindowSize>>, cerrar: AtomicBool }
-pub struct Pty { c: Arc<Comun>, pub pid: i32 }
+/// `reserva`: la tubería donde la shell precargada espera su carpeta.
+pub struct Pty { c: Arc<Comun>, pub pid: i32, reserva: Option<String> }
 pub struct Lazo { c: Arc<Comun>, pty: tty::Pty }
 
 fn medidas(m: Medida, celda: (i32, i32)) -> WindowSize {
@@ -25,6 +28,7 @@ pub fn abrir(a: &Pedido) -> std::io::Result<(Pty, Lazo)> {
     let texto = |p: &Path| p.to_string_lossy().into_owned();
     let mut env: std::collections::HashMap<String, String> = ENTORNO.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     if let Some(m) = crate::mods::carpetas() { env.insert(crate::mods::VARIABLE.into(), m); }
+    let mut reserva = None;
     let (prog, args): (String, Vec<String>) = match a.programa {
         Some(p) => {
             // Con el nombre a secas, Windows miraría primero en la carpeta actual, que puede ser la de un repositorio ajeno.
@@ -38,6 +42,12 @@ pub fn abrir(a: &Pedido) -> std::io::Result<(Pty, Lazo)> {
             let args: Vec<String> = match a.shell {
                 Shell::PowerShell => {
                     env.insert("TLU_RC".into(), texto(&datos.join("integracion.ps1")));
+                    if a.reserva {
+                        // Nombre aparte de la clave: los de las tuberías los puede ver cualquier programa.
+                        let n = format!("terminaluchi-{}", crate::sistema::azar()?);
+                        env.insert("TLU_RESERVA".into(), n.clone());
+                        reserva = Some(n);
+                    }
                     // Tu perfil se carga antes, como siempre. La política de ejecución del equipo no se toca.
                     ["-NoLogo", "-NoExit", "-Command", "Invoke-Expression (Get-Content -Raw -LiteralPath $env:TLU_RC)"].map(String::from).into()
                 }
@@ -62,7 +72,7 @@ pub fn abrir(a: &Pedido) -> std::io::Result<(Pty, Lazo)> {
     let pty = tty::new(&o, medidas(a.medida, a.celda), 0)?;
     let pid = pty.child_watcher().pid().map_or(0, |p| p.get() as i32);
     let c = Arc::new(Comun { sondeo: Arc::new(Poller::new()?), medida: Mutex::new(None), cerrar: AtomicBool::new(false) });
-    Ok((Pty { c: c.clone(), pid }, Lazo { c, pty }))
+    Ok((Pty { c: c.clone(), pid, reserva }, Lazo { c, pty }))
 }
 
 impl Pty {
@@ -74,7 +84,25 @@ impl Pty {
         let v = crate::sistema::Arbol::leer().descendientes(self.pid);
         v.iter().copied().find(|p| crate::agentes::reconocer(*p).is_some()).or(v.last().copied()).unwrap_or(self.pid)
     }
-    pub fn activar(&mut self, _: &Path) -> bool { false }
+    /// Manda a la shell de reserva a su carpeta. `false` si ya no estaba esperando.
+    /// No va por el teclado: se mezclaría con lo que escribas o con lo que pregunte tu perfil.
+    pub fn activar(&mut self, cwd: &Path) -> bool {
+        let Some(n) = self.reserva.take() else { return false };
+        let (c, d) = (self.c.clone(), format!("{}\n", cwd.to_string_lossy()));
+        std::thread::Builder::new().name("reserva".into()).stack_size(128 << 10).spawn(move || {
+            let ruta = format!(r"\\.\pipe\{n}");
+            // Si todavía está cargando, la tubería aún no existe.
+            while !c.cerrar.load(Relaxed) {
+                // Con «identification», quien esté al otro lado no puede actuar en tu nombre.
+                if let Ok(mut f) = std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(&ruta) {
+                    // Se espera a que ella cierre: cerrar antes podría dejarla sin el mensaje.
+                    if f.write_all(d.as_bytes()).is_ok() { let _ = f.read(&mut [0u8; 1]); }
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        }).is_ok()
+    }
 }
 impl Drop for Pty { fn drop(&mut self) { self.c.cerrar.store(true, Relaxed); self.despertar(); } }
 

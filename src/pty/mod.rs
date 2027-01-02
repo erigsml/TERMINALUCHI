@@ -23,8 +23,7 @@ pub struct Pedido<'a> {
     pub medida: Medida,
     pub celda: (i32, i32),
     pub clave: &'a str,
-    /// Shell que se queda cargada, esperando a que se abra una pestaña. Solo en Linux.
-    #[cfg_attr(windows, allow(dead_code))]
+    /// Shell que se queda cargada, esperando a que se abra una pestaña. Solo las de `Shell::con_reserva`.
     pub reserva: bool,
 }
 

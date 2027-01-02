@@ -82,3 +82,25 @@ if (Test-Path Function:\PSConsoleHostReadLine) {
         $l
     }
 }
+
+# Shell de reserva: espera aqui, ya cargada, hasta que abras una terminal. Por esta tuberia llega su carpeta.
+if ($env:TLU_RESERVA) {
+    $__tlu_n = $env:TLU_RESERVA
+    Remove-Item Env:TLU_RESERVA -ErrorAction SilentlyContinue
+    try {
+        # Dibujar un prompt que no se ve deja preparado lo que usa el primero de verdad.
+        $null = prompt
+        $__tlu_t = [IO.Pipes.NamedPipeServerStream]::new($__tlu_n, [IO.Pipes.PipeDirection]::InOut, 1, [IO.Pipes.PipeTransmissionMode]::Byte, [IO.Pipes.PipeOptions]::Asynchronous)
+        try {
+            $__tlu_w = $__tlu_t.WaitForConnectionAsync()
+            # Por ratos: una espera sin fin no dejaria cerrar la shell.
+            while (-not $__tlu_w.Wait(1000)) { }
+            $__tlu_d = [IO.StreamReader]::new($__tlu_t, [Text.UTF8Encoding]::new($false)).ReadLine()
+        } finally { $__tlu_t.Dispose() }
+        if ($__tlu_d) {
+            Microsoft.PowerShell.Management\Set-Location -LiteralPath $__tlu_d -ErrorAction Stop
+            [Environment]::CurrentDirectory = $__tlu_d
+        }
+    } catch { }
+    Remove-Variable __tlu_n, __tlu_t, __tlu_w, __tlu_d -ErrorAction SilentlyContinue
+}
