@@ -6,7 +6,7 @@ use crate::avisos::{ARCHIVOS, Tipo};
 /// Lo menos que mide una terminal al dividir, en columnas y filas.
 const MINIMO: (i32, i32) = (24, 5);
 /// El aire entre paneles, sin escalar.
-const AIRE: f32 = 8.0;
+const AIRE: f32 = 5.0;
 
 #[derive(Debug, PartialEq)]
 pub enum Nodo { Hoja(u32), Div { id: u32, lado: bool, r: f32, a: Box<Nodo>, b: Box<Nodo> } }
@@ -138,6 +138,11 @@ impl Pestana {
     pub fn todas(&self) -> Vec<u32> { let mut v = self.raiz.lista(); if let Some(a) = &self.abajo { v.extend(a.ids()); } v }
     fn ampliado(&self) -> Option<u32> { self.amplia.filter(|i| *i == self.foco) }
     pub fn visibles(&self) -> Vec<u32> { if let Some(i) = self.ampliado() { return vec![i]; } let mut v = self.raiz.lista(); if let Some(a) = self.abajo.as_ref().filter(|a| a.visible) { v.extend(a.juntas(a.act)); } v }
+    /// Si comparte su parte, arriba o abajo, con otros: entonces lleva borde.
+    pub fn con_borde(&self, id: u32) -> bool {
+        let junto = |n: &Nodo| !matches!(n, Nodo::Hoja(_)) && n.lista().contains(&id);
+        self.ampliado().is_none() && (junto(&self.raiz) || self.abajo.as_ref().is_some_and(|a| a.grupos.iter().any(junto)))
+    }
     pub fn abajo_act(&self) -> Option<u32> { self.abajo.as_ref().filter(|a| a.visible).map(|a| a.act) }
     fn es_de_abajo(&self, id: u32) -> bool { self.abajo.as_ref().is_some_and(|a| a.grupo(id).is_some()) }
     /// El panel que da nombre a la pestaña: nunca uno de los de abajo.
@@ -151,15 +156,15 @@ impl Pestana {
     pub fn repartir(&self, z: Rect, s: f32) -> Reparto {
         let mut q = Reparto::default();
         if let Some(i) = self.ampliado() { q.hojas.push((i, z)); return q; }
-        // Con varios a la vista, aire entre ellos y alrededor. Uno solo lo ocupa todo.
-        let e = if self.visibles().len() > 1 { (AIRE * s).round() as i32 } else { 0 };
-        let dentro = |r: Rect| (r.0 + e, r.1 + e, r.2 - 2 * e, r.3 - 2 * e);
-        let Some(a) = self.abajo.as_ref().filter(|a| a.visible) else { self.raiz.repartir(dentro(z), e, &mut q.hojas, &mut q.divs); return q };
+        // Arriba y abajo van por separado: con varios, aire entre ellos y alrededor; uno solo ocupa toda su parte.
+        let e = (AIRE * s).round() as i32;
+        let dentro = |n: &Nodo, r: Rect| if matches!(n, Nodo::Hoja(_)) { r } else { (r.0 + e, r.1 + e, r.2 - 2 * e, r.3 - 2 * e) };
+        let Some(a) = self.abajo.as_ref().filter(|a| a.visible) else { self.raiz.repartir(dentro(&self.raiz, z), e, &mut q.hojas, &mut q.divs); return q };
         let k = (z.3 as f32 * (1.0 - a.alto)) as i32;
-        self.raiz.repartir(dentro((z.0, z.1, z.2, k)), e, &mut q.hojas, &mut q.divs);
+        self.raiz.repartir(dentro(&self.raiz, (z.0, z.1, z.2, k)), e, &mut q.hojas, &mut q.divs);
         let b = (z.0, z.1 + k + 1, z.2, z.3 - k - 1);
         let (hc, lista) = ((30.0 * s).round() as i32, if a.ids().len() > 1 { ancho_lista(b.2, s) } else { 0 });
-        if let Some(g) = a.grupo(a.act) { a.grupos[g].repartir(dentro((b.0, b.1 + hc, b.2 - lista, b.3 - hc)), e, &mut q.hojas, &mut q.divs); }
+        if let Some(g) = a.grupo(a.act) { a.grupos[g].repartir(dentro(&a.grupos[g], (b.0, b.1 + hc, b.2 - lista, b.3 - hc)), e, &mut q.hojas, &mut q.divs); }
         q.pie = Some((b, hc, lista));
         q
     }
@@ -426,6 +431,22 @@ mod pruebas {
         // Al cerrar el ampliado vuelve el mosaico.
         p.amplia = Some(2);
         assert!(p.quitar(2) && p.foco == 4 && p.repartir(Z, 1.0).hojas.len() == 4);
+    }
+    #[test]
+    fn uno_solo_en_su_parte_va_sin_borde_ni_aire() {
+        // Un archivo arriba y dos terminales juntas abajo.
+        let mut a = abajo();
+        a.juntar(3, 1, 20);
+        let mut p = Pestana { raiz: Nodo::Hoja(9), foco: 9, grupo: None, nombre: String::new(), abajo: Some(a), salio: None, amplia: None };
+        let r = p.repartir(Z, 1.0);
+        assert_eq!((r.de(9), r.de(1).map(|r| r.0)), (Some((0, 0, 1000, 420)), Some(5)));
+        assert_eq!([9, 1, 3, 2].map(|i| p.con_borde(i)), [false, true, true, false]);
+        // Con dos arriba y una abajo, al revés.
+        p.raiz.dividir(9, 8, 21, true);
+        p.enfocar(2);
+        let r = p.repartir(Z, 1.0);
+        assert_eq!((r.de(9).map(|r| (r.0, r.1)), r.de(2).map(|r| r.0)), (Some((5, 5)), Some(0)));
+        assert_eq!([9, 8, 2].map(|i| p.con_borde(i)), [true, true, false]);
     }
     #[test]
     fn grupos_de_abajo() {

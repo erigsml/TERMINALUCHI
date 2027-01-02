@@ -2,6 +2,12 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Cambios
+
+- El borde de color sale solo donde hay varios paneles juntos. Un archivo, un agente o una terminal que está solo arriba o abajo ocupa toda su parte, sin borde. Entre paneles queda menos espacio.
+
 ## [0.11.1] - 2027-01-01
 
 ### Cambios

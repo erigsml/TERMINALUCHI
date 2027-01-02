@@ -453,14 +453,15 @@ impl App {
         (fr == NADA || !(self.tapado() || g.globo.is_some())).then_some(fr)
     }
 
-    /// Con varios paneles a la vista, cada uno lleva su borde y el activo, uno de color. Al recibir
+    /// Los paneles que van juntos llevan su borde, y el activo, uno de color. Uno solo arriba o abajo no lo necesita. Al recibir
     /// el foco, el suyo llega desde fuera y se ajusta; el de antes se apaga. Quieto, no se sale del panel.
     fn distinguir(&self, l: &mut Lienzo, g: &Grafico, r: Rect, id: u32) {
         let (n, t, rad) = (self.funde.nivel(id, g.ms), g.t, 9.0 * g.s);
         if self.cfg.atenuar && n < 1.0 { l.rect_a(r.0, r.1, r.2, r.3, t.fondo, (105.0 * (1.0 - n)) as u32); }
+        if !self.pestanas.get(self.activa).is_some_and(|p| p.con_borde(id)) { return; }
         l.borde(r.0, r.1, r.2, r.3, rad, mezclar(t.linea, t.texto, 20), 255);
         if n <= 0.0 { return; }
-        let k = if id == self.funde.foco { (g.p(7.0) as f32 * (1.0 - n)).round() as i32 } else { 0 };
+        let k = if id == self.funde.foco { (g.p(4.0) as f32 * (1.0 - n)).round() as i32 } else { 0 };
         let otro = if t.base[5] == t.acento { t.base[6] } else { t.base[5] };
         l.aro(r.0 - k, r.1 - k, r.2 + 2 * k, r.3 + 2 * k, rad + k as f32, g.p(2.0).max(2), (t.acento, otro), (255.0 * n) as u32);
     }
