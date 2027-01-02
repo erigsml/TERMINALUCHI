@@ -601,8 +601,39 @@ mod pruebas {
         let v: Vec<_> = [Shell::PowerShell, Shell::GitBash].into_iter().filter(|s| crate::shell::programa(*s).is_some())
             .map(|s| { let p = el.create_proxy(); std::thread::Builder::new().name(s.nombre().into()).spawn(move || recorrido(s, p)).unwrap() }).collect();
         assert!(!v.is_empty(), "no hay ninguna shell");
-        let mal = v.into_iter().map(|h| h.join()).filter(|r| r.is_err()).count();
+        // winit no deja crear dos bucles en un mismo proceso: la reserva se prueba con este.
+        let p = el.create_proxy();
+        let r = std::thread::Builder::new().name("reserva".into()).spawn(move || reserva(p)).unwrap();
+        let mal = v.into_iter().chain([r]).map(|h| h.join()).filter(|r| r.is_err()).count();
         assert_eq!(mal, 0, "shells que fallaron; el detalle está arriba");
+    }
+    /// La de reserva espera callada, y al activarla aparece en su carpeta con lo que ya se hubiera tecleado.
+    fn reserva(proxy: Proxy) {
+        let dir = std::env::temp_dir().join("terminaluchi reserva ñ [1]");
+        std::fs::create_dir_all(&dir).unwrap();
+        let abrir = |cwd: &Path, reserva| Terminal::abrir(Arranque { id: 1, shell: Shell::PowerShell, cwd, medida: Medida { cols: 100, filas: 30 }, celda: (8, 17), historial: 500, programa: None, pendiente: None, reserva, cursor: CursorShape::Beam }, proxy.clone()).unwrap();
+        let en_dir = |g: &T, e: &Estado| e.cwd.canonicalize().ok() == dir.canonicalize().ok() && crate::app::App::entrada(g, e).as_deref() == Some("");
+        let ini = Instant::now();
+        let fria = abrir(&dir, false);
+        espera("desde cero", &fria, en_dir);
+        let cero = ini.elapsed();
+        drop(fria);
+
+        let mut t = abrir(&crate::config::home(), true);
+        std::thread::sleep(Duration::from_secs(8).max(cero * 3));
+        assert!(t.comun.estado.lock().fase == Fase::Arrancando, "la reserva no esperó");
+        t.redimensionar(Medida { cols: 90, filas: 25 }, (8, 17));
+        let ini = Instant::now();
+        t.activar(&dir, None);
+        espera("ya cargada", &t, en_dir);
+        eprintln!("PowerShell desde cero: {cero:?}; de reserva: {:?}", ini.elapsed());
+        t.escribir(b"echo (pwd).Path ([Environment]::CurrentDirectory)\r");
+        espera("la carpeta de verdad", &t, |g, e| e.fase == Fase::Prompt && e.bloques.back().is_some_and(|b| b.salida == 0 && b.dur.is_some() && salida_de(g, b.id).matches("reserva ñ [1]").count() == 2));
+
+        // Recién abierta, todavía cargando, y con un comando esperando su primer prompt.
+        let mut t = abrir(&crate::config::home(), true);
+        t.activar(&dir, Some("echo listo".into()));
+        espera("activada antes de tiempo", &t, |g, e| e.fase == Fase::Prompt && e.bloques.back().is_some_and(|b| b.cmd == "echo listo" && b.dur.is_some() && salida_de(g, b.id) == "listo"));
     }
     fn recorrido(s: Shell, proxy: Proxy) {
         let escrito = |s: &'static str| move |g: &T, e: &Estado| crate::app::App::entrada(g, e).as_deref() == Some(s);

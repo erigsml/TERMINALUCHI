@@ -99,6 +99,8 @@ impl App {
         // La shell precargada ya nació con los de antes.
         if (a.mod_lectura, a.mod_fotos, a.mod_uso, a.mod_contexto) != (c.mod_lectura, c.mod_fotos, c.mod_uso, c.mod_contexto) { self.reserva = None; }
         if a.shell != c.shell { crate::shell::preferir(&c.shell); }
+        if (&a.shell, a.reserva) != (&c.shell, c.reserva) { self.renovar_reserva(); }
+        let c = &self.cfg;
         if c.tema_sistema && !a.tema_sistema { self.mirar_sistema(); }
         self.poner_tema();
         self.completa = None;

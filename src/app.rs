@@ -680,6 +680,8 @@ impl App {
         if let Some(v) = &mut p.vista { v.pedir(id, &self.proxy); return; }
         if let Some(t) = &mut p.viva { t.redimensionar(m, celda); return; }
         if p.error.is_some() || p.propia.is_some() || p.charla.is_some() { return; }
+        // Si ya mostró su prompt es que no supo esperar: esa no sirve.
+        if self.reserva.as_ref().is_some_and(|t| t.comun.estado.lock().fase != Fase::Arrancando) { self.reserva = None; }
         let r = if p.programa.is_none() && p.shell == crate::shell::preferida() && self.reserva.is_some() {
             let mut t = self.reserva.take().unwrap();
             t.comun.id.store(id, Relaxed);
@@ -2493,7 +2495,7 @@ impl ApplicationHandler<Aviso> for App {
             self.pedir_reserva = None;
             if !self.historia_lista { self.historia_lista = true; self.leer_historia(); self.cargar_proyectos(); }
             if self.indice.sesiones.is_empty() { self.mirar_externos(); self.indexar(); }
-            if cfg!(unix) && self.reserva.is_none() {
+            if self.cfg.reserva && crate::shell::preferida().con_reserva() && self.reserva.is_none() {
                 self.reserva = Terminal::abrir(Arranque { id: 0, shell: crate::shell::preferida(), cwd: &home(), medida: Medida { cols: 100, filas: 30 }, celda: (8, 17), historial: self.cfg.historial as usize, programa: None, pendiente: None, reserva: true, cursor: forma_cursor(&self.cfg.cursor) }, self.proxy.clone()).ok();
             }
         }

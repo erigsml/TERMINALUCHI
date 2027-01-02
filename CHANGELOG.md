@@ -2,6 +2,12 @@
 
 Lo que cambia en cada versión. Los números siguen el [versionado semántico](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Cambios
+
+- En Windows, las terminales nuevas con PowerShell se abren al instante, como ya pasaba en Linux: siempre hay una cargada de antemano. La primera al abrir Terminaluchi tarda lo de siempre. Ocupa la memoria de un PowerShell más, y se apaga en Ajustes → Terminal → Tener una terminal lista.
+
 ## [0.11.1] - 2027-01-01
 
 ### Cambios
