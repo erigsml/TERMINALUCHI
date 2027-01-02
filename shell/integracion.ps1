@@ -90,7 +90,14 @@ if ($env:TLU_RESERVA) {
     try {
         # Dibujar un prompt que no se ve deja preparado lo que usa el primero de verdad.
         $null = prompt
-        $__tlu_t = [IO.Pipes.NamedPipeServerStream]::new($__tlu_n, [IO.Pipes.PipeDirection]::InOut, 1, [IO.Pipes.PipeTransmissionMode]::Byte, [IO.Pipes.PipeOptions]::Asynchronous)
+        # Solo entra tu usuario: de fabrica, otra cuenta del equipo podria conectarse y dejarla colgada.
+        $__tlu_t = if ($PSVersionTable.PSVersion.Major -ge 6) {
+            [IO.Pipes.NamedPipeServerStream]::new($__tlu_n, 'InOut', 1, 'Byte', [IO.Pipes.PipeOptions]'Asynchronous, CurrentUserOnly')
+        } else {
+            $__tlu_s = [IO.Pipes.PipeSecurity]::new()
+            $__tlu_s.AddAccessRule([IO.Pipes.PipeAccessRule]::new([Security.Principal.WindowsIdentity]::GetCurrent().User, 'FullControl', 'Allow'))
+            [IO.Pipes.NamedPipeServerStream]::new($__tlu_n, 'InOut', 1, 'Byte', 'Asynchronous', 0, 0, $__tlu_s)
+        }
         try {
             $__tlu_w = $__tlu_t.WaitForConnectionAsync()
             # Por ratos: una espera sin fin no dejaria cerrar la shell.
@@ -102,5 +109,5 @@ if ($env:TLU_RESERVA) {
             [Environment]::CurrentDirectory = $__tlu_d
         }
     } catch { }
-    Remove-Variable __tlu_n, __tlu_t, __tlu_w, __tlu_d -ErrorAction SilentlyContinue
+    Remove-Variable __tlu_n, __tlu_t, __tlu_w, __tlu_d, __tlu_s -ErrorAction SilentlyContinue
 }
